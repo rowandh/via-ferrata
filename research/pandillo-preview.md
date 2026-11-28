@@ -9,6 +9,21 @@ These two camera poses use the generated Pandillo v2 terrain without a section r
 
 Set the preview camera aspect ratio to `16:9`. The outward pose frames the nearby slope, valley floor, arroyo and both named localities. The wall pose frames the lower mapped toe, the visible steep band and the mapped upper endpoint. Terrain hides most of the higher shoulder from the wall pose. Vegetation and authored rock geometry may change foreground visibility.
 
+## Native preview
+
+Stage the recorded Pandillo files and prepare the Unreal project with the [local asset setup](asset-setup.md). Run the following from the project root with the geography virtual environment installed.
+
+```sh
+.venv-geography/bin/python Scripts/prepare_pandillo.py
+.venv-geography/bin/python Scripts/prepare_pandillo_woodland.py
+python3 Scripts/project.py build
+python3 Scripts/project.py preview-pandillo
+```
+
+`preview-pandillo` builds the local `/Game/Pandillo/PandilloTerrainPreview` map from the recorded camera poses, imports the two attributed PNOA images, and writes `outward.png` and `wall.png` in `Saved/TerrainPreviews/Pandillo`. The capture checks that each camera is 180 cm above the actual Unreal collision mesh. This level is a terrain inspection scene. The playable pitches and connecting ledge still need authoring.
+
+The captured `1920 × 1080` views both passed that height check. The outward vista uses 337 roots inferred from the visible southwest woodland, with the same triangle interpolation as the terrain mesh. The wall view keeps trees out of the climbing face. The 5 m elevation and overhead imagery round off the steep rock and stretch its texture, so the wall needs finer survey data or a fitted rock face before course authoring.
+
 ## Checks for the first captures
 
 Positions below are local metres. Multiply by `100` for Unreal world positions. Screen coordinates are percentages from the left/top, before adding a HUD. The clearance column measures the minimum vertical gap between the sightline and terrain up to 2 m before its target.
@@ -44,4 +59,4 @@ These are direct pixel centres from the staged `MDT05_Pandillo_5m.tif`, using ze
 
 The steep band rises `9 m` north across `5 m` of source grid, an average `60.95°` slope with local inward yaw about `-90.49°`. The upper shoulder rises `1 m` over `5 m`, about `11.31°`. All four steep band corners are visible from the wall pose. Three upper shoulder corners are behind terrain from that pose. These cells describe broad surface shape. They leave actual ledge dimensions, footholds and hardware placement unresolved.
 
-The calculations used `Assets/Generated/Pandillo/pandillo_terrain.json` (SHA-256 `da22343795403fe03efa3495b4339e94d5c680a20fcd9bc59c83f55963851df9`) and the same NW–SE mesh diagonal as `AFerrataEnvironment::BuildGeography`. Ray clearance was checked at every grid edge and triangle diagonal crossing, where the linear clearance can change slope. A separate dense comparison agreed within `0.025 m` on 100 seeded local rays. Unreal rendering still needs the two captures above. [IGN MDT05 source record](https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1)
+The calculations used `Assets/Generated/Pandillo/pandillo_terrain.json` (SHA-256 `da22343795403fe03efa3495b4339e94d5c680a20fcd9bc59c83f55963851df9`) and the same NW–SE mesh diagonal as `AFerrataEnvironment::BuildGeography`. Ray clearance was checked at every grid edge and triangle diagonal crossing, where the linear clearance can change slope. A separate dense comparison agreed within `0.025 m` on 100 seeded local rays. [IGN MDT05 source record](https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1)

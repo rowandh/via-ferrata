@@ -246,6 +246,47 @@ def require_map():
         raise RuntimeError("Camaleno map has not been generated. Run build and then prepare first.")
 
 
+def preview_pandillo(engine):
+    terrain = ROOT / "Assets/Generated/Pandillo/pandillo_terrain.json"
+    if not terrain.is_file():
+        raise RuntimeError("Prepare the verified terrain with .venv-geography/bin/python Scripts/prepare_pandillo.py first.")
+    destination = ROOT / "Saved/Geography" / terrain.name
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(terrain, destination)
+    woodland = terrain.with_name("pandillo_trees.json")
+    staged_woodland = destination.with_name(woodland.name)
+    if woodland.is_file():
+        if json.loads(woodland.read_text())["source_terrain_sha256"] != hashlib.sha256(terrain.read_bytes()).hexdigest():
+            raise RuntimeError("Pandillo woodland predates the terrain grid. Run Scripts/prepare_pandillo_woodland.py again.")
+        shutil.copyfile(woodland, staged_woodland)
+    else:
+        staged_woodland.unlink(missing_ok=True)
+    logs = ROOT / "Saved/Logs"
+    logs.mkdir(parents=True, exist_ok=True)
+    preparation_log = logs / "Prepare-PandilloPreview.log"
+    preparation_log.unlink(missing_ok=True)
+    run([editor(engine, True), PROJECT, "-unattended", "-nosplash", "-NullRHI",
+         "-abslog=" + str(preparation_log), "-ExecutePythonScript=" + str(ROOT / "Scripts/preview_pandillo.py")], timeout=300)
+    if "Pandillo terrain preview prepared." not in preparation_log.read_text(errors="replace"):
+        raise RuntimeError(f"Pandillo preview preparation failed. Inspect {preparation_log}")
+
+    output = ROOT / "Saved/TerrainPreviews/Pandillo"
+    captures = [output / name for name in ("outward.png", "wall.png")]
+    for path in captures:
+        path.unlink(missing_ok=True)
+    runtime_log = logs / "Preview-Pandillo.log"
+    runtime_log.unlink(missing_ok=True)
+    run([editor(engine), PROJECT, "/Game/Pandillo/PandilloTerrainPreview", "-game", "-windowed",
+         "-ResX=1600", "-ResY=900", "-nosplash", "-unattended", "-VFPreviewCapture", "-ExecCmds=r.SetRes 1920x1080w",
+         "-abslog=" + str(runtime_log)], timeout=240)
+    log = runtime_log.read_text(errors="replace")
+    if (not all(path.is_file() and path.stat().st_size > 0 for path in captures) or
+            log.count("cm above rendered terrain") != len(captures) or
+            re.search(r"LogOutputDevice: Error:|Fatal error:|Assertion failed:", log)):
+        raise RuntimeError(f"Native Pandillo preview checks failed. Inspect {runtime_log}")
+    print(f"Captured two verified terrain views in {output}")
+
+
 def play(engine, scenario=None):
     require_map()
     logs = ROOT / "Saved/Logs"
@@ -283,7 +324,8 @@ def play(engine, scenario=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=["doctor", "test", "test-core", "build", "prepare", "play", "playtest", "package"])
+    parser.add_argument("command", choices=["doctor", "test", "test-core", "build", "prepare", "play", "playtest",
+                                            "preview-pandillo", "package"])
     parser.add_argument("--engine", help="UE installation root containing Engine/")
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
@@ -304,6 +346,7 @@ def main():
     elif args.command == "prepare": prepare(engine)
     elif args.command == "play": play(engine)
     elif args.command == "playtest": play(engine, args.scenario)
+    elif args.command == "preview-pandillo": preview_pandillo(engine)
     else:
         require_map()
         archive = args.archive_dir.expanduser().resolve()

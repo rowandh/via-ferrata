@@ -23,8 +23,8 @@ license with the game.
   source copy of the derived terrain from pinned inputs using NumPy and Rasterio.
   The runtime copy is tracked in `Content/Geography`.
 - The [Pandillo manifest](pandillo-geography.json) gives public download queries
-  for the second course's 5 m elevation and 4K imagery. `Scripts/prepare_pandillo.py`
-  prepares its offline terrain grid. Pandillo remains a terrain work in progress.
+  for the second course's 5 m elevation and 4K imagery. The [terrain preview](pandillo-preview.md)
+  includes commands to reproduce the native captures.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and

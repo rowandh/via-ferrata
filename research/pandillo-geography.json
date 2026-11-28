@@ -1,7 +1,11 @@
 {
   "course": "Pandillo / Aguasal, Vega de Pas, Cantabria",
   "checked_date": "2026-11-28",
-  "status": "Verified source geography staged. Course geometry and runtime integration are pending.",
+  "status": "Verified terrain and imagery rendered in the native terrain preview. Playable course geometry is pending.",
+  "preview_cameras": [
+    {"tag": "Outward", "position_cm": [-2800, -3600, 5319.869], "pitch": -24, "yaw": 130, "horizontal_fov": 90},
+    {"tag": "Wall", "position_cm": [-3200, 12600, -1875.349], "pitch": 16.721, "yaw": -83.077, "horizontal_fov": 55}
+  ],
   "route_reference": {
     "municipal_project_notice": "https://vegadepas.com/informacion-publica-contruccion-via-ferrata-pandillo/",
     "municipal_parcel_reference": "39097A012000540000AE",

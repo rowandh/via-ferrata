@@ -5,7 +5,7 @@ The first milestone is a 15.6 m authored Camaleño section with 24 steel staples
 four rock grips, one missing staple, and five cable transfers. About six metres
 up, a 2.17 m leftward traverse runs across bare rock before the route rises again.
 The full Northern Spain campaign has six planned courses. Camaleño is the
-playable section, and Pandillo has verified source terrain and imagery.
+playable section. Pandillo has a native [terrain preview](research/pandillo-preview.md).
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.

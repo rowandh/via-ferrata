@@ -14,8 +14,8 @@ EDIT = unreal.MaterialEditingLibrary
 LIBRARY = unreal.EditorAssetLibrary
 
 
-def import_texture(relative_path, name, kind):
-    destination = "/Game/Textures/" + name
+def import_texture(relative_path, name, kind, *, folder="/Game/Textures"):
+    destination = folder + "/" + name
     if LIBRARY.does_asset_exist(destination):
         return unreal.load_asset(destination)
     source = ROOT / relative_path
@@ -23,7 +23,7 @@ def import_texture(relative_path, name, kind):
         raise FileNotFoundError(f"Missing source map: {source}. Restore the file described in research/assets.json.")
     task = unreal.AssetImportTask()
     task.set_editor_property("filename", str(source))
-    task.set_editor_property("destination_path", "/Game/Textures")
+    task.set_editor_property("destination_path", folder)
     task.set_editor_property("destination_name", name)
     task.set_editor_property("automated", True)
     task.set_editor_property("replace_existing", False)
@@ -42,11 +42,11 @@ def import_texture(relative_path, name, kind):
     return texture
 
 
-def material(name, two_sided=False, translucent=False):
-    path = "/Game/Materials/" + name
+def material(name, two_sided=False, translucent=False, *, folder="/Game/Materials"):
+    path = folder + "/" + name
     if LIBRARY.does_asset_exist(path):
         return None
-    asset = ASSETS.create_asset(name, "/Game/Materials", unreal.Material, unreal.MaterialFactoryNew())
+    asset = ASSETS.create_asset(name, folder, unreal.Material, unreal.MaterialFactoryNew())
     if not asset:
         raise RuntimeError(f"Unable to create {path}")
     asset.set_editor_property("two_sided", two_sided)

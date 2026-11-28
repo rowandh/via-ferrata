@@ -31,6 +31,25 @@
 
 namespace
 {
+    FVector2D ImageryUV(double Longitude, double Latitude, const FVector4& Bounds)
+    {
+        return FVector2D((Longitude - Bounds.X) / (Bounds.Z - Bounds.X),
+                         (Bounds.W - Latitude) / (Bounds.W - Bounds.Y));
+    }
+
+    bool ReadDetailImageryBounds(const FJsonObject& Data, const FVector4& Region, FVector4& Detail)
+    {
+        const TSharedPtr<FJsonObject>* Imagery = nullptr;
+        const TArray<TSharedPtr<FJsonValue>>* Bounds = nullptr;
+        if (!Data.TryGetObjectField(TEXT("imagery_bounds_crs84"), Imagery) || !Imagery->IsValid() ||
+            !(*Imagery)->TryGetArrayField(TEXT("near"), Bounds) || Bounds->Num() != 4)
+            return false;
+        for (int32 I = 0; I < 4; ++I)
+            if (!(*Bounds)[I]->TryGetNumber(Detail[I]) || !FMath::IsFinite(Detail[I])) return false;
+        return Region.X <= Detail.X && Detail.X < Detail.Z && Detail.Z <= Region.Z &&
+               Region.Y <= Detail.Y && Detail.Y < Detail.W && Detail.W <= Region.W;
+    }
+
     float Noise(float X, float Y, int32 Seed)
     {
         return FMath::PerlinNoise2D(FVector2D(X + Seed * 0.017, Y - Seed * 0.023));
@@ -334,6 +353,16 @@ AFerrataEnvironment::AFerrataEnvironment()
 void AFerrataEnvironment::BeginPlay()
 {
     Super::BeginPlay();
+    Clouds->SetMaterial(LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")));
+    if (bTerrainPreviewOnly)
+    {
+        BuildGeography();
+        BuildWoodland(FPaths::ProjectSavedDir() / TEXT("Geography/pandillo_trees.json"));
+        SetActorTickEnabled(false);
+        Rain->SetVisibility(false);
+        return;
+    }
     if (FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection")))
     {
         // Authored trial on the real hillside, not a surveyed cable/anchor location.
@@ -356,8 +385,6 @@ void AFerrataEnvironment::BeginPlay()
     }
     if (UMaterialInterface* RainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rain.M_Rain")))
         Rain->SetMaterial(0, RainMaterial);
-    Clouds->SetMaterial(LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")));
     BuildEnvironment();
     FRandomStream Random(LandscapeSeed);
     for (int32 I = 0; I < 440; ++I)
@@ -450,7 +477,7 @@ void AFerrataEnvironment::BuildEnvironment()
 
     }
     BuildGeography();
-    BuildWoodland();
+    BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/camaleno_trees.json"));
     BuildGrass();
     UMaterialInterface* Vegetation = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Vegetation.M_Vegetation"));
 
@@ -486,11 +513,13 @@ void AFerrataEnvironment::BuildGeography()
 {
     FString Source;
     TSharedPtr<FJsonObject> Data;
-    const FString Path = FPaths::ProjectContentDir() / TEXT("Geography/camaleno_terrain.json");
-    if (!FFileHelper::LoadFileToString(Source, *Path) ||
+    const FString Directory = bTerrainPreviewOnly ? FPaths::ProjectSavedDir() : FPaths::ProjectContentDir();
+    const FString Path = Directory / TEXT("Geography") / GeographyFilename;
+    if (GeographyFilename != FPaths::GetCleanFilename(GeographyFilename) ||
+        !FFileHelper::LoadFileToString(Source, *Path) ||
         !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data) || !Data.IsValid())
     {
-        UE_LOG(LogTemp, Error, TEXT("Real Camaleno terrain missing: %s"), *Path);
+        UE_LOG(LogTemp, Error, TEXT("Terrain grid unavailable: %s"), *Path);
         return;
     }
     const int32 Width = Data->GetIntegerField(TEXT("width"));
@@ -542,6 +571,14 @@ void AFerrataEnvironment::BuildGeography()
     }
     const double Lat = Origin->GetNumberField(TEXT("latitude"));
     const double Lon = Origin->GetNumberField(TEXT("longitude"));
+    const bool bCamaleno = GeographyFilename == TEXT("camaleno_terrain.json");
+    const FVector4 Region(West, South, East, North);
+    FVector4 Detail;
+    if (!bCamaleno && (!TerrainMaterial || !ReadDetailImageryBounds(*Data, Region, Detail)))
+    {
+        UE_LOG(LogTemp, Error, TEXT("Terrain material or detail imagery bounds unavailable: %s"), *Path);
+        return;
+    }
     // The playable scan base is registered near the operator's route-location marker.
     // The DEM supplies geography, not surveyed placement of individual anchors.
     const double BaseHeight = Origin->GetNumberField(TEXT("elevation_m")) + Data->GetNumberField(TEXT("route_elevation_offset_m"));
@@ -549,7 +586,9 @@ void AFerrataEnvironment::BuildGeography()
     Terrain.Vertices.Reserve(Width * Height);
     Terrain.UV.Reserve(Width * Height);
     Terrain.LocalUV.Reserve(Width * Height);
-    Terrain.NearUV.Reserve(Width * Height);
+    if (bCamaleno) Terrain.NearUV.Reserve(Width * Height);
+    const double LongitudeScale = Scale->GetNumberField(TEXT("longitude")) * 100;
+    const double LatitudeScale = Scale->GetNumberField(TEXT("latitude")) * 100;
     for (int32 Row = 0; Row < Height; ++Row)
     {
         const double Latitude = (*Latitudes)[Row]->AsNumber();
@@ -565,17 +604,26 @@ void AFerrataEnvironment::BuildGeography()
                 return;
             }
             Terrain.Vertices.Add(GeographyToSection.TransformPosition(FVector(
-                (Longitude - Lon) * Scale->GetNumberField(TEXT("longitude")) * 100,
-                (Lat - Latitude) * Scale->GetNumberField(TEXT("latitude")) * 100, (Z - BaseHeight) * 100)));
+                (Longitude - Lon) * LongitudeScale, (Lat - Latitude) * LatitudeScale, (Z - BaseHeight) * 100)));
             Terrain.UV.Add(FVector2D(U, V));
-            Terrain.LocalUV.Add(FVector2D((Longitude + 4.724011) / 0.0246, (43.147471 - Latitude) / 0.018));
-            Terrain.NearUV.Add(FVector2D((Longitude + 4.714786) / 0.00615, (43.140721 - Latitude) / 0.0045));
+            if (bCamaleno)
+            {
+                Terrain.LocalUV.Add(FVector2D((Longitude + 4.724011) / 0.0246, (43.147471 - Latitude) / 0.018));
+                Terrain.NearUV.Add(FVector2D((Longitude + 4.714786) / 0.00615, (43.140721 - Latitude) / 0.0045));
+            }
+            else Terrain.LocalUV.Add(ImageryUV(Longitude, Latitude, Detail));
             if (Row < Height - 1 && Col < Width - 1)
             {
                 const int32 A = Row * Width + Col;
                 Terrain.Quad(A, A + 1, A + Width + 1, A + Width);
             }
         }
+    }
+    if (!bCamaleno)
+    {
+        Terrain.Finish(NewSurface(TEXT("GeoreferencedTerrain"), TerrainMaterial), true);
+        UE_LOG(LogTemp, Display, TEXT("%s: %dx%d terrain vertices, datum %.2f m"), *GeographyFilename, Width, Height, BaseHeight);
+        return;
     }
     UMaterialInterface* Material = nullptr;
     const bool bUpperSection = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
@@ -603,14 +651,14 @@ void AFerrataEnvironment::BuildGeography()
     UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
 }
 
-void AFerrataEnvironment::BuildWoodland()
+void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
 {
-    UStaticMesh* Tree = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Scans/Vegetation/SM_TreeSmall02.SM_TreeSmall02"));
-    if (!Tree) return;
     FString Source;
     TSharedPtr<FJsonObject> Data;
-    if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir() / TEXT("Geography/camaleno_trees.json"))) ||
-        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data)) return;
+    if (!FFileHelper::LoadFileToString(Source, *PlacementPath) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data) || !Data.IsValid()) return;
+    UStaticMesh* Tree = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Scans/Vegetation/SM_TreeSmall02.SM_TreeSmall02"));
+    if (!Tree) return;
     auto* Woodland = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, TEXT("PNOAWoodland"));
     Woodland->SetupAttachment(RootComponent);
     Woodland->SetMobility(EComponentMobility::Static);
@@ -630,7 +678,7 @@ void AFerrataEnvironment::BuildWoodland()
             GeographyToSection.TransformPosition(Position), FVector(Scale)));
     }
     // Local experiment only: one inspection tree first; eight requires an explicit second flag.
-    if (FParse::Param(FCommandLine::Get(), TEXT("VFBroadCanopy")))
+    if (!bTerrainPreviewOnly && FParse::Param(FCommandLine::Get(), TEXT("VFBroadCanopy")))
     {
         int32 TrialCount = 1;
         FParse::Value(FCommandLine::Get(), TEXT("VFBroadCanopyCount="), TrialCount);

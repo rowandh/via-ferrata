@@ -23,7 +23,7 @@ struct FFerrataCableSpan
     FVector Tangent(double T) const;
 };
 
-/** Route hardware with georeferenced Camaleno terrain and scanned limestone. */
+/** Route hardware, georeferenced terrain and mountain weather. */
 UCLASS(Blueprintable)
 class VIAFERRATA_API AFerrataEnvironment : public AActor
 {
@@ -67,13 +67,19 @@ public:
     UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
     int32 LandscapeSeed = 1986;
 
+    UPROPERTY(EditAnywhere, Category="Ferrata|Geography")
+    FString GeographyFilename = TEXT("camaleno_terrain.json");
+
+    UPROPERTY(EditAnywhere, Category="Ferrata|Geography")
+    bool bTerrainPreviewOnly = false;
+
 protected:
     virtual void BeginPlay() override;
 
 private:
     void BuildEnvironment();
     void BuildGeography();
-    void BuildWoodland();
+    void BuildWoodland(const FString& PlacementPath);
     void BuildGrass();
     void UpdateInsects(float DeltaSeconds);
     void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);

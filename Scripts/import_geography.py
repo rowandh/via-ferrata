@@ -25,16 +25,16 @@ finish = HELPERS["finish"]
 color = HELPERS["color"]
 
 
-def import_geographic_texture(source, name):
+def import_geographic_texture(source, name, *, folder="/Game/Textures"):
     # Geographic bounds and pixels must change together; preserving stale imagery shifts landmarks.
     path = Path(unreal.Paths.project_dir()).resolve() / source
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    destination = "/Game/Textures/" + name
+    destination = folder + "/" + name
     library = unreal.EditorAssetLibrary
     texture = unreal.load_asset(destination) if library.does_asset_exist(destination) else None
     if texture and library.get_metadata_tag(texture, "VF.SourceSHA256") != digest:
         task = unreal.AssetImportTask()
-        for key, value in {"filename": str(path), "destination_path": "/Game/Textures",
+        for key, value in {"filename": str(path), "destination_path": folder,
                            "destination_name": name, "automated": True, "save": True,
                            "replace_existing": True, "replace_existing_settings": False,
                            "factory": unreal.TextureFactory()}.items():
@@ -44,10 +44,24 @@ def import_geographic_texture(source, name):
             raise RuntimeError("Geographic texture reimport did not report success: " + destination)
         texture = unreal.load_asset(destination)
     elif not texture:
-        texture = import_texture(source, name, "color")
+        texture = import_texture(source, name, "color", folder=folder)
     if not isinstance(texture, unreal.Texture2D):
         raise RuntimeError("Geographic image is not a texture: " + destination)
     library.set_metadata_tag(texture, "VF.SourceSHA256", digest)
+    return texture
+
+
+def prepare_orthophoto(source, name, attribution=None, *, folder="/Game/Textures"):
+    texture = import_geographic_texture(source, name, folder=folder)
+    texture.set_editor_property("max_texture_size", 4096)
+    texture.set_editor_property("lod_bias", 0)
+    texture.set_editor_property("srgb", True)
+    texture.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
+    texture.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
+    library = unreal.EditorAssetLibrary
+    if attribution is not None:
+        library.set_metadata_tag(texture, "VF.SourceAttribution", attribution)
+    library.save_loaded_asset(texture)
     return texture
 
 
@@ -260,31 +274,8 @@ return saturate(Strength) * slope * region_weight * (1.0 - green);
     unreal.log("Created separate upper-section rock trial; accepted geography material unchanged.")
 
 
-def build_geography():
-    library = unreal.EditorAssetLibrary
-    for folder in ("/Game/Textures", "/Game/Materials"):
-        library.make_directory(folder)
-    textures = []
-    for source, name in (
-        ("Assets/Geography/camaleno_pnoa_region_12km_4k.jpg", "T_CamalenoPNOA_Region"),
-        ("Assets/Geography/camaleno_pnoa_local_2km_4k.jpg", "T_CamalenoPNOA_Local"),
-        ("Assets/Geography/camaleno_pnoa_near_500m_4k.jpg", "T_CamalenoPNOA_Near"),
-    ):
-        texture = import_geographic_texture(source, name)
-        texture.set_editor_property("max_texture_size", 4096)
-        texture.set_editor_property("lod_bias", 0)
-        texture.set_editor_property("srgb", True)
-        texture.set_editor_property("address_x", unreal.TextureAddress.TA_CLAMP)
-        texture.set_editor_property("address_y", unreal.TextureAddress.TA_CLAMP)
-        library.save_loaded_asset(texture)
-        textures.append(texture)
-
-    mat = material("M_CamalenoGeographyDetail")
-    if not mat:
-        existing = unreal.load_asset("/Game/Materials/M_CamalenoGeographyDetail")
-        add_ground_detail(existing, textures[2])
-        build_upper_rock_trial(existing)
-        return
+def wire_orthophotos(mat, textures):
+    """Use UV0 for the base image and one successive UV channel per detail image."""
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
 
@@ -292,12 +283,12 @@ def build_geography():
     base = node(mat, unreal.MaterialExpressionTextureSample, -1030, -350, texture=textures[0])
     connect(uv, base, "")
     base_pin = "RGB"
-    for index in (1, 2):
+    for index, texture in enumerate(textures[1:], start=1):
         y = (index - 1) * 1400
         uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -1500, y, coordinate_index=index)
         clamped = node(mat, unreal.MaterialExpressionSaturate, -1260, y)
         connect(uv, clamped, "")
-        detail = node(mat, unreal.MaterialExpressionTextureSample, -1030, y, texture=textures[index])
+        detail = node(mat, unreal.MaterialExpressionTextureSample, -1030, y, texture=texture)
         connect(clamped, detail, "")
 
         # min(u, 1-u, v, 1-v) is negative outside this image's footprint.
@@ -329,6 +320,25 @@ def build_geography():
     output(base, unreal.MaterialProperty.MP_BASE_COLOR)
     output(scalar(mat, 0.9, 150, 150), unreal.MaterialProperty.MP_ROUGHNESS)
     output(scalar(mat, 0.1, 150, 300), unreal.MaterialProperty.MP_SPECULAR)
+
+
+def build_geography():
+    library = unreal.EditorAssetLibrary
+    for folder in ("/Game/Textures", "/Game/Materials"):
+        library.make_directory(folder)
+    textures = [prepare_orthophoto(source, name) for source, name in (
+        ("Assets/Geography/camaleno_pnoa_region_12km_4k.jpg", "T_CamalenoPNOA_Region"),
+        ("Assets/Geography/camaleno_pnoa_local_2km_4k.jpg", "T_CamalenoPNOA_Local"),
+        ("Assets/Geography/camaleno_pnoa_near_500m_4k.jpg", "T_CamalenoPNOA_Near"),
+    )]
+
+    mat = material("M_CamalenoGeographyDetail")
+    if not mat:
+        existing = unreal.load_asset("/Game/Materials/M_CamalenoGeographyDetail")
+        add_ground_detail(existing, textures[2])
+        build_upper_rock_trial(existing)
+        return
+    wire_orthophotos(mat, textures)
     finish(mat)
     add_ground_detail(mat, textures[2])
     build_upper_rock_trial(mat)
