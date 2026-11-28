@@ -183,10 +183,11 @@ void AFerrataHUD::Courses(const AFerrataPawn& Pawn)
     Wrapped(Descriptions[Selected], 954, 421, 515, 23, White);
     if (Selected == 0)
     {
+        const vf::ClimbSimulation& Sim = Pawn.Simulation();
         Label(TEXT("INITIATION VARIANT / PLAYABLE SECTION"), 954, 566, 15, Amber);
         Label(FString::Printf(TEXT("%.1f m ascent  ·  %d anchor transfers  ·  2 clips"),
-            Pawn.Simulation().GetHold(vf::ClimbSimulation::LastRow)->position.z / 100,
-            vf::ClimbSimulation::SegmentCount - 1), 954, 603, 17, Muted);
+            Sim.GetHold(Sim.FinishPoint())->position.z / 100,
+            static_cast<int32>(Sim.Anchors().size()) - 2), 954, 603, 17, Muted);
         const FString Record = Pawn.BestSeconds > 0 ? TEXT("BEST ASCENT  ") + Clock(Pawn.BestSeconds)
             : Pawn.bCamalenoCompleted ? TEXT("Climb again to set a new record.") : TEXT("Your first climb starts here.");
         Label(Record, 954, 649, 19, Cyan);
@@ -205,11 +206,11 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
     const vf::ClimbSimulation& Sim = Pawn.Simulation();
     const vf::ClimbState& State = Sim.State();
     const FLinearColor Glass(0.018f, 0.033f, 0.043f, 0.58f);
-    const float Progress = static_cast<float>(State.row) / vf::ClimbSimulation::LastRow;
+    const float Progress = static_cast<float>(State.row) / Sim.FinishPoint();
 
     Box(34, 32, 260, 67, Glass);
     Label(TEXT("CAMALEÑO"), 49, 42, 24, White);
-    Label(FString::Printf(TEXT("%02d / %d   ·   %.1f m"), State.row, vf::ClimbSimulation::LastRow,
+    Label(FString::Printf(TEXT("%02d / %d   ·   %.1f m"), State.row, Sim.FinishPoint(),
         Sim.GetHold(State.row)->position.z / 100.0), 50, 75, 16, White);
     Box(34, 99, 260 * Progress, 2, Cyan);
     Box(1448, 32, 118, 45, Glass);

@@ -3,13 +3,86 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <utility>
 
 namespace vf {
+namespace {
 
-ClimbSimulation::ClimbSimulation() {
+template <typename AnchorList>
+int FindSegment(const AnchorList& anchors, int point) {
+    const auto after = std::upper_bound(anchors.begin(), anchors.end(), point);
+    const int index = static_cast<int>(after - anchors.begin()) - 1;
+    return std::clamp(index, 0, static_cast<int>(anchors.size()) - 2);
+}
+
+MoveDirection DirectionBetween(const Vec3& from, const Vec3& to) {
+    const double dy = to.y - from.y, dz = to.z - from.z;
+    if (std::abs(dy) > std::abs(dz)) return {0, dy > 0 ? 1 : -1};
+    if (dz != 0) return {dz > 0 ? 1 : -1, 0};
+    return {};
+}
+
+bool IsSound(const Hold& hold) {
+    return hold.kind == HoldKind::Safe || hold.kind == HoldKind::Rock;
+}
+
+bool IsValidCourse(const CourseProfile& course) {
+    const auto& holds = course.holds;
+    const auto& anchors = course.anchors;
+    if (holds.size() < 2 || holds.size() > static_cast<std::size_t>(std::numeric_limits<int>::max() - 1)
+        || anchors.size() < 2)
+        return false;
+    const int last = static_cast<int>(holds.size()) - 1;
+    if (anchors.front() != 0 || anchors.back() != last)
+        return false;
+    int previousAnchor = -1;
+    for (int point : anchors) {
+        if (point <= previousAnchor || point > last || !IsSound(holds[point])) return false;
+        previousAnchor = point;
+    }
+    for (int point : {course.windPoint, course.rockfallPoint, course.insectPoint}) {
+        if (point != -1 && (point <= 0 || point >= last || !IsSound(holds[point]))) return false;
+    }
+    for (int point = 0; point <= last; ++point) {
+        const Hold& hold = holds[point];
+        const Vec3& c = hold.position;
+        if (!std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z)
+            || hold.kind < HoldKind::Safe || hold.kind > HoldKind::Rock)
+            return false;
+        if (point > 0) {
+            const Vec3& p = holds[point - 1].position;
+            const auto back = DirectionBetween(c, p);
+            if ((back.vertical == 0 && back.lateral == 0)
+                || !std::isfinite(std::hypot(c.x - p.x, c.y - p.y, c.z - p.z)))
+                return false;
+            if (point < last) {
+                const auto next = DirectionBetween(c, holds[point + 1].position);
+                if (next.vertical == back.vertical && next.lateral == back.lateral) return false;
+            }
+        }
+        if (hold.kind == HoldKind::Missing) {
+            // Gap prep needs a vertical reach and an available lateral lean in either direction.
+            if (point == 0 || point == last || !IsSound(holds[point - 1]) || !IsSound(holds[point + 1]))
+                return false;
+            const Vec3& before = holds[point - 1].position;
+            const Vec3& after = holds[point + 1].position;
+            if (DirectionBetween(before, c).vertical == 0 || DirectionBetween(after, c).vertical == 0)
+                return false;
+            const int forwardLean = after.y < before.y ? -1 : 1;
+            const int reverseLean = before.y < after.y ? -1 : 1;
+            if ((point > 1 && DirectionBetween(before, holds[point - 2].position).lateral == forwardLean)
+                || (point < last - 1 && DirectionBetween(after, holds[point + 2].position).lateral == reverseLean))
+                return false;
+        }
+    }
+    return true;
+}
+
+CourseProfile CamalenoProfile() {
+    using Camaleno = ClimbSimulation;
     // Authored centre positions in section centimetres. The lower pitch bends
     // left onto a slightly descending traverse, then returns to the face.
-    constexpr std::array<std::array<int, 2>, LastRow + 1> path{{
+    constexpr std::array<std::array<int, 2>, Camaleno::LastRow + 1> path{{
         {0, 0}, {7, 57}, {13, 122}, {18, 181}, {15, 245}, {20, 310},
         {29, 360}, {57, 415}, {53, 487}, {43, 551}, {36, 613},
         {-18, 616}, {-71, 609}, {-126, 590}, {-181, 588},
@@ -17,31 +90,54 @@ ClimbSimulation::ClimbSimulation() {
         {-147, 1007}, {-134, 1078}, {-121, 1183}, {-108, 1245}, {-102, 1309},
         {-90, 1375}, {-77, 1438}, {-70, 1498}, {-62, 1560}
     }};
-    route_.reserve(LastRow + 1);
-    for (int row = 0; row <= LastRow; ++row) {
+    CourseProfile course;
+    course.holds.reserve(path.size());
+    for (int row = 0; row <= Camaleno::LastRow; ++row) {
         const auto index = static_cast<std::size_t>(row);
         Hold hold{row, {0, static_cast<double>(path[index][0]), static_cast<double>(path[index][1])}, HoldKind::Safe};
-        if (row == FirstMissingRow)
+        if (row == Camaleno::FirstMissingRow)
             hold.kind = HoldKind::Missing;
-        else if (row == LooseRow)
+        else if (row == Camaleno::LooseRow)
             hold.kind = HoldKind::Loose;
         else if ((row >= 11 && row <= 13) || row == 22)
             hold.kind = HoldKind::Rock;
-        route_.push_back(hold);
+        course.holds.push_back(hold);
     }
+    course.anchors.assign(Camaleno::AnchorPoints.begin(), Camaleno::AnchorPoints.end());
+    course.windPoint = Camaleno::WindRow;
+    course.rockfallPoint = Camaleno::RockfallRow;
+    course.insectPoint = Camaleno::InsectRow;
+    course.startMessage = "CAMALENO / Keep one clip attached while transferring the other.";
+    course.finishMessage = "SECTION COMPLETE / The Picos open before you.";
+    return course;
+}
+
+} // namespace
+
+ClimbSimulation::ClimbSimulation() : course_(CamalenoProfile()) {
     Restart();
 }
 
+bool ClimbSimulation::SetCourse(CourseProfile course) {
+    if (!IsValidCourse(course))
+        return false;
+    for (std::size_t i = 0; i < course.holds.size(); ++i)
+        course.holds[i].row = static_cast<int>(i);
+    course_ = std::move(course);
+    Restart();
+    return true;
+}
+
 const Hold* ClimbSimulation::GetHold(int row) const {
-    if (row < 0 || row > LastRow)
+    if (row < 0 || row > FinishPoint())
         return nullptr;
-    return &route_[static_cast<std::size_t>(row)];
+    return &Route()[static_cast<std::size_t>(row)];
 }
 
 bool ClimbSimulation::SetHoldDepth(int row, double depth) {
     if (!GetHold(row) || !std::isfinite(depth) || std::abs(depth) > 10000)
         return false;
-    route_[static_cast<std::size_t>(row)].position.x = depth;
+    course_.holds[static_cast<std::size_t>(row)].position.x = depth;
     return true;
 }
 
@@ -59,7 +155,7 @@ void ClimbSimulation::Restart(AttemptCondition condition) {
     state_.condition = condition;
     state_.message = condition == AttemptCondition::Wet
         ? "WET ROCK / Rest to at least 45% grip before long reaches."
-        : "CAMALENO / Keep one clip attached while transferring the other.";
+        : course_.startMessage;
     moveCooldown_ = fallVelocity_ = arrestDistance_ = 0;
     fallProtected_ = encounterTriggered_ = false;
     recoveryRow_ = 0;
@@ -70,13 +166,15 @@ int ClimbSimulation::AttachedCount() const {
 }
 
 bool ClimbSimulation::AtAnchor() const {
-    return std::binary_search(AnchorPoints.begin() + 1, AnchorPoints.end() - 1, state_.row);
+    return std::binary_search(Anchors().begin() + 1, Anchors().end() - 1, state_.row);
 }
 
 int ClimbSimulation::SegmentForPoint(int point) {
-    const auto after = std::upper_bound(AnchorPoints.begin(), AnchorPoints.end(), point);
-    const int index = static_cast<int>(after - AnchorPoints.begin()) - 1;
-    return std::clamp(index, 0, SegmentCount - 1);
+    return FindSegment(AnchorPoints, point);
+}
+
+int ClimbSimulation::SegmentAt(int point) const {
+    return FindSegment(Anchors(), point);
 }
 
 MoveDirection ClimbSimulation::NextDirection(int routeDelta) const {
@@ -85,10 +183,7 @@ MoveDirection ClimbSimulation::NextDirection(int routeDelta) const {
     const Hold* next = GetHold(state_.row + routeDelta);
     if (!next)
         return {};
-    const Vec3& current = GetHold(state_.row)->position;
-    const double dy = next->position.y - current.y, dz = next->position.z - current.z;
-    if (std::abs(dy) > std::abs(dz)) return {0, dy > 0 ? 1 : -1};
-    return {dz > 0 ? 1 : -1, 0};
+    return DirectionBetween(GetHold(state_.row)->position, next->position);
 }
 
 int ClimbSimulation::GapLeanDirection(int routeDelta) const {
@@ -156,8 +251,9 @@ bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
     if (!target)
         return false;
     for (const int clip : state_.clips) {
-        if (clip >= 0 && (targetRow > AnchorPoints[clip + 1] || targetRow < AnchorPoints[clip])) {
-            state_.clipTargetSegment = SegmentForPoint(targetRow);
+        if (clip >= 0 && (targetRow > Anchors()[clip + 1] || targetRow < Anchors()[clip])) {
+            // The cable crossed by the move can end at the very next hold.
+            state_.clipTargetSegment = SegmentAt(std::min(state_.row, targetRow));
             state_.message = "CABLE STOP / Transfer both clips past this anchor, one at a time.";
             return false;
         }
@@ -188,7 +284,7 @@ bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
 
 void ClimbSimulation::EnterHold() {
     const Hold* hold = GetHold(state_.row);
-    state_.clipTargetSegment = SegmentForPoint(state_.row);
+    state_.clipTargetSegment = SegmentAt(state_.row);
     state_.looseSeconds = hold->kind == HoldKind::Loose ? 1.8 : 0;
     if (state_.looseSeconds > 0) {
         state_.message = "LOOSE RUNG / It is pulling out. Move to another hold!";
@@ -197,28 +293,31 @@ void ClimbSimulation::EnterHold() {
         state_.message = AtAnchor() ? "ANCHOR / Transfer each clip separately. Keep the other attached." : "Find your next hold. Rest to recover grip.";
     }
 
-    if (!encounterTriggered_ && state_.condition == AttemptCondition::Wind && state_.row >= WindRow) {
+    if (!encounterTriggered_ && state_.condition == AttemptCondition::Wind
+        && course_.windPoint >= 0 && state_.row >= course_.windPoint) {
         state_.hazard = HazardKind::Wind;
         state_.hazardSeconds = 3.2;
         state_.message = "GUST APPROACHING / Brace and hold still until it passes.";
-    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Rockfall && state_.row >= RockfallRow) {
+    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Rockfall
+               && course_.rockfallPoint >= 0 && state_.row >= course_.rockfallPoint) {
         state_.hazard = HazardKind::Rockfall;
         state_.hazardSeconds = 3.0;
         state_.rockfallOriginRow = state_.row;
         state_.rockfallCenterY = hold->position.y;
         state_.message = "ROCKFALL / Lean left or right and stay out of its path.";
-    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Insects && state_.row >= InsectRow) {
+    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Insects
+               && course_.insectPoint >= 0 && state_.row >= course_.insectPoint) {
         state_.hazard = HazardKind::Insects;
         state_.hazardSeconds = 4.0;
         state_.message = "INSECTS APPROACHING / Tuck your face and hold still until they pass.";
     }
     encounterTriggered_ |= state_.hazard != HazardKind::None;
 
-    if (state_.row == LastRow) {
+    if (state_.row == FinishPoint()) {
         state_.phase = ClimbPhase::Complete;
         state_.hazard = HazardKind::None;
         state_.hazardSeconds = 0;
-        state_.message = "SECTION COMPLETE / The Picos open before you.";
+        state_.message = course_.finishMessage;
     }
 }
 
@@ -279,8 +378,8 @@ void ClimbSimulation::BeginFall(const char* reason) {
     arrestDistance_ = std::numeric_limits<double>::infinity();
     for (int clip : state_.clips) {
         if (clip < 0) continue;
-        const double lowerCableZ = std::min(GetHold(AnchorPoints[clip])->position.z,
-                                            GetHold(AnchorPoints[clip + 1])->position.z);
+        const double lowerCableZ = std::min(GetHold(Anchors()[clip])->position.z,
+                                            GetHold(Anchors()[clip + 1])->position.z);
         const double aboveCable = std::max(0.0, GetHold(state_.row)->position.z - lowerCableZ);
         arrestDistance_ = std::min(arrestDistance_, aboveCable + ArrestBelowAnchor);
     }

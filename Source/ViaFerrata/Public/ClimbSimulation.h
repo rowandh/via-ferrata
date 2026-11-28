@@ -19,6 +19,17 @@ struct Hold {
     HoldKind kind = HoldKind::Safe;
 };
 
+struct CourseProfile {
+    std::vector<Hold> holds;
+    std::vector<int> anchors;
+    // Omit an encounter with -1; otherwise use its hold index.
+    int windPoint = -1;
+    int rockfallPoint = -1;
+    int insectPoint = -1;
+    std::string startMessage = "Keep one clip attached while transferring the other.";
+    std::string finishMessage = "SECTION COMPLETE / You reached the end of the equipped line.";
+};
+
 struct MoveDirection {
     int vertical = 0;
     int lateral = 0;
@@ -47,6 +58,7 @@ struct ClimbState {
 // The simulation owns decisions; Unreal owns input, presentation and animation.
 class ClimbSimulation {
 public:
+    // Camaleño constants retained for the current map and its scripted playtests.
     static constexpr int LastRow = 28;
     static constexpr std::array<int, 7> AnchorPoints{0, 4, 10, 14, 19, 24, LastRow};
     static constexpr int SegmentCount = static_cast<int>(AnchorPoints.size()) - 1;
@@ -61,7 +73,12 @@ public:
     static constexpr double ArrestBelowAnchor = 75;
 
     ClimbSimulation();
-    const std::vector<Hold>& Route() const { return route_; }
+    // Success starts a fresh attempt with rows assigned from vector order.
+    // Invalid profiles leave the current course and attempt intact.
+    bool SetCourse(CourseProfile course);
+    const std::vector<Hold>& Route() const { return course_.holds; }
+    const std::vector<int>& Anchors() const { return course_.anchors; }
+    int FinishPoint() const { return static_cast<int>(Route().size()) - 1; }
     const Hold* GetHold(int row) const;
     bool SetHoldDepth(int row, double depth);
     const ClimbState& State() const { return state_; }
@@ -71,6 +88,8 @@ public:
     MoveDirection NextDirection(int routeDelta) const;
     int GapLeanDirection(int routeDelta) const;
     bool IsLongReachAhead(int routeDelta) const;
+    int SegmentAt(int point) const;
+    // Camaleño-only compatibility for the existing native playtest entry point.
     static int SegmentForPoint(int point);
     bool IsInRockfallPath() const;
     bool ToggleClip(int index);
@@ -86,7 +105,7 @@ public:
     int AttachedCount() const;
 
 private:
-    std::vector<Hold> route_;
+    CourseProfile course_;
     ClimbState state_;
     double moveCooldown_ = 0;
     double fallVelocity_ = 0;

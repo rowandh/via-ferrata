@@ -193,7 +193,7 @@ void AFerrataPawn::BeginPlay()
             Positions.Add(Point(Hold.position));
             Kinds.Add(static_cast<int32>(Hold.kind));
         }
-        for (const int32 Index:vf::ClimbSimulation::AnchorPoints) Anchors.Add(Index);
+        for (const int32 Index : Climb.Anchors()) Anchors.Add(Index);
         Environment->BuildRoute(Positions,Kinds,Anchors);
     }
     if (!bPlaytest)
@@ -665,7 +665,7 @@ void AFerrataPawn::BeginHandReach(const vf::Hold& Hold)
     HandReachPhase = 1;
     if ((Hold.kind == vf::HoldKind::Safe || Hold.kind == vf::HoldKind::Rock) &&
         HandSupportRows[Support] != Hold.row && !IsClipping(Support) &&
-        (bCrossedGap || SupportSpan(Support) > 80 || Hold.row == vf::ClimbSimulation::LastRow))
+        (bCrossedGap || SupportSpan(Support) > 80 || Hold.row == Climb.FinishPoint()))
         PlanHandReach(Support, Hold, 0.306f);
 }
 

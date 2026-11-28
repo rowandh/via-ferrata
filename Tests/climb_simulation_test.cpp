@@ -74,7 +74,111 @@ static void tireAtBase(ClimbSimulation& climb, double grip) {
     }
 }
 
+static CourseProfile pandilloProfileFixture() {
+    // Fictional coordinates for a slab, an equipped ledge and a steeper exit.
+    CourseProfile course;
+    course.holds = {
+        {42, {0, 0, 0}, HoldKind::Safe}, {0, {25, 9, 57}, HoldKind::Rock},
+        {0, {51, 17, 118}, HoldKind::Safe}, {0, {59, 76, 122}, HoldKind::Rock},
+        {0, {64, 141, 117}, HoldKind::Rock}, {0, {70, 146, 200}, HoldKind::Safe},
+        {0, {77, 153, 284}, HoldKind::Loose}, {0, {81, 158, 365}, HoldKind::Safe},
+    };
+    course.anchors = {0, 2, 4, 5, 7};
+    course.windPoint = 1;
+    course.rockfallPoint = 3;
+    course.startMessage = "PROFILE FIXTURE / Start at the slab.";
+    course.finishMessage = "SECTION COMPLETE / Fixture exit reached.";
+    return course;
+}
+
 int main() {
+    {
+        ClimbSimulation climb;
+        assert(climb.SetCourse(pandilloProfileFixture()));
+        assert(climb.FinishPoint() == 7 && (climb.Anchors() == std::vector<int>{0, 2, 4, 5, 7}));
+        assert(climb.GetHold(8) == nullptr && climb.GetHold(0)->row == 0 && climb.GetHold(3)->row == 3);
+        assert(climb.State().message == "PROFILE FIXTURE / Start at the slab.");
+        assert(climb.SegmentAt(2) == 1 && Course::SegmentForPoint(2) == 0);
+        climb.Restart(AttemptCondition::Wind);
+        move(climb);
+        assert(climb.State().row == 1 && climb.State().hazard == HazardKind::Wind);
+        assert(climb.Brace());
+        climb.Tick(3.3);
+        move(climb);
+        assert(climb.State().row == 2 && climb.AtAnchor() && climb.NextDirection(1).lateral == 1);
+        climb.Tick(0.4);
+        assert(!climb.Step(0, 1) && climb.State().clipTargetSegment == 1);
+        assert(climb.ToggleClip(0) && climb.ToggleClip(0));
+        assert(!climb.Step(0, 1));
+        assert(climb.ToggleClip(1) && climb.ToggleClip(1));
+        move(climb, 0, 1);
+        assert(climb.State().row == 3 && climb.GetHold(3)->kind == HoldKind::Rock);
+        climb.ForceFall();
+        climb.Tick(2);
+        assert(climb.State().phase == ClimbPhase::Arrested && climb.State().fallDistance == 80);
+        assert(climb.Recover());
+        move(climb, 0, 1);
+        assert(climb.State().row == 4 && climb.AtAnchor());
+        climb.Tick(0.4);
+        assert(!climb.Step(1, 0) && climb.State().clipTargetSegment == 2);
+        transfer(climb);
+        assert(climb.Step(1, 0)); // The short span ends at the next anchor.
+        assert(climb.State().row == 5 && climb.AtAnchor());
+        move(climb, -1);
+        climb.Tick(0.4);
+        assert(!climb.Step(0, -1) && climb.State().clipTargetSegment == 1);
+        transfer(climb);
+        move(climb, 0, -1);
+        assert(climb.State().row == 3);
+        climbTo(climb, 5);
+        transfer(climb);
+        move(climb);
+        assert(climb.State().row == 6 && climb.State().looseSeconds > 0);
+        climb.Tick(3.5);
+        assert(climb.State().phase == ClimbPhase::Arrested && climb.Recover());
+        assert(climb.State().row == 5);
+        move(climb);
+        move(climb);
+        assert(climb.State().row == 7 && climb.State().phase == ClimbPhase::Complete);
+        assert(climb.State().message == "SECTION COMPLETE / Fixture exit reached.");
+
+        climb.Restart(AttemptCondition::Rockfall);
+        climbTo(climb, 3);
+        assert(climb.State().hazard == HazardKind::Rockfall && climb.State().rockfallOriginRow == 3);
+        climb.Restart(AttemptCondition::Insects);
+        climbTo(climb, 6);
+        assert(climb.State().hazard == HazardKind::None && climb.State().falls == 0);
+    }
+    {
+        ClimbSimulation climb;
+        assert(climb.SetCourse(pandilloProfileFixture()));
+        move(climb);
+        assert(climb.ToggleClip(1));
+        const ClimbState before = climb.State();
+        assert(!climb.SetCourse(CourseProfile{}));
+        auto invalid = pandilloProfileFixture();
+        invalid.anchors = {1, 2, 7};
+        assert(!climb.SetCourse(invalid));
+        invalid.anchors = {0, 4, 2, 7};
+        assert(!climb.SetCourse(invalid));
+        invalid = pandilloProfileFixture();
+        invalid.windPoint = 8;
+        assert(!climb.SetCourse(invalid));
+        invalid.windPoint = -2;
+        assert(!climb.SetCourse(invalid));
+        invalid = pandilloProfileFixture();
+        invalid.insectPoint = 6; // A standing encounter on a failing hold is unsound.
+        assert(!climb.SetCourse(invalid));
+        invalid = pandilloProfileFixture();
+        invalid.holds[2].position.z = std::numeric_limits<double>::quiet_NaN();
+        assert(!climb.SetCourse(invalid));
+        invalid = pandilloProfileFixture();
+        invalid.holds[3].kind = HoldKind::Missing; // The current gap gesture requires a vertical reach.
+        assert(!climb.SetCourse(invalid));
+        assert(climb.State().row == before.row && climb.State().clips == before.clips);
+        assert(climb.State().message == before.message && climb.State().elapsed == before.elapsed);
+        assert(climb.FinishPoint() == 7 && climb.GetHold(3)->kind == HoldKind::Rock);
+    }
     {
         ClimbSimulation climb;
         const auto original = *climb.GetHold(Course::FirstMissingRow);
@@ -610,5 +714,5 @@ int main() {
         assert(std::abs(smallFrames.State().stamina - halfSecondFrames.State().stamina) < 0.001);
         assert(std::abs(smallFrames.State().elapsed - halfSecondFrames.State().elapsed) < 0.001);
     }
-    std::cout << "Climbing simulation: route, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
+    std::cout << "Climbing simulation: course profiles, route, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
 }
