@@ -1,0 +1,24 @@
+Binaries/
+DerivedDataCache/
+Intermediate/
+Saved/
+.DS_Store
+*.xcworkspace/
+*.xcodeproj/
+Builds/
+.venv/
+__pycache__/
+.venv-geography/
+.venv-cliff/
+
+# Unreal content produced by the project import scripts and local UE tooling.
+/Content/*
+!/Content/Fonts/
+!/Content/Geography/
+/Content/Geography/upper_section_rock_footprint.json
+/Build/Mac/FileOpenOrder/
+/Build/Mac/*.PackageVersionCounter
+
+# Downloaded originals and locally derived art. Recreate from the source manifests.
+/Assets/
+*.sav
