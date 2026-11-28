@@ -33,15 +33,16 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review19/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review20/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review19`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review20`.
 
-Review 19 brings the circuit to six playable courses. Peñarruscos has 230 moves
-past 72 individually fitted staples, the Espatarrado traverse and the Deva
-valley. The lanyards follow the climber’s hips around corners. Detached clips
-retain their release velocity and can deflect on adjacent cable spans.
-Press V to look across La Hermida and F to inspect the active clip.
+Review 20 adds weighted wire contact, lanyard clearance around the metal,
+and new finger and thumb poses. The right glove can still intersect the wire
+or lanyard during a transfer. Camaleño has new close ground detail and sharper
+hillside imagery. Peñarruscos completes the six-course circuit
+with 230 moves past 72 individually fitted staples, the Espatarrado traverse
+and the Deva valley. Press V to look out and F to inspect the active clip.
 [Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 ## Setup on macOS
