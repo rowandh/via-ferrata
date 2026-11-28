@@ -1,0 +1,108 @@
+{
+  "course": "Pandillo / Aguasal, Vega de Pas, Cantabria",
+  "checked_date": "2026-11-28",
+  "status": "Verified source geography staged. Course geometry and runtime integration are pending.",
+  "route_reference": {
+    "municipal_project_notice": "https://vegadepas.com/informacion-publica-contruccion-via-ferrata-pandillo/",
+    "municipal_parcel_reference": "39097A012000540000AE",
+    "municipal_opening": "https://vegadepas.com/vega-de-pas-ya-tiene-en-marcha-via-ferrata/",
+    "guide_operator": "https://www.cantabriactiva.com/actividades-multiaventura/vias-ferratas-en-cantabria/ferrata-familiar-pandillo",
+    "photo_tours": [
+      "https://es.wikiloc.com/rutas-via-ferrata/via-ferrata-pandillo-cascada-de-aguasal-99834998",
+      "https://es.wikiloc.com/rutas-via-ferrata/ferrata-de-pandillo-y-cascada-de-aguasal-o-churron-de-agualto-130621833"
+    ],
+    "visual_sequence": "K2 pitch from the Aguasal side, equipped ledge, steeper K3 pitch, then a grassy cable descent. The Agualto waterfall is a separate valley landmark visible from the route. The opening notice and guide report 195 m equipped. Differences in published elevation figures make the exact vertical profile uncertain. Use the published photographs as visual reference only.",
+    "openstreetmap": {
+      "way": "https://www.openstreetmap.org/way/1270601320",
+      "anonymous_api_query": "https://api.openstreetmap.org/api/0.6/map?bbox=-3.728,43.136,-3.68,43.168",
+      "way_version": 1,
+      "node_count": 5,
+      "bounds_crs84_west_south_east_north": [-3.7093275, 43.1500244, -3.7089011, 43.150267],
+      "tag_highway": "via_ferrata",
+      "tag_fixme": "Verificar trazado",
+      "license": "ODbL 1.0",
+      "license_url": "https://www.openstreetmap.org/copyright",
+      "attribution": "© OpenStreetMap contributors",
+      "use": "Approximate wall vicinity reference. The way is flagged for trace verification and contains no gear placement or cliff survey. The map extract was not staged for distribution."
+    }
+  },
+  "imagery_and_elevation_license": {
+    "identifier": "CC BY 4.0",
+    "producer_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "official_attribution_table": "https://www.scne.es/tablaProductos.php",
+    "requirement": "Keep the applicable visible producer credit with the geographic display and in metadata. Prefix derived credits with 'Obra derivada de'."
+  },
+  "downloaded_sources": [
+    {
+      "path": "Assets/Geography/Pandillo/MDT05_Pandillo_5m.tif",
+      "product": "IGN MDT05 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28440790%2C444730%29&SUBSET=y%284776140%2C4779730%29&FORMAT=image%2Ftiff",
+      "service_record": "https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1",
+      "http_status": 200,
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [440790, 4776140, 444730, 4779730],
+      "width": 788,
+      "height": 718,
+      "pixel_spacing_m": [5, 5],
+      "valid_samples": 565784,
+      "elevation_range_m": [491, 1709],
+      "size_bytes": 1133176,
+      "sha256": "78d5cb4873d74739bfa4c719c405b657209d02335affbd2180536ba904459d12",
+      "attribution": "MDT05-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Pandillo/PNOA_2023_Pandillo_valley.jpg",
+      "product": "PNOA Máxima Actualidad, valley",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-3.728%2C43.136%2C-3.68%2C43.168&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+      "http_status": 200,
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-3.728, 43.136, -3.68, 43.168],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 3401390,
+      "sha256": "758b2a623ef4c77077b773b6bdbce7733b794799c2194a0cdc243d48082cf009",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Pandillo/PNOA_2023_Pandillo_wall_vicinity.jpg",
+      "product": "PNOA Máxima Actualidad, wall vicinity",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-3.712894%2C43.14738%2C-3.705334%2C43.15291&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+      "http_status": 200,
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-3.712894, 43.14738, -3.705334, 43.15291],
+      "width": 4096,
+      "height": 4096,
+      "approximate_ground_width_and_height_m": [620, 619],
+      "size_bytes": 3510988,
+      "sha256": "7c65a908157d1d5664d7574dc6d4fb5d536eb4512cfb848dc05926d7ea3f114a",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    }
+  ],
+  "imagery_vintage_verification": {
+    "official_status": "https://pnoa.ign.es/pnoa-imagen/estado-del-proyecto",
+    "example_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&STYLES=&CRS=CRS%3A84&BBOX=-3.712894%2C43.14738%2C-3.705334%2C43.15291&WIDTH=4096&HEIGHT=4096&I=2048&J=2048&FORMAT=image%2Fjpeg&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=1",
+    "sampled_pixels_ij": {"wall_vicinity": [[2048, 2048]], "valley": [[16, 16], [4079, 16], [16, 4079], [4079, 4079], [2048, 2048]]},
+    "properties_returned_at_all_samples": {"Fecha": "2023-08", "Resolucion": "0.15"},
+    "notes": "The 0.15 m value describes source imagery. The valley GetMap output resamples it to about 0.96 m east-west and 0.88 m north-south. The near image requests about 0.15 m per pixel. JPEG bounds come from the requests."
+  },
+  "finer_terrain": {
+    "status": "0.5 m provisional V1 footprint verified for the full near-wall image. Raster bytes were not acquired.",
+    "tile_filename": "MDT50CM-ETRS89-H30-0084-4-1-COB3-V1.tif",
+    "tile_bounds_epsg25830_west_south_east_north_m": [440650, 4777180, 444170, 4779640],
+    "catalog": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt50cm",
+    "official_index": "https://centrodedescargas.cnig.es/CentroDescargas/documentos/Informacion_Auxiliar_MDT50cm.zip",
+    "cached_index_path": "Assets/Geography/DEM/Metadata/Informacion_Auxiliar_MDT50cm.zip",
+    "index_layer_member": "Informacion_Auxiliar/Cantabria/Entornos_MDTv1_CANT_25830.gpkg",
+    "verification": "The polygon for the tile filename contains the EPSG:25830 enclosing rectangle of the near-wall image. The union of seven indexed footprints covers the larger MDT05 request rectangle.",
+    "attribution": "MDT50cm-cob3 2022-2025 CC-BY 4.0 scne.es",
+    "point_cloud_candidate": "https://pnoa.ign.es/pnoa-lidar/tercera-cobertura",
+    "point_cloud_note": "Cantabria NPC03 is published from the 2023 flight. Third coverage specifies 5 points/m² nominal aerial density. Inspect cliff-face returns and vegetation occlusion if acquired."
+  },
+  "limits_and_next_steps": [
+    "The downloads cover the mapped Aguasal wall vicinity and surrounding valley. The exact rock face profile and positions of installed anchors and staples still need visual registration or a survey.",
+    "The 5 m terrain provides elevation and a panorama base. An overhead orthophoto and a height field cannot represent an overhang or supply frontal cliff textures. No reusable high-resolution scan of the actual climbing face was verified.",
+    "Inspect the 0.5 m tile and 2023 point cloud through the official public catalog when retrievable. Author the two pitches and connecting ledge from the visual references if face capture remains unavailable, and identify it as a game adaptation. Keep OSM data attribution and license separate if its trace is reused."
+  ]
+}
