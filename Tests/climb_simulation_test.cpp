@@ -1,6 +1,7 @@
 #include "ClimbSimulation.h"
 #include "FerrataPandilloLayout.h"
 #include "FerrataSorrosalLayout.h"
+#include "FerrataValdeonLayout.h"
 
 #include <cassert>
 #include <cmath>
@@ -871,5 +872,54 @@ int main() {
             assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
         }
     }
-    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
+    {
+        const auto profile = valdeon::MakeProfile();
+        assert(std::abs(valdeon::BridgeLength(0) - 3500) < 16);
+        assert(std::abs(valdeon::BridgeLength(1) - 3000) < 16);
+        assert(profile.holds[valdeon::OverhangRow()].gripLoad > 1.55);
+        for (const auto condition : {AttemptCondition::Calm, AttemptCondition::Wind, AttemptCondition::Rockfall,
+                 AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
+            ClimbSimulation climb;
+            assert(climb.SetCourse(profile));
+            climb.Restart(condition);
+            int transfers = 0;
+            while (climb.State().row < climb.FinishPoint()) {
+                const int row = climb.State().row;
+                const bool recoveryStance = profile.holds[row].gripLoad < 1.15;
+                const bool preciseReach = condition == AttemptCondition::Wet && climb.IsLongReachAhead(1);
+                const bool overhangAhead = profile.holds[row + 1].gripLoad > 1.38;
+                if (recoveryStance && (climb.State().stamina < 48
+                    || ((preciseReach || overhangAhead) && climb.State().stamina < 92)))
+                    climb.Tick(10);
+                transfers += climbTo(climb, row + 1);
+            }
+            assert(transfers == static_cast<int>(profile.anchors.size()) - 2);
+            assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
+        }
+    }
+    {
+        ClimbSimulation climb;
+        assert(climb.SetCourse(valdeon::MakeProfile()));
+        climb.Restart(AttemptCondition::Wet);
+        const int middle = valdeon::BridgeMiddle(0);
+        climbTo(climb, middle);
+        assert(climb.IsWalking(middle) && climb.GetHold(middle)->narrowFooting);
+        assert(climb.Step(0, 1));
+        climb.Tick(0.4);
+        assert(!climb.Step(1, 0) && climb.State().phase == ClimbPhase::Falling);
+        climb.Tick(2);
+        assert(climb.State().phase == ClimbPhase::Arrested && climb.State().fallDistance > 25 && climb.State().fallDistance < 130);
+        assert(climb.Recover());
+        assert(climb.ToggleClip(0) && climb.ToggleClip(1) && climb.AttachedCount() == 0);
+        climb.Tick(1);
+        assert(climb.State().phase == ClimbPhase::Climbing);
+        move(climb);
+        assert(climb.State().row == middle + 1 && climb.State().falls == 1);
+        assert(climb.Step(0, -1));
+        climb.Tick(0.4);
+        assert(!climb.Step(1, 0) && climb.State().phase == ClimbPhase::Falling);
+        climb.Tick(4);
+        assert(climb.State().phase == ClimbPhase::Dead && climb.State().falls == 2);
+    }
+    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal and Valdeon routes, clipping, falls, recovery, hazards, stamina and completion passed.\n";
 }

@@ -1,16 +1,12 @@
 #include "FerrataSorrosal.h"
 
+#include "FerrataCoordinates.h"
 #include "FerrataSorrosalLayout.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
 {
     namespace Site = vf::sorrosal;
-
-    FVector Point(const vf::Vec3& P)
-    {
-        return FVector(P.x, P.y, P.z);
-    }
 
     FLinearColor RockColor(const FVector& P, double Damp = 0.0)
     {
@@ -118,15 +114,15 @@ namespace
         constexpr double RailOffset = Site::LadderRungWidth * 0.5 + 2.25;
         for (int32 Bank = 0; Bank < static_cast<int32>(Site::LadderBanks.size()); ++Bank)
         {
-            const FVector First = Point(Site::LadderRung(Bank, -0.36));
-            const FVector Last = Point(Site::LadderRung(Bank, Site::RungsPerBank - 0.54));
+            const FVector First = ToUnrealVector(Site::LadderRung(Bank, -0.36));
+            const FVector Last = ToUnrealVector(Site::LadderRung(Bank, Site::RungsPerBank - 0.54));
             for (const double Side : {-RailOffset, RailOffset})
             {
                 const FVector Offset(0, Side, 0);
                 AddRail(Steel, First + Offset, Last + Offset, FVector::RightVector, 1.95, 2.0, Rail);
                 for (const int32 At : {1, 6, 11})
                 {
-                    const FVector PointOnRail = Point(Site::LadderRung(Bank, At)) + Offset;
+                    const FVector PointOnRail = ToUnrealVector(Site::LadderRung(Bank, At)) + Offset;
                     const FVector Rock(Site::FaceX(PointOnRail.Y, PointOnRail.Z) + 4.5, PointOnRail.Y, PointOnRail.Z);
                     AddRail(Steel, PointOnRail, Rock, FVector::RightVector, 1.5, 1.35, Mount);
                     const FVector Plate = Rock - FVector(7, 0, 0);
@@ -145,7 +141,7 @@ namespace
             }
             for (int32 Row = 0; Row < Site::RungsPerBank; ++Row)
             {
-                const FVector Center = Point(Site::LadderRung(Bank, Row));
+                const FVector Center = ToUnrealVector(Site::LadderRung(Bank, Row));
                 const FVector Half(0, RailOffset, 0);
                 AddTube(Steel, Center - Half, Center + Half, 1.18, Rung, 12);
                 for (double Side : {-RailOffset + 1.6, RailOffset - 1.6})
@@ -172,7 +168,7 @@ namespace
             Across *= 1.0 + Mass / 100;
             Height += Site::Ease(20, 201, Height) * (61 + Mass * 1.55) - 73 * (1.0 - Site::Ease(8, 97, Height));
         }
-        return Point(Site::TunnelSection(T, Across, Height));
+        return ToUnrealVector(Site::TunnelSection(T, Across, Height));
     }
 
     void BuildBore(FMesh& Rock)
@@ -194,7 +190,7 @@ namespace
             }
             for (int32 I = 0; I < Rings; ++I)
             {
-                const FVector Middle = Point(Site::TunnelCenter((I + 0.5) / Rings)) + FVector::UpVector * 108.0;
+                const FVector Middle = ToUnrealVector(Site::TunnelCenter((I + 0.5) / Rings)) + FVector::UpVector * 108.0;
                 for (int32 J = 0; J < Sides; ++J)
                 {
                     const int32 A = Offset + I * Sides + J;
@@ -207,8 +203,8 @@ namespace
             const int32 Half = (Rings + 1) * Sides;
             for (const int32 Row : {0, Rings})
             {
-                const FVector Facing = Point(Site::TunnelCenter(Row == 0 ? 0.0 : 1.0))
-                    - Point(Site::TunnelCenter(Row == 0 ? 0.01 : 0.99));
+                const FVector Facing = ToUnrealVector(Site::TunnelCenter(Row == 0 ? 0.0 : 1.0))
+                    - ToUnrealVector(Site::TunnelCenter(Row == 0 ? 0.01 : 0.99));
                 for (int32 J = 0; J < Sides; ++J)
                 {
                     const int32 A = Offset + Row * Sides + J;
@@ -267,8 +263,8 @@ namespace
         for (int32 I = 0; I <= Segments; ++I)
         {
             const double T = Site::Mix(Begin, End, static_cast<double>(I) / Segments);
-            const FVector Center = Point(Curve(T));
-            const FVector Tangent = (Point(Curve(T + 0.001)) - Point(Curve(T - 0.001))).GetSafeNormal2D();
+            const FVector Center = ToUnrealVector(Curve(T));
+            const FVector Tangent = (ToUnrealVector(Curve(T + 0.001)) - ToUnrealVector(Curve(T - 0.001))).GetSafeNormal2D();
             const FVector Right(Tangent.Y, -Tangent.X, 0);
             for (int32 J = 0; J < Across; ++J)
             {
@@ -296,9 +292,9 @@ namespace
 
     void BuildGorge(FMesh& Rock)
     {
-        const FVector BridgeCenter = Point(Site::BridgeDeck(0.5));
-        const FVector Across = (Point(Site::BridgeFar) - Point(Site::BridgeNear)).GetSafeNormal2D();
-        const FVector Down = Point(Site::GorgeFlow);
+        const FVector BridgeCenter = ToUnrealVector(Site::BridgeDeck(0.5));
+        const FVector Across = (ToUnrealVector(Site::BridgeFar) - ToUnrealVector(Site::BridgeNear)).GetSafeNormal2D();
+        const FVector Down = ToUnrealVector(Site::GorgeFlow);
         // The real narrow slot exposes book-like stacks of eroded plates either side of the water.
         constexpr int32 Stations = 92, Layers = 39;
         for (double Bank : {-1., 1.})
@@ -340,8 +336,8 @@ namespace
         {
             const double Away = static_cast<double>(Row) / Rows;
             const double T = bFar ? Away * 0.29 : 1 - Away * 0.22;
-            const FVector Center = Point(Curve(T));
-            const FVector Along = (Point(Curve(T + 0.001)) - Point(Curve(T - 0.001))).GetSafeNormal2D();
+            const FVector Center = ToUnrealVector(Curve(T));
+            const FVector Along = (ToUnrealVector(Curve(T + 0.001)) - ToUnrealVector(Curve(T - 0.001))).GetSafeNormal2D();
             const FVector Side(Along.Y, -Along.X, 0);
             for (int32 Col = 0; Col <= Columns; ++Col)
             {
@@ -364,7 +360,7 @@ namespace
         for (int32 Col = Columns - 1; Col >= 0; --Col) Rim.Add(Base + Rows * (Columns + 1) + Col);
         for (int32 Row = Rows - 1; Row > 0; --Row) Rim.Add(Base + Row * (Columns + 1));
 
-        const FVector Middle = Point(Curve(bFar ? 0.15 : 0.90));
+        const FVector Middle = ToUnrealVector(Curve(bFar ? 0.15 : 0.90));
         const double Layers[] = {21, 41, 64, 94, 126, 167, 213, 270, 335, 429, 550};
         const TArray<int32> SurfaceRim = Rim;
         TArray<int32> Below;
@@ -394,12 +390,12 @@ namespace
     {
         constexpr int32 Segments = 88;
         const FLinearColor OldSteel(0.41f, 0.44f, 0.45f), Hardware(0.33f, 0.35f, 0.37f);
-        const FVector Along = (Point(Site::BridgeFar) - Point(Site::BridgeNear)).GetSafeNormal2D();
-        const FVector Side = Point(Site::BridgeRight);
+        const FVector Along = (ToUnrealVector(Site::BridgeFar) - ToUnrealVector(Site::BridgeNear)).GetSafeNormal2D();
+        const FVector Side = ToUnrealVector(Site::BridgeRight);
         for (int32 I = 0; I < Segments; ++I)
         {
             const double A = static_cast<double>(I) / Segments, B = static_cast<double>(I + 1) / Segments;
-            const FVector Start = Point(Site::BridgeDeck(A)), End = Point(Site::BridgeDeck(B));
+            const FVector Start = ToUnrealVector(Site::BridgeDeck(A)), End = ToUnrealVector(Site::BridgeDeck(B));
             AddTube(Foot, Start, End, Site::BridgeFootRadius, OldSteel, 12);
             for (const double Offset : {-Site::BridgeRailOffset, Site::BridgeRailOffset})
             {
@@ -410,7 +406,7 @@ namespace
         for (const double T : {0., 1.})
         {
             const double IntoBank = T == 0 ? -1.0 : 1.0;
-            const FVector At = Point(Site::BridgeDeck(T));
+            const FVector At = ToUnrealVector(Site::BridgeDeck(T));
             AddTube(Steel, At, At + Along * (IntoBank * 38.0), 1.65, Hardware, 12);
             for (const double Y : {-Site::BridgeRailOffset, Site::BridgeRailOffset})
             {
@@ -432,26 +428,26 @@ FFerrataFittedCourse FerrataSorrosal::MakeCourse()
     Stage.RockContacts.SetNum(Rows);
     for (const vf::Hold& Hold : Stage.Profile.holds)
     {
-        Stage.Stances.Add(Point(Site::StandingPosition(Hold)));
+        Stage.Stances.Add(ToUnrealVector(Site::StandingPosition(Hold)));
         if (Hold.kind == vf::HoldKind::Rock)
         {
             for (int32 Side = 0; Side < 2; ++Side)
-                Stage.RockContacts[Hold.row][Side] = Point(Site::IsWalking(Hold.row)
+                Stage.RockContacts[Hold.row][Side] = ToUnrealVector(Site::IsWalking(Hold.row)
                     ? Site::WalkingContact(Hold.row, Side) : Site::RockGrip(Site::WallHolds[Hold.row], Side));
         }
         else if (Site::IsLadder(Hold.row))
         {
-            Stage.Hardware.Staples.Add(Hold.row, {Point(Hold.position), 0.0, Site::LadderRungWidth, 0.0, 0.0, false});
+            Stage.Hardware.Staples.Add(Hold.row, {ToUnrealVector(Hold.position), 0.0, Site::LadderRungWidth, 0.0, 0.0, false});
         }
         else
         {
             const Site::Staple Fitted = Site::FitStaple(Site::WallHolds[Hold.row]);
-            Stage.Hardware.Staples.Add(Hold.row, {Point(Fitted.grip), Fitted.yaw, Fitted.width, Fitted.leftDepth, Fitted.rightDepth});
+            Stage.Hardware.Staples.Add(Hold.row, {ToUnrealVector(Fitted.grip), Fitted.yaw, Fitted.width, Fitted.leftDepth, Fitted.rightDepth});
         }
     }
     const auto Anchors = Site::FitAnchors();
     for (std::size_t I = 0; I < Anchors.size(); ++I)
-        Stage.Hardware.Anchors.Add(Site::AnchorRows[I], {Point(Anchors[I].cable), Point(Anchors[I].mount)});
+        Stage.Hardware.Anchors.Add(Site::AnchorRows[I], {ToUnrealVector(Anchors[I].cable), ToUnrealVector(Anchors[I].mount)});
     return Stage;
 }
 

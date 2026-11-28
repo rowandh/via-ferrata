@@ -299,8 +299,15 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
         else if (Pawn.IsWalkingSection())
         {
             Box(1256, 132, 310, 42, Glass);
-            const TCHAR* Instruction = vf::sorrosal::IsBridge(State.row) ? TEXT("W · Step along the foot cable")
-                : vf::sorrosal::IsTunnel(State.row) ? TEXT("W · Walk through the tunnel") : TEXT("W · Follow the safety cable");
+            const TCHAR* Instruction = TEXT("W · Follow the safety cable");
+            if (Pawn.GetActiveCourse() == FerrataCourses::Valdeon)
+            {
+                if (Sim.GetHold(State.row)->narrowFooting && State.condition == vf::AttemptCondition::Wet)
+                    Instruction = TEXT("W · Keep centred on the wet treads");
+                else Instruction = TEXT("Hold W · Follow the safety cable");
+            }
+            else if (vf::sorrosal::IsBridge(State.row)) Instruction = TEXT("W · Step along the foot cable");
+            else if (vf::sorrosal::IsTunnel(State.row)) Instruction = TEXT("W · Walk through the tunnel");
             Label(Instruction, 1272, 144, 16, Cyan);
         }
         else if (Forward.lateral != 0)
@@ -465,8 +472,10 @@ void AFerrataHUD::DrawHUD()
             Overlay(*Pawn, *Progress, Pawn->Screen == EFerrataScreen::Paused);
     }
     Box(0, 872, 1600, 28, FLinearColor(0.006f, 0.016f, 0.021f, 0.82f));
-    const TCHAR* GeographyCredit = Pawn->GetActiveCourse() == FerrataCourses::Sorrosal
-        ? TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es")
-        : TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
+    const TCHAR* GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
+    if (Pawn->GetActiveCourse() == FerrataCourses::Sorrosal)
+        GeographyCredit = TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
+    else if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon)
+        GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 / MDT25-cob1 2008-2015 · CC BY 4.0 · scne.es");
     Label(GeographyCredit, 800, 876, 12, White, true);
 }

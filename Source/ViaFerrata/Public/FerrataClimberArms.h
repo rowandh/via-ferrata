@@ -42,7 +42,7 @@ public:
                     const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
-                    const FVector& HarnessCenter);
+                    const FVector& HarnessCenter, const FQuat& BodyFacing);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
 private:
@@ -72,6 +72,7 @@ private:
     TWeakObjectPtr<AFerrataEnvironment> ClothesEnvironment;
     TArray<FVector> LegProbes[2];
     FVector LastLegWaist = FVector::ZeroVector;
+    FVector LastLegForward = FVector::ForwardVector;
     FLegPose LastLegPose;
     bool bLegPoseReady = false;
     bool bLastPoseHanging = false;

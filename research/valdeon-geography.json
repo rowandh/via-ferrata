@@ -14,6 +14,17 @@
     "translation_cm": [0, 0, 0],
     "axes": {"x": "east", "y": "south", "z": "up"}
   },
+  "runtime_grid": {
+    "regional_spacing_m": 32,
+    "valley_bounds_section_m": [-550, -490, 810, 860],
+    "valley_spacing_m": 11,
+    "course_bounds_section_m": [-65, -100, 405, 395],
+    "course_spacing_m": 1.8,
+    "crossings_bounds_section_m": [-34, -60, 106, 110],
+    "crossings_spacing_m": 0.8,
+    "detail_blend_width_m": 150,
+    "note": "The rectangular mesh is densely tessellated near the crossings and ridge. Elevations are sampled from the original five-metre and 25-metre rasters. Runtime geometry fits the gorge inside the climbing section."
+  },
   "imagery_and_elevation_license": {
     "identifier": "CC BY 4.0",
     "producer_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",

@@ -288,7 +288,9 @@ def preview_pandillo(engine):
 
 
 def play(engine, scenario=None):
-    map_name = "Sorrosal" if scenario == "sorrosal-section" else "Camaleno"
+    local_maps = {"sorrosal-section": "Sorrosal", "valdeon-preview": "Valdeon",
+                  "valdeon-falls": "Valdeon", "valdeon-section": "Valdeon"}
+    map_name = local_maps.get(scenario, "Camaleno")
     require_map(map_name)
     logs = ROOT / "Saved/Logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -306,12 +308,12 @@ def play(engine, scenario=None):
         for png in directory.glob("*.png"):
             png.replace(previous / png.name)
         command += ["-VFAutoPlay=" + scenario, "-unattended", "-ExecCmds=r.SetRes 1920x1080w"]
-        run(command, timeout=600)
+        run(command, timeout=1350 if scenario == "valdeon-section" else 600)
         if not result.is_file():
             raise RuntimeError(f"No native playtest report: {result}")
         report = json.loads(result.read_bytes())
         if not report.get("passed"):
-            raise RuntimeError(f"Native playtest failed: {report}")
+            raise RuntimeError(f"Native playtest failed: {report.get('summary', 'no summary')}. See {result}")
         runtime_log = (logs / ("Playtest-" + scenario + ".log")).read_text(errors="replace")
         errors = r"LogOutputDevice: Error:|Fatal error:|Assertion failed:|Failed to compile Material for platform|will use default material"
         if re.search(errors, runtime_log, re.IGNORECASE):
@@ -333,7 +335,8 @@ def main():
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
                                                "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo",
-                                               "sorrosal", "sorrosal-section"], default="ascent")
+                                               "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview",
+                                               "valdeon-falls", "valdeon-section"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()
@@ -355,6 +358,7 @@ def main():
         require_map()
         require_map("Pandillo")
         require_map("Sorrosal")
+        require_map("Valdeon")
         archive = args.archive_dir.expanduser().resolve()
         run(["/bin/bash", engine / "Engine/Build/BatchFiles/RunUAT.sh", "BuildCookRun",
              "-project=" + str(PROJECT), "-noP4", "-platform=Mac", "-clientconfig=Development",

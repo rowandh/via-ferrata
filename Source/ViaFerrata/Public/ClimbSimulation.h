@@ -17,6 +17,13 @@ struct Hold {
     int row = 0;
     Vec3 position;
     HoldKind kind = HoldKind::Safe;
+    double gripLoad = 1.0;
+    bool narrowFooting = false;
+};
+
+struct MoveDirection {
+    int vertical = 0;
+    int lateral = 0;
 };
 
 struct CourseProfile {
@@ -24,6 +31,11 @@ struct CourseProfile {
     std::vector<int> anchors;
     // Optional measured cable heights in anchor order. By default use the hold heights.
     std::vector<double> anchorHeights;
+    // One entry per cable span. Some independently anchored suspension crossings have vertical sag.
+    std::vector<double> anchorSagCm;
+    // Optional explicit commands for each forward edge and upright stance for each hold.
+    std::vector<MoveDirection> forwardDirections;
+    std::vector<bool> walking;
     // Omit an encounter with -1; otherwise use its hold index.
     int windPoint = -1;
     int rockfallPoint = -1;
@@ -31,11 +43,6 @@ struct CourseProfile {
     int tremorPoint = -1;
     std::string startMessage = "Keep one clip attached while transferring the other.";
     std::string finishMessage = "SECTION COMPLETE / You reached the end of the equipped line.";
-};
-
-struct MoveDirection {
-    int vertical = 0;
-    int lateral = 0;
 };
 
 struct ClimbState {
@@ -83,6 +90,8 @@ public:
     bool SetCourse(CourseProfile course);
     const std::vector<Hold>& Route() const { return course_.holds; }
     const std::vector<int>& Anchors() const { return course_.anchors; }
+    const std::vector<double>& AnchorSag() const { return course_.anchorSagCm; }
+    bool IsWalking(int row) const;
     int FinishPoint() const { return static_cast<int>(Route().size()) - 1; }
     const Hold* GetHold(int row) const;
     bool SetHoldDepth(int row, double depth);

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FerrataValdeonBridges.h"
 #include "GameFramework/Actor.h"
 #include "FerrataEnvironment.generated.h"
 
@@ -22,6 +23,7 @@ struct FFerrataCableSpan
     FVector Start;
     FVector End;
     double RadiusCm = OuterRadiusCm;
+    double VerticalSagCm = 0.0;
     FVector Sample(double T) const;
     FVector Tangent(double T) const;
 };
@@ -39,12 +41,16 @@ public:
     void ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography);
     bool IsFittedSceneReady() const { return bFittedTerrainBuilt && bFittedRockBuilt; }
     bool SampleClimbingFaceX(double Y, double Z, float& X) const;
+    bool SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance) const;
+    void UpdateBridgeLoad(int32 ActiveSpan, double Station, double Gust, float DeltaSeconds);
+    double GetBridgeDeflection(int32 Span) const { return ValdeonBridges[Span].DeflectionCm; }
+    UProceduralMeshComponent* GetBridgeDeck(int32 Span) const { return ValdeonBridges[Span].Deck; }
 
     UFUNCTION(BlueprintCallable, Category="Ferrata|Environment")
     void BuildRoute(const TArray<FVector>& HoldPositions, const TArray<int32>& HoldKinds,
                     const TArray<int32>& AnchorIndices);
     void BuildPlacedRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors,
-                          const FFerrataHardwarePlacement* Placement);
+                          const FFerrataHardwarePlacement* Placement, const TArray<double>& SpanSagCm = {});
 
     UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
     void SetWeather(float StormAmount, float WindStrength);
@@ -112,6 +118,10 @@ private:
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WetMaterials;
 
     TArray<FFerrataCableSpan> CableSpans;
+    TArray<FTransform> ValdeonBankTrees;
+    FerrataValdeonBridges::FSpan ValdeonBridges[2];
+    double BridgeCompression[2] = {};
+    double BridgeVelocity[2] = {};
     TArray<FVector> RainOffsets;
     TArray<FVector> RockPositions;
     TArray<FVector> RockVelocities;

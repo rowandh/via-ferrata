@@ -8,6 +8,7 @@
 #include "FerrataProgress.h"
 #include "FerrataScannedCliff.h"
 #include "FerrataSorrosalLayout.h"
+#include "FerrataValdeonLayout.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -184,7 +185,8 @@ void AFerrataPlaytest::BeginPlay()
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
         || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware")
         || Scenario == TEXT("transfer") || Scenario == TEXT("tremor") || Scenario == TEXT("pandillo")
-        || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section");
+        || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section") || Scenario == TEXT("valdeon")
+        || Scenario == TEXT("valdeon-preview") || Scenario == TEXT("valdeon-falls") || Scenario == TEXT("valdeon-section");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -267,6 +269,7 @@ void AFerrataPlaytest::MoveAlongRoute(const TCHAR* Name,int32 RouteDelta)
     else if (Direction.lateral>0) Input(Name,&AFerrataPawn::MoveRight);
     else if (Direction.lateral<0) Input(Name,&AFerrataPawn::MoveLeft);
     else Finish(false,TEXT("No authored move in the requested course direction."));
+    if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon) NextActionAt = Now + 0.35;
 }
 
 void AFerrataPlaytest::Capture(const TCHAR* Name)
@@ -314,7 +317,8 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
     }
     else PreviousMeasuredFrameAt = -1;
     const bool bSorrosalMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Sorrosal;
-    if (Now > (bSorrosalMap ? 300 : 180))
+    const bool bValdeonMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Valdeon;
+    if (Now > (bValdeonMap && Scenario == TEXT("valdeon-section") ? 1240 : bSorrosalMap ? 300 : 180))
     {
         Finish(false, TEXT("Timed out before the expected gameplay state was reached."));
         return;
@@ -381,7 +385,8 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         if (!bFinished) DriveTransferReplay();
         return;
     }
-    if (Pawn && (Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")))
+    if (Pawn && (Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
+        || Scenario.StartsWith(TEXT("valdeon"))))
     {
         if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
         if (!bFinished && Now >= NextActionAt) DriveCampaign();
@@ -1824,12 +1829,17 @@ void AFerrataPlaytest::DriveCampaign()
     const auto& State = Sim.State();
     const UFerrataProgress* Progress = Pawn->Progress;
     if (!Progress) { Finish(false, TEXT("Campaign progression subsystem is missing.")); return; }
+    if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon)
+    {
+        DriveValdeon();
+        return;
+    }
     if (Pawn->GetActiveCourse() == FerrataCourses::Sorrosal)
     {
         DriveSorrosal();
         return;
     }
-    const bool bFullCampaign = Scenario == TEXT("sorrosal");
+    const bool bFullCampaign = Scenario == TEXT("sorrosal") || Scenario == TEXT("valdeon");
 
     if (Pawn->GetActiveCourse() == FerrataCourses::Camaleno)
     {
@@ -1920,7 +1930,7 @@ void AFerrataPlaytest::DriveCampaign()
         if (State.falls != 0 || !bTraverseCaptured || !bPandilloDescentCaptured || VistaCaptureStep != 6
             || PhysicalTransferChecks.Num() - EarlierGateChecks != ExpectedTransfers || !Progress->IsCompleted(FerrataCourses::Pandillo)
             || Progress->GetBestSeconds(FerrataCourses::Pandillo) <= 0 || !Progress->CanEnter(FerrataCourses::Sorrosal)
-            || Progress->CanEnter(FerrataCourses::Sorrosal + 1))
+            || Progress->CanEnter(FerrataCourses::Valdeon))
         { Finish(false, TEXT("Pandillo completion lacked the traverse, descent, physical clip transfers, or separate course record.")); return; }
         if (!bFullCampaign)
         {
@@ -2026,12 +2036,14 @@ void AFerrataPlaytest::DriveSorrosal()
         return;
     }
 
-    if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+    if (State.phase == vf::ClimbPhase::Complete && (Pawn->Screen == EFerrataScreen::Result
+        || (Scenario == TEXT("valdeon") && ScenarioStep >= 7)))
     {
         const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
         if (State.falls != 0 || ScenarioStep < 6 || PhysicalTransferChecks.Num() - EarlierGateChecks != Expected
             || (!bLocalReview && !bSorrosalCrosswindBraced)
-            || !Progress->IsCompleted(FerrataCourses::Sorrosal) || Progress->CanEnter(FerrataCourses::Sorrosal + 1)
+            || !Progress->IsCompleted(FerrataCourses::Sorrosal) || !Progress->CanEnter(FerrataCourses::Valdeon)
+            || Progress->CanEnter(FerrataCourses::Valdeon + 1)
             || Progress->GetBestSeconds(FerrataCourses::Sorrosal) <= 0)
         { Finish(false, TEXT("Sorrosal completion lacked feature evidence, verified transfers or separate best time.")); return; }
         if (ScenarioStep == 6)
@@ -2039,6 +2051,23 @@ void AFerrataPlaytest::DriveSorrosal()
             ++ScenarioStep;
             NextActionAt = Now + 0.8;
             return;
+        }
+        if (Scenario == TEXT("valdeon"))
+        {
+            switch (ScenarioStep++)
+            {
+            case 7: Input(TEXT("return_to_courses"), &AFerrataPawn::Back); return;
+            case 8: Input(TEXT("select_unlocked_valdeon"), &AFerrataPawn::MoveDown); return;
+            case 9: Capture(TEXT("17_valdeon_unlocked")); return;
+            case 10:
+                Record(TEXT("select_valdeon_for_level_travel"));
+                if (Pawn->SelectedCourse != FerrataCourses::Valdeon || !SaveCampaignCheckpoint(FerrataCourses::Valdeon))
+                { Finish(false, TEXT("Valdeón selection or unlock checkpoint was incomplete.")); return; }
+                Input(TEXT("start_unlocked_valdeon"), &AFerrataPawn::Confirm);
+                if (!Pawn->bCourseTravelPending) Finish(false, TEXT("The unlocked Valdeón map did not open."));
+                return;
+            default: return;
+            }
         }
         Finish(true, bLocalReview
             ? TEXT("Sorrosal completed through the fixed ladder, enclosed tunnel and cable bridge with measured gate transfers.")
@@ -2122,6 +2151,302 @@ void AFerrataPlaytest::DriveSorrosal()
         Actions.Last()->AsObject()->SetNumberField(TEXT("eyeAboveFootingCm"), Eye.Z - Cable.ImpactPoint.Z);
         Capture(TEXT("16_sorrosal_cable_bridge"));
         ++ScenarioStep;
+        return;
+    }
+    Navigate();
+}
+
+bool AFerrataPlaytest::CheckValdeonBridge(int32 Bridge)
+{
+    namespace Route = vf::valdeon;
+    const auto& State = Pawn->Simulation().State();
+    const double Station = Route::BridgeT(State.row);
+    const double Deflection = Pawn->Environment->GetBridgeDeflection(Bridge);
+    const auto Foot = Route::BridgeDeck(Bridge, Station, 0, Deflection);
+    const FVector Center(Foot.x, Foot.y, Foot.z);
+    const UProceduralMeshComponent* Deck = Pawn->Environment->GetBridgeDeck(Bridge);
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(ValdeonTreadSupport), true, Pawn);
+    FHitResult Tread;
+    if (!Deck || Deflection < 1.0 || Route::BridgeIndex(State.row) != Bridge
+        || FVector::Dist2D(Pawn->CameraPosition, Center) > 24.0
+        || !GetWorld()->SweepSingleByChannel(Tread, Center + FVector(0, 0, 30), Center - FVector(0, 0, 12),
+            FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(4.0), Query)
+        || Tread.GetComponent() != Deck || FMath::Abs(Tread.ImpactPoint.Z - Center.Z) > 7.0)
+    {
+        Finish(false, TEXT("The loaded Valdeón deck did not support the climber at its measured tread height."));
+        return false;
+    }
+
+    const int32 Count = Route::Bridge(Bridge).tread_count;
+    const double GapT = (FMath::FloorToInt32(Station * Count) + 1) / static_cast<double>(Count);
+    const auto GapP = Route::BridgeDeck(Bridge, GapT, 0, Deflection);
+    const FVector Gap(GapP.x, GapP.y, GapP.z);
+    FHitResult BetweenTreads;
+    if (GetWorld()->LineTraceSingleByChannel(BetweenTreads, Gap + FVector(0, 0, 22), Gap - FVector(0, 0, 16),
+            ECC_Visibility, Query) && BetweenTreads.GetComponent() == Deck)
+    {
+        Finish(false, TEXT("Bridge footing collision blocks the visible gap between treads."));
+        return false;
+    }
+
+    const int32 Span = Pawn->Simulation().SegmentAt(State.row);
+    const FFerrataCableSpan* Cable = Pawn->Environment->GetCableSpan(Span);
+    const auto Safety = Route::BridgeSafety(Bridge, Station);
+    if (!Cable || !FMath::IsNearlyEqual(Cable->VerticalSagCm, Route::Bridge(Bridge).safety_sag)
+        || FVector::Distance(Cable->Sample(Station), FVector(Safety.x, Safety.y, Safety.z)) > 2.0
+        || State.clips[0] != Span || State.clips[1] != Span)
+    {
+        Finish(false, TEXT("Both clips must follow the bridge's separately anchored safety rope."));
+        return false;
+    }
+
+    Record(Bridge == 0 ? TEXT("valdeon_timber_tread_and_gap") : TEXT("valdeon_grating_tread_and_gap"));
+    TSharedPtr<FJsonObject> Evidence = Actions.Last()->AsObject();
+    Evidence->SetNumberField(TEXT("deckDeflectionCm"), Deflection);
+    Evidence->SetNumberField(TEXT("eyeAboveTreadCm"), Pawn->CameraPosition.Z - Tread.ImpactPoint.Z);
+    Evidence->SetNumberField(TEXT("safetyAboveTreadCm"), Cable->Sample(Station).Z - Tread.ImpactPoint.Z);
+    if (Bridge == 0)
+    {
+        Query.AddIgnoredComponent(Deck);
+        FHitResult Bottom;
+        if (!GetWorld()->LineTraceSingleByChannel(Bottom, Center - FVector(0, 0, 130), Center - FVector(0, 0, 4000),
+                ECC_Visibility, Query) || Center.Z - Bottom.ImpactPoint.Z < 2500)
+        {
+            Finish(false, TEXT("The Cares is not visible through the open bridge span at believable depth."));
+            return false;
+        }
+        Evidence->SetNumberField(TEXT("caresBedBelowDeckCm"), Center.Z - Bottom.ImpactPoint.Z);
+        TArray<UProceduralMeshComponent*> Surfaces;
+        Pawn->Environment->GetComponents(Surfaces);
+        UProceduralMeshComponent* River = nullptr;
+        for (UProceduralMeshComponent* Surface : Surfaces)
+            if (Surface->GetFName() == TEXT("ValdeonCaresRiver")) { River = Surface; break; }
+        const FProcMeshSection* Water = River ? River->GetProcMeshSection(0) : nullptr;
+        if (!Water || !River->IsVisible() || Water->ProcIndexBuffer.Num() < 3)
+        {
+            Finish(false, TEXT("The Cares water surface is missing from the rendered scene."));
+            return false;
+        }
+        const FVector A(Water->ProcVertexBuffer[Water->ProcIndexBuffer[0]].Position);
+        const FVector B(Water->ProcVertexBuffer[Water->ProcIndexBuffer[1]].Position);
+        const FVector C(Water->ProcVertexBuffer[Water->ProcIndexBuffer[2]].Position);
+        if (FVector::CrossProduct(C - A, B - A).Z <= 0)
+        {
+            Finish(false, TEXT("The river surface winding would face away from the bridge."));
+            return false;
+        }
+        Evidence->SetBoolField(TEXT("riverFacesUpward"), true);
+    }
+    return true;
+}
+
+void AFerrataPlaytest::DriveValdeonFalls()
+{
+    namespace Route = vf::valdeon;
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    if (State.row < Route::BridgeMiddle(0)) { Navigate(); return; }
+    if (HasPendingClipTransfers()) return;
+    switch (ScenarioStep)
+    {
+    case 0:
+        if (!CheckValdeonBridge(0)) return;
+        Input(TEXT("lean_off_wet_timber"), &AFerrataPawn::MoveRight);
+        break;
+    case 1:
+        Input(TEXT("misstep_on_wet_timber_while_attached"), &AFerrataPawn::MoveUp);
+        if (State.phase != vf::ClimbPhase::Falling || State.falls != 1 || Sim.AttachedCount() != 2)
+        { Finish(false, TEXT("The wet bridge misstep did not start a protected fall.")); return; }
+        break;
+    case 2:
+        if (State.phase == vf::ClimbPhase::Falling) return;
+        if (State.phase != vf::ClimbPhase::Arrested || State.fallDistance < 25 || State.fallDistance > 130)
+        { Finish(false, TEXT("Bridge fall did not arrest locally below the sagging cable.")); return; }
+        if (LanyardSamples.Loaded < 10) return;
+        Capture(TEXT("22_wet_bridge_local_arrest"));
+        break;
+    case 3: Input(TEXT("recover_to_wet_tread"), &AFerrataPawn::Recover); break;
+    case 4: if (!RequestClipTransfer(TEXT("unclip_left_on_bridge"), 0)) return; break;
+    case 5: if (!RequestClipTransfer(TEXT("unclip_right_on_bridge"), 1)) return; break;
+    case 6:
+        if (Sim.AttachedCount() != 0 || State.phase != vf::ClimbPhase::Climbing)
+        { Finish(false, TEXT("Standing on a sound tread must be safe while unclipped.")); return; }
+        Capture(TEXT("23_stand_unclipped_on_bridge"));
+        break;
+    case 7: MoveAlongRoute(TEXT("step_centrally_while_unclipped")); break;
+    case 8:
+        if (State.row != Route::BridgeMiddle(0) + 1 || State.phase != vf::ClimbPhase::Climbing || State.falls != 1)
+        { Finish(false, TEXT("A centred step on a wet tread should be safe while unclipped.")); return; }
+        Input(TEXT("lean_beyond_bridge_tread"), &AFerrataPawn::MoveLeft);
+        break;
+    case 9:
+        Input(TEXT("misstep_on_wet_timber_unprotected"), &AFerrataPawn::MoveUp);
+        if (State.phase != vf::ClimbPhase::Falling || State.falls != 2 || Sim.AttachedCount() != 0)
+        { Finish(false, TEXT("The unclipped fall must follow the loss of wet footing.")); return; }
+        break;
+    case 10:
+        if (State.phase == vf::ClimbPhase::Falling) return;
+        Finish(State.phase == vf::ClimbPhase::Dead && State.fallDistance >= 2000.0,
+            TEXT("A wet bridge slip arrested locally when clipped. Unclipped standing and a centred step were safe until a second misstep led to a fatal fall."));
+        return;
+    default: return;
+    }
+    ++ScenarioStep;
+}
+
+bool AFerrataPlaytest::SetValdeonCrestReviewCamera()
+{
+    const int32 CrestRow = vf::valdeon::CrestRow();
+    const vf::Hold* Crest = Pawn->Simulation().GetHold(CrestRow);
+    APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+    TArray<UProceduralMeshComponent*> Surfaces;
+    Pawn->Environment->GetComponents(Surfaces);
+    UProceduralMeshComponent* const* Walls = Surfaces.FindByPredicate([](const UProceduralMeshComponent* Surface)
+        { return Surface->GetFName() == TEXT("ValdeonLimestone"); });
+    const FProcMeshSection* Rear = Walls ? (*Walls)->GetProcMeshSection(1) : nullptr;
+    if (!Crest || !Controller || !Rear || Rear->ProcIndexBuffer.IsEmpty() || Rear->bEnableCollision)
+    {
+        Finish(false, TEXT("The long wall needs a separate visible rear section while retaining the climb collision."));
+        return false;
+    }
+    const FVector Eye = Pawn->EyeForHold(*Crest);
+    VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(Eye, FRotator(-6, -148, 0));
+    if (!VisualReviewCamera)
+    {
+        Finish(false, TEXT("Could not reproduce the crest sightline."));
+        return false;
+    }
+    VisualReviewCamera->GetCameraComponent()->SetFieldOfView(78.0f);
+    Controller->SetViewTarget(VisualReviewCamera);
+    Record(TEXT("valdeon_crest_render_only_probe"));
+    Actions.Last()->AsObject()->SetNumberField(TEXT("rearTriangles"), Rear->ProcIndexBuffer.Num() / 3);
+    return true;
+}
+
+void AFerrataPlaytest::DriveValdeon()
+{
+    namespace Route = vf::valdeon;
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    UFerrataProgress* Progress = Pawn->Progress;
+    const bool bCampaign = Scenario == TEXT("valdeon");
+    const bool bFull = Scenario == TEXT("valdeon-section");
+    if (Stage == 0)
+    {
+        if (!bCampaign && Pawn->Screen == EFerrataScreen::Region)
+        {
+            for (int32 Prior = FerrataCourses::Camaleno; Prior < FerrataCourses::Valdeon; ++Prior)
+                if (!Progress->RecordCompletion(Prior, 120.0f))
+                { Finish(false, TEXT("Valdeón isolated progress fixture could not start.")); return; }
+            Input(TEXT("seed_review_prerequisites_and_confirm_region"), &AFerrataPawn::Confirm);
+            return;
+        }
+        if (!bCampaign && Pawn->Screen == EFerrataScreen::Courses)
+        {
+            Input(TEXT("start_valdeon_section"), &AFerrataPawn::Confirm);
+            if (Pawn->Screen != EFerrataScreen::Climbing) Finish(false, TEXT("Valdeón did not start from its menu."));
+            return;
+        }
+        if ((bCampaign && !LoadCampaignCheckpoint()) || Pawn->Screen != EFerrataScreen::Climbing
+            || !Progress->CanEnter(FerrataCourses::Valdeon) || Progress->IsCompleted(FerrataCourses::Valdeon)
+            || !Pawn->Environment || !Pawn->Environment->IsFittedSceneReady())
+        { Finish(false, TEXT("Valdeón did not load the native course and retained progression.")); return; }
+        for (int32 Side = 0; Side < 2; ++Side) TransferCommittedSegments[Side] = State.clips[Side];
+        bTrackTransfers = true;
+        Capture(TEXT("18_valdeon_cares_entrance"));
+        Stage = 1;
+        return;
+    }
+    if (Scenario == TEXT("valdeon-falls")) { DriveValdeonFalls(); return; }
+
+    if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+    {
+        const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
+        Finish(bFull && State.falls == 0 && ScenarioStep == 14 && PhysicalTransferChecks.Num() - EarlierGateChecks == Expected
+            && Progress->GetBestSeconds(FerrataCourses::Valdeon) > 0,
+            TEXT("Valdeón completed both bridges, mixed wall contacts, the K4 overhang and final ridge with measured transfers."));
+        return;
+    }
+    if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0)
+    { Finish(false, TEXT("Unexpected fall or termination on the Valdeón climb.")); return; }
+
+    if (bValdeonWalkHeld)
+    {
+        Pawn->EndForwardInput();
+        bValdeonWalkHeld = false;
+        if (State.row < ValdeonWalkStart + 2 || Route::BridgeIndex(State.row) != 0 || Sim.AttachedCount() != 2)
+        { Finish(false, TEXT("Holding the walk input did not advance multiple treads with both clips seated.")); return; }
+        Record(TEXT("valdeon_held_walk_advanced_treads"));
+        Actions.Last()->AsObject()->SetNumberField(TEXT("advancedRows"), State.row - ValdeonWalkStart);
+    }
+    else if (State.row == Route::BridgeFirst(0) + 4 && ValdeonWalkStart == INDEX_NONE)
+    {
+        ValdeonWalkStart = State.row;
+        bValdeonWalkHeld = true;
+        Input(TEXT("valdeon_hold_walk_input"), &AFerrataPawn::BeginForwardInput);
+        NextActionAt = Now + .88;
+        return;
+    }
+
+    const int32 Visits[] = {Route::BridgeMiddle(0), Route::BridgeMiddle(0), Route::BridgeMiddle(0), Route::WallRow(),
+        Route::BridgeMiddle(1), Route::BridgeMiddle(1), Route::BridgeMiddle(1), Route::CrestRow(), Route::CrestRow(),
+        Route::CrestRow(), Route::OverhangRow(), Route::RidgeRow(), Route::RidgeRow(), Route::RidgeRow()};
+    if (!bFull && ScenarioStep >= 4)
+    {
+        if (Scenario == TEXT("valdeon-preview") && FParse::Param(FCommandLine::Get(), TEXT("VFValdeonCrestProbe")))
+        {
+            if (VistaCaptureStep == 0)
+            {
+                if (!SetValdeonCrestReviewCamera()) return;
+                ++VistaCaptureStep;
+                NextActionAt = Now + 0.55;
+                return;
+            }
+            if (VistaCaptureStep == 1)
+            {
+                ++VistaCaptureStep;
+                Capture(TEXT("24_valdeon_recovery_crest"));
+                return;
+            }
+        }
+        Finish(PhysicalTransferChecks.Num() - EarlierGateChecks >= 8,
+            bCampaign ? TEXT("Valdeón unlocked through campaign progression, crossed the timber bridge and reached fitted limestone holds.")
+                      : TEXT("Valdeón's rendered first-span replay crossed the timber bridge and reached fitted limestone holds."));
+        return;
+    }
+    if (ScenarioStep < UE_ARRAY_COUNT(Visits) && State.row == Visits[ScenarioStep])
+    {
+        switch (ScenarioStep)
+        {
+        case 0:
+        case 4:
+            if (!CheckValdeonBridge(ScenarioStep == 0 ? 0 : 1)) return;
+            Input(TEXT("view_below_valdeon_bridge"), &AFerrataPawn::ViewVista);
+            break;
+        case 1: Capture(TEXT("19_cares_below_timber")); break;
+        case 5: Capture(TEXT("21_valdeon_open_grating")); break;
+        case 2:
+        case 6:
+        case 7:
+        case 9:
+        case 11:
+        case 13: Input(TEXT("valdeon_vista_toggle"), &AFerrataPawn::ViewVista); break;
+        case 3:
+            if (!CheckSettledHands(TEXT("valdeon_fitted_staple_contact"))) return;
+            Capture(TEXT("20_valdeon_first_wall"));
+            break;
+        case 8: Capture(TEXT("24_valdeon_recovery_crest")); break;
+        case 10: Capture(TEXT("25_valdeon_k4_overhang")); break;
+        case 12: Capture(TEXT("26_valdeon_ridge")); break;
+        }
+        ++ScenarioStep;
+        return;
+    }
+    const vf::Hold* Current = Sim.GetHold(State.row);
+    const vf::Hold* Next = Sim.GetHold(State.row + 1);
+    if (Current && Next && Current->gripLoad <= 1.1 && Next->gripLoad > 1.38 && State.stamina < 93.0)
+    {
+        NextActionAt = Now + .6;
         return;
     }
     Navigate();
@@ -2679,7 +3004,7 @@ void AFerrataPlaytest::Navigate()
     if (HasPendingClipTransfers()) return;
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
-    if (State.stamina < 35)
+    if (State.stamina < 35 && Sim.GetHold(State.row)->gripLoad < 1.48)
     {
         Record(TEXT("rest_on_sound_hold"));
         NextActionAt = Now + 2;
@@ -2800,7 +3125,7 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     bFinished = true;
     const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent")
         || Scenario==TEXT("transfer") || Scenario==TEXT("pandillo") || Scenario==TEXT("sorrosal") || Scenario==TEXT("sorrosal-section");
-    const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer");
+    const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer") || Scenario==TEXT("valdeon-falls");
     const bool bExpectTraverse=Scenario==TEXT("ascent") || Scenario==TEXT("pandillo");
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
         && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9 && LanyardSamples.MinAnchorGap>=10
@@ -2823,7 +3148,10 @@ void AFerrataPlaytest::WriteResultAndExit()
     Report->SetBoolField(TEXT("passed"), bPassed);
     Report->SetStringField(TEXT("status"), bPassed ? TEXT("passed") : TEXT("failed"));
     Report->SetStringField(TEXT("summary"), ResultMessage);
-    Report->SetStringField(TEXT("method"), TEXT("Native Unreal rendered playback through public Pawn input actions; ascent includes an explicitly recorded temporary visual-review camera at the player eye position for 04_meadow_lookdown, not an input test. Not a human playability assessment."));
+    const TCHAR* Method = Scenario == TEXT("valdeon-preview") && FParse::Param(FCommandLine::Get(), TEXT("VFValdeonCrestProbe"))
+        ? TEXT("Native rendered bridge replay with a fixed visual comparison camera at the modeled crest.")
+        : TEXT("Native Unreal rendered playback through public Pawn actions. The ascent scenario includes a fixed meadow camera at the player's eye position for its visual review.");
+    Report->SetStringField(TEXT("method"), Method);
     Report->SetNumberField(TEXT("elapsedSeconds"), Now);
     Report->SetArrayField(TEXT("actions"), Actions);
     Report->SetArrayField(TEXT("rungViewportChecks"), RungViewportChecks);
@@ -2870,7 +3198,8 @@ void AFerrataPlaytest::WriteResultAndExit()
         Report->SetStringField(TEXT("movementVisualCameraPolicy"), TEXT("Neutral ascent/descent use ordinary gameplay framing after restart, without test camera overrides. The later gear-inspection descent follows the Pawn's normal transition back to gameplay framing when a move is accepted."));
     }
     else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
-    if (Scenario == TEXT("transfer") || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section"))
+    if (Scenario == TEXT("transfer") || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
+        || Scenario.StartsWith(TEXT("valdeon")))
     {
         Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
         Report->SetNumberField(TEXT("queuedBurstCommitCount"),BurstCommits);

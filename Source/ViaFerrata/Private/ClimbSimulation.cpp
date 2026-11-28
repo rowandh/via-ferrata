@@ -22,6 +22,20 @@ MoveDirection DirectionBetween(const Vec3& from, const Vec3& to) {
     return {};
 }
 
+MoveDirection RouteDirection(const CourseProfile& course, int row, int delta) {
+    const int next = row + delta;
+    if (next < 0 || next >= static_cast<int>(course.holds.size())) return {};
+    if (course.forwardDirections.empty())
+        return DirectionBetween(course.holds[row].position, course.holds[next].position);
+    const auto command = course.forwardDirections[std::min(row, next)];
+    return {delta * command.vertical, delta * command.lateral};
+}
+
+bool IsStepCommand(MoveDirection command) {
+    return (command.vertical == 0 && (command.lateral == -1 || command.lateral == 1))
+        || (command.lateral == 0 && (command.vertical == -1 || command.vertical == 1));
+}
+
 bool IsSound(const Hold& hold) {
     return hold.kind == HoldKind::Safe || hold.kind == HoldKind::Rock;
 }
@@ -38,6 +52,13 @@ bool IsValidCourse(const CourseProfile& course) {
     if (!course.anchorHeights.empty() && (course.anchorHeights.size() != anchors.size() ||
         std::any_of(course.anchorHeights.begin(), course.anchorHeights.end(), [](double height) { return !std::isfinite(height); })))
         return false;
+    if (!course.anchorSagCm.empty() && (course.anchorSagCm.size() != anchors.size() - 1 ||
+        std::any_of(course.anchorSagCm.begin(), course.anchorSagCm.end(), [](double sag) { return !std::isfinite(sag) || sag < 0; })))
+        return false;
+    if ((!course.walking.empty() && course.walking.size() != holds.size()) ||
+        (!course.forwardDirections.empty() && (course.forwardDirections.size() != holds.size() - 1 ||
+            !std::all_of(course.forwardDirections.begin(), course.forwardDirections.end(), IsStepCommand))))
+        return false;
     int previousAnchor = -1;
     for (int point : anchors) {
         if (point <= previousAnchor || point > last || !IsSound(holds[point])) return false;
@@ -50,16 +71,17 @@ bool IsValidCourse(const CourseProfile& course) {
         const Hold& hold = holds[point];
         const Vec3& c = hold.position;
         if (!std::isfinite(c.x) || !std::isfinite(c.y) || !std::isfinite(c.z)
-            || hold.kind < HoldKind::Safe || hold.kind > HoldKind::Rock)
+            || hold.kind < HoldKind::Safe || hold.kind > HoldKind::Rock
+            || !std::isfinite(hold.gripLoad) || hold.gripLoad < 1.0 || hold.gripLoad > 2.5
+            || (hold.narrowFooting && (course.walking.empty() || !course.walking[point] || !IsSound(hold))))
             return false;
         if (point > 0) {
             const Vec3& p = holds[point - 1].position;
-            const auto back = DirectionBetween(c, p);
-            if ((back.vertical == 0 && back.lateral == 0)
-                || !std::isfinite(std::hypot(c.x - p.x, c.y - p.y, c.z - p.z)))
-                return false;
+            const auto back = RouteDirection(course, point, -1);
+            const double distance = std::hypot(c.x - p.x, c.y - p.y, c.z - p.z);
+            if (!IsStepCommand(back) || !std::isfinite(distance) || distance <= 0) return false;
             if (point < last) {
-                const auto next = DirectionBetween(c, holds[point + 1].position);
+                const auto next = RouteDirection(course, point, 1);
                 if (next.vertical == back.vertical && next.lateral == back.lateral) return false;
             }
         }
@@ -69,12 +91,12 @@ bool IsValidCourse(const CourseProfile& course) {
                 return false;
             const Vec3& before = holds[point - 1].position;
             const Vec3& after = holds[point + 1].position;
-            if (DirectionBetween(before, c).vertical == 0 || DirectionBetween(after, c).vertical == 0)
+            if (RouteDirection(course, point - 1, 1).vertical == 0 || RouteDirection(course, point + 1, -1).vertical == 0)
                 return false;
             const int forwardLean = after.y < before.y ? -1 : 1;
             const int reverseLean = before.y < after.y ? -1 : 1;
-            if ((point > 1 && DirectionBetween(before, holds[point - 2].position).lateral == forwardLean)
-                || (point < last - 1 && DirectionBetween(after, holds[point + 2].position).lateral == reverseLean))
+            if (RouteDirection(course, point - 1, -1).lateral == forwardLean
+                || RouteDirection(course, point + 1, 1).lateral == reverseLean)
                 return false;
         }
     }
@@ -191,13 +213,14 @@ int ClimbSimulation::SegmentAt(int point) const {
     return FindSegment(Anchors(), point);
 }
 
+bool ClimbSimulation::IsWalking(int row) const {
+    return !course_.walking.empty() && row >= 0 && row <= FinishPoint() && course_.walking[row];
+}
+
 MoveDirection ClimbSimulation::NextDirection(int routeDelta) const {
     if (routeDelta != -1 && routeDelta != 1)
         return {};
-    const Hold* next = GetHold(state_.row + routeDelta);
-    if (!next)
-        return {};
-    return DirectionBetween(GetHold(state_.row)->position, next->position);
+    return RouteDirection(course_, state_.row, routeDelta);
 }
 
 int ClimbSimulation::GapLeanDirection(int routeDelta) const {
@@ -216,7 +239,7 @@ bool ClimbSimulation::IsLongReachAhead(int routeDelta) const {
     if (GapLeanDirection(routeDelta) != 0)
         return true;
     const Hold* next = GetHold(state_.row + routeDelta);
-    if (!next)
+    if (!next || (IsWalking(state_.row) && IsWalking(next->row)))
         return false;
     const Vec3& current = GetHold(state_.row)->position;
     return std::hypot(next->position.x - current.x, next->position.y - current.y,
@@ -287,12 +310,19 @@ bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
         BeginFall("MISSING RUNG / Your hand found empty space.");
         return false;
     }
+    const Hold& current = *GetHold(state_.row);
+    if (current.narrowFooting && state_.condition == AttemptCondition::Wet && state_.lean != 0) {
+        BeginFall("SLIPPERY TREAD / You stepped with your weight outside the bridge line.");
+        return false;
+    }
     const bool longReach = IsLongReachAhead(routeDelta);
     if (longReach && state_.condition == AttemptCondition::Wet && state_.stamina < WetReachMinGrip) {
         BeginFall("WET REACH / Your tired grip slipped on the wet rock.");
         return false;
     }
-    const double cost = longReach ? 7 : verticalDelta > 0 ? 3.5 : verticalDelta < 0 ? 1.5 : 2.5;
+    const bool walking = IsWalking(current.row) && IsWalking(targetRow);
+    const double reachCost = longReach ? 7 : verticalDelta > 0 ? 3.5 : verticalDelta < 0 ? 1.5 : 2.5;
+    const double cost = walking ? 0.55 : reachCost * std::max(current.gripLoad, target->gripLoad);
     if (state_.stamina < cost) {
         BeginFall("EXHAUSTED / Your grip gave out. Rest between moves.");
         return false;
@@ -432,9 +462,20 @@ void ClimbSimulation::BeginFall(const char* reason) {
     };
     for (int clip : state_.clips) {
         if (clip < 0) continue;
-        const double lowerCableZ = std::min(cableHeight(clip), cableHeight(clip + 1));
-        const double aboveCable = std::max(0.0, GetHold(state_.row)->position.z - lowerCableZ);
-        arrestDistance_ = std::min(arrestDistance_, aboveCable + ArrestBelowAnchor);
+        const auto& hold = *GetHold(state_.row);
+        const double startZ = cableHeight(clip), endZ = cableHeight(clip + 1);
+        double drop = std::max(0.0, hold.position.z - std::min(startZ, endZ)) + ArrestBelowAnchor;
+        if (hold.narrowFooting) {
+            const double t = static_cast<double>(state_.row - Anchors()[clip]) / (Anchors()[clip + 1] - Anchors()[clip]);
+            const double sag = course_.anchorSagCm.empty() ? 0.0 : course_.anchorSagCm[clip];
+            const double cableZ = startZ + (endZ - startZ) * t - sag * (4 * t * (1 - t));
+            // Use the nearby part of the bridge cable, above the harness. The
+            // lanyard deploys locally rather than sliding a full span downhill.
+            constexpr double HarnessBelowHoldCm = 50;
+            constexpr double LoadedBridgeLanyardCm = 155;
+            drop = std::max(18.0, hold.position.z - HarnessBelowHoldCm + LoadedBridgeLanyardCm - cableZ);
+        }
+        arrestDistance_ = std::min(arrestDistance_, drop);
     }
 }
 
@@ -476,7 +517,7 @@ void ClimbSimulation::TickSlice(double seconds) {
             state_.phase = ClimbPhase::Arrested;
             state_.stamina = std::max(0.0, state_.stamina - 20);
             state_.message = "FALL ARRESTED / Your lanyard caught you. Recover to the last sound hold.";
-        } else if (!fallProtected_ && state_.fallDistance >= 1000) {
+        } else if (!fallProtected_ && state_.fallDistance >= (GetHold(state_.row)->narrowFooting ? 3800 : 1000)) {
             state_.phase = ClimbPhase::Dead;
             state_.message = "FATAL FALL / No clip was attached. Restart the section.";
         }
@@ -485,8 +526,15 @@ void ClimbSimulation::TickSlice(double seconds) {
     if (state_.phase == ClimbPhase::Arrested)
         return;
 
-    if (moveCooldown_ == 0)
-        state_.stamina = std::min(100.0, state_.stamina + seconds * (AtAnchor() ? 16.0 : 8.0));
+    if (moveCooldown_ == 0) {
+        const double gripLoad = GetHold(state_.row)->gripLoad;
+        const double recovery = gripLoad == 1.0 && AtAnchor() ? 16.0 : 8.0 - 15.0 * (gripLoad - 1.0);
+        state_.stamina = std::clamp(state_.stamina + seconds * recovery, 0.0, 100.0);
+        if (state_.stamina == 0 && recovery < 0) {
+            BeginFall("EXHAUSTED / Find a stance before your grip gives out on the overhang.");
+            return;
+        }
+    }
     if (state_.looseSeconds > 0) {
         state_.looseSeconds -= seconds;
         if (state_.looseSeconds <= 0) {

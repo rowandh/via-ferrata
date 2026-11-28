@@ -19,7 +19,7 @@ namespace
         {TEXT("SORROSAL"), TEXT("BROTO / HUESCA"), TEXT("K3"),
             TEXT("Layered cliffs beside the Sorrosal waterfall. Ladders, a tunnel and a suspended bridge."), TEXT("/Game/Maps/Sorrosal")},
         {TEXT("VALDEÓN"), TEXT("CORDIÑANES / LEÓN"), TEXT("K4"),
-            TEXT("A bridge over the Cares leads into tall alpine walls, overhangs and a final ridge."), nullptr},
+            TEXT("Two suspended bridges lead to a sustained overhang and an exposed Picos ridge."), TEXT("/Game/Maps/Valdeon")},
         {TEXT("SOCUEVA"), TEXT("ARREDONDO / CANTABRIA"), TEXT("K5 HARD VARIANT"),
             TEXT("Three limestone walls. Natural holds and widely spaced rungs on the demanding variant."), nullptr},
         {TEXT("PEÑARRUSCOS"), TEXT("LA HERMIDA / CANTABRIA"), TEXT("K6"),

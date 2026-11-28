@@ -1,16 +1,12 @@
 #include "FerrataSorrosalTerrain.h"
 
+#include "FerrataCoordinates.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataSorrosalWater.h"
 
 namespace
 {
     namespace Site = vf::sorrosal;
-
-    FVector Point(const vf::Vec3& Position)
-    {
-        return FVector(Position.x, Position.y, Position.z);
-    }
 
     FVector2D GroundPoint(const FVector& Position)
     {
@@ -41,8 +37,8 @@ namespace
     {
         for (int32 I = 0; I < Slices; ++I)
         {
-            const FVector Start = Point(Floor(static_cast<double>(I) / Slices)) - FVector::UpVector * 36.0;
-            const FVector End = Point(Floor(static_cast<double>(I + 1) / Slices)) - FVector::UpVector * 36.0;
+            const FVector Start = ToUnrealVector(Floor(static_cast<double>(I) / Slices)) - FVector::UpVector * 36.0;
+            const FVector End = ToUnrealVector(Floor(static_cast<double>(I + 1) / Slices)) - FVector::UpVector * 36.0;
             Strips.Add({Start, End, Inside, Inside, Shoulder});
         }
     }

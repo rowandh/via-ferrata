@@ -105,6 +105,9 @@ private:
     float RouteFov = 78;
     float TraverseLean = 0;
     FVector HeadPeek = FVector::ZeroVector;
+    FQuat BodyFacing = FQuat::Identity;
+    int32 HeldWalkDirection = 0;
+    float WalkRepeatSeconds = 0;
     float StepAnimation = 0;
     float FaceTuck = 0;
     float TunnelLampBlend = 0;
@@ -168,6 +171,10 @@ private:
     bool bFollowRouteView = true;
     bool bBlendLookPreset = false;
     void Move(int Vertical, int Lateral);
+    void BeginForwardInput();
+    void EndForwardInput();
+    void BeginBackwardInput();
+    void EndBackwardInput();
     void Clip(int Index);
     void StartQueuedClip();
     void AbortClipTransfer();
@@ -189,12 +196,16 @@ private:
     void FocusRoute(bool bBlend = true);
     void ApplyHardwarePlacement();
     FVector HoldStance(const vf::Hold& Hold) const;
+    FVector EyeForHold(const vf::Hold& Hold) const;
+    FQuat FacingAt(int32 Row) const;
+    double BridgeDisplacement(int32 Row) const;
     FVector KeepHarnessClear(FVector Eye) const;
     float GripYawForRow(int32 Row) const;
     FVector GripContactForHold(const vf::Hold& Hold, int32 Side, double StapleOffset) const;
     TArray<TStaticArray<FVector,2>> RockGripContacts;
     FVector GetHarnessPin(int32 Side) const;
     void UpdateGear(float DeltaSeconds);
+    void FollowBridgeHandlines(int32 Bridge);
     void ResetHandReach(const vf::Hold& Hold);
     void BeginHandReach(const vf::Hold& Hold);
     void PlanHandReach(int32 Index, const vf::Hold& Hold, float MaxDuration);

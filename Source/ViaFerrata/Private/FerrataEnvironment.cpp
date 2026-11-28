@@ -6,6 +6,9 @@
 #include "FerrataSorrosal.h"
 #include "FerrataSorrosalTerrain.h"
 #include "FerrataSorrosalWater.h"
+#include "FerrataValdeon.h"
+#include "FerrataValdeonLayout.h"
+#include "FerrataValdeonTerrain.h"
 #include "FerrataScannedCliff.h"
 #include "TerrainCut.h"
 #include "Algo/BinarySearch.h"
@@ -326,6 +329,48 @@ namespace
         TArray<double> East, South;
     };
 
+    void SampleValdeonBankPlanting(const FTerrainSurvey& Survey, TArray<FTransform>& Trees, TArray<FTransform> (&Grass)[3])
+    {
+        const FVector2D Banks[] = {{-1030,-530}, {-585,950}, {3000,-530}, {3850,545}, {2820,2540}, {4110,2830}};
+        FRandomStream Random(62041);
+        const auto RootAt = [&](double X, double Y, FVector& Root)
+        {
+            FSurveySample Ground, East, South;
+            if (!Survey.AtSection(X, Y, Ground) || !Survey.AtSection(X + 55, Y, East)
+                || !Survey.AtSection(X, Y + 55, South) || Ground.Position.Z < -470.0)
+                return false;
+            const double Rise = FMath::Max(FMath::Abs(East.Position.Z - Ground.Position.Z), FMath::Abs(South.Position.Z - Ground.Position.Z));
+            const FVector2D FromBridge(X, Y);
+            const FVector2D Axis(3180, 1462);
+            const double T = FMath::Clamp(FVector2D::DotProduct(FromBridge, Axis) / Axis.SizeSquared(), 0.0, 1.0);
+            if (Rise > 55.0 || (FromBridge - Axis * T).SizeSquared() < FMath::Square(530.0)) return false;
+            Root = Ground.Position - FVector(0, 0, 5);
+            return true;
+        };
+        for (const FVector2D& Center : Banks)
+        {
+            int32 Added = 0;
+            for (int32 Candidate = 0; Candidate < 38 && Added < 6; ++Candidate)
+            {
+                FVector Root;
+                if (!RootAt(Center.X + Random.FRandRange(-650.0, 650.0), Center.Y + Random.FRandRange(-690.0, 690.0), Root))
+                    continue;
+                const bool bSeparated = !Trees.ContainsByPredicate([&](const FTransform& Tree)
+                    { return FVector::DistSquared2D(Tree.GetLocation(), Root) < FMath::Square(320.0); });
+                if (!bSeparated) continue;
+                Trees.Emplace(FRotator(0, Random.FRandRange(0.0, 360.0), 0), Root, FVector(Random.FRandRange(0.30, 0.61)));
+                ++Added;
+            }
+            for (int32 Candidate = 0; Candidate < 170; ++Candidate)
+            {
+                FVector Root;
+                if (RootAt(Center.X + Random.FRandRange(-730.0, 730.0), Center.Y + Random.FRandRange(-805.0, 805.0), Root))
+                    Grass[Random.RandRange(0, 2)].Emplace(FRotator(0, Random.FRandRange(0.0, 360.0), 0), Root,
+                        FVector(Random.FRandRange(0.65, 1.58)));
+            }
+        }
+    }
+
     constexpr int32 PandilloGroundDepth = 57;
     constexpr int32 PandilloGroundAcross = 125;
     constexpr double PandilloGroundSpacing = 20.0;
@@ -406,7 +451,8 @@ namespace
     {
         const double T = static_cast<double>(Index) / FFerrataCableSpan::Pieces;
         FVector Point = FMath::Lerp(Span.Start, Span.End, T);
-        Point.X -= FMath::Sin(T * UE_PI) * 2.0;
+        if (Span.VerticalSagCm > 0) Point.Z -= Span.VerticalSagCm * (4 * T * (1 - T));
+        else Point.X -= FMath::Sin(T * UE_PI) * 2.0;
         return Point;
     }
 
@@ -605,7 +651,7 @@ namespace
     }
 
     double SampleRopeRings(const FFerrataCableSpan& Span, double StartDistance, const FVector& StartAxis,
-        const FVector& EndAxis, FRopeFrame& Frame, TArray<FRopeRing>& Rings)
+        const FVector& EndAxis, FRopeFrame& Frame, TArray<FRopeRing>& Rings, bool bIndividualWires)
     {
         FVector Points[FFerrataCableSpan::Pieces + 1], Axes[FFerrataCableSpan::Pieces + 1];
         for (int32 I = 0; I <= FFerrataCableSpan::Pieces; ++I)
@@ -625,7 +671,7 @@ namespace
             Rings.Add({Center, Axis, Frame.Radial, FVector::CrossProduct(Axis, Frame.Radial), Distance});
         };
         double Length = 0;
-        const double StepCm = 0.82 * Span.RadiusCm;
+        const double StepCm = (bIndividualWires ? 0.82 : 2.65) * Span.RadiusCm;
         for (int32 Piece = 0; Piece < FFerrataCableSpan::Pieces; ++Piece)
         {
             const FVector A = Points[Piece], B = Points[Piece + 1];
@@ -693,10 +739,12 @@ namespace
     {
         constexpr double Turn = UE_DOUBLE_TWO_PI / 6.0;
         const double WireRadius = RopeRadius / 9.0;
+        const bool bStrand = Wire == INDEX_NONE;
+        const double ProfileRadius = bStrand ? 3 * WireRadius : WireRadius;
         const double StrandPitch = 14.0 * RopeRadius;
         const double WirePitch = StrandPitch / 4.0;
         const double HiddenRadiusSquared = FMath::Square(0.51 * RopeRadius);
-        const int32 WireId = Strand * 6 + Wire;
+        const int32 WireId = Strand * 6 + FMath::Max(0, Wire);
         Profile.Reset(Rings.Num());
         for (const FRopeRing& Ring : Rings)
         {
@@ -708,8 +756,9 @@ namespace
             FMath::SinCos(&StrandSin, &StrandCos, OuterPhase);
             FMath::SinCos(&WireSin, &WireCos, OuterPhase + InnerPhase);
             const FVector StrandRadial = Ring.Radial * StrandCos + Ring.Across * StrandSin;
-            const FVector WireRadial = Ring.Radial * WireCos + Ring.Across * WireSin;
-            Profile.Add({Ring.Center + 6.0 * WireRadius * StrandRadial + 2.0 * WireRadius * WireRadial,
+            const FVector WireRadial = bStrand ? StrandRadial : Ring.Radial * WireCos + Ring.Across * WireSin;
+            const FVector Offset = 6.0 * WireRadius * StrandRadial + (bStrand ? 0.0 : 2.0 * WireRadius) * WireRadial;
+            Profile.Add({Ring.Center + Offset,
                 WireRadial, FVector::CrossProduct(Ring.Axis, WireRadial)});
         }
 
@@ -718,9 +767,9 @@ namespace
             FWireProfileRing& At = Profile[I];
             int32& Index = At.Vertex[Side];
             if (Index != INDEX_NONE) return Index;
-            Index = Surface.Vertices.Add(At.PointAt(Side, WireRadius));
-            const FVector Along = (Profile[FMath::Min(I + 1, Profile.Num() - 1)].PointAt(Side, WireRadius)
-                - Profile[FMath::Max(I - 1, 0)].PointAt(Side, WireRadius)).GetSafeNormal();
+            Index = Surface.Vertices.Add(At.PointAt(Side, ProfileRadius));
+            const FVector Along = (Profile[FMath::Min(I + 1, Profile.Num() - 1)].PointAt(Side, ProfileRadius)
+                - Profile[FMath::Max(I - 1, 0)].PointAt(Side, ProfileRadius)).GetSafeNormal();
             const FVector Across = At.Across * WireProfileCosine[Side] - At.Radial * WireProfileSine[Side];
             const FVector Normal = FVector::CrossProduct(Across, Along).GetSafeNormal();
             const double Distance = Rings[I].Distance;
@@ -738,10 +787,10 @@ namespace
             {
                 // A face fully inside the dark core backing has no visible surface.
                 const bool bInsideCore =
-                    FVector::DistSquared(Profile[I - 1].PointAt(Side, WireRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
-                    FVector::DistSquared(Profile[I - 1].PointAt(Side + 1, WireRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
-                    FVector::DistSquared(Profile[I].PointAt(Side, WireRadius), Rings[I].Center) < HiddenRadiusSquared &&
-                    FVector::DistSquared(Profile[I].PointAt(Side + 1, WireRadius), Rings[I].Center) < HiddenRadiusSquared;
+                    FVector::DistSquared(Profile[I - 1].PointAt(Side, ProfileRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I - 1].PointAt(Side + 1, ProfileRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I].PointAt(Side, ProfileRadius), Rings[I].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I].PointAt(Side + 1, ProfileRadius), Rings[I].Center) < HiddenRadiusSquared;
                 if (bInsideCore) continue;
                 Surface.Quad(Vertex(I - 1, Side), Vertex(I - 1, Side + 1), Vertex(I, Side + 1), Vertex(I, Side));
             }
@@ -749,17 +798,21 @@ namespace
     }
 
     double AddWireRope(FSurface& Surface, const FFerrataCableSpan& Span, double StartDistance,
-        const FVector& StartAxis, const FVector& EndAxis, FRopeFrame& Frame)
+        const FVector& StartAxis, const FVector& EndAxis, FRopeFrame& Frame, bool bIndividualWires)
     {
         if (Span.Start.Equals(Span.End, UE_DOUBLE_SMALL_NUMBER)) return 0.0;
         TArray<FRopeRing> Rings;
-        const double Length = SampleRopeRings(Span, StartDistance, StartAxis, EndAxis, Frame, Rings);
+        const double Length = SampleRopeRings(Span, StartDistance, StartAxis, EndAxis, Frame, Rings, bIndividualWires);
         // Raumer art. 420 provides the 7x7 reference. The core and hidden wire interiors are represented by backing.
         AddRopeCore(Surface, Rings, Span.RadiusCm * 0.55);
         TArray<FWireProfileRing> Profile;
         for (int32 Strand = 0; Strand < 6; ++Strand)
-            for (int32 Wire = 0; Wire < 6; ++Wire)
-                AddRopeWire(Surface, Rings, Profile, Strand, Wire, Span.RadiusCm);
+        {
+            if (bIndividualWires)
+                for (int32 Wire = 0; Wire < 6; ++Wire)
+                    AddRopeWire(Surface, Rings, Profile, Strand, Wire, Span.RadiusCm);
+            else AddRopeWire(Surface, Rings, Profile, Strand, INDEX_NONE, Span.RadiusCm);
+        }
         return Length;
     }
 }
@@ -863,17 +916,21 @@ AFerrataEnvironment::AFerrataEnvironment()
 void AFerrataEnvironment::ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography)
 {
     check(!HasActorBegunPlay());
-    check(CourseIndex == FerrataCourses::Pandillo || CourseIndex == FerrataCourses::Sorrosal);
+    check(CourseIndex >= FerrataCourses::Pandillo && CourseIndex <= FerrataCourses::Valdeon);
     SceneCourseIndex = CourseIndex;
     bTerrainPreviewOnly = false;
     RootComponent->SetMobility(EComponentMobility::Static);
     const bool bPandillo = SceneCourseIndex == FerrataCourses::Pandillo;
-    GeographyFilename = bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
+    const bool bValdeon = SceneCourseIndex == FerrataCourses::Valdeon;
+    GeographyFilename = bValdeon ? TEXT("valdeon_terrain.json")
+        : bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
     GeographyToSection = SectionToGeography.Inverse();
-    TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, bPandillo
-        ? TEXT("/Game/Pandillo/Materials/M_PandilloGeography.M_PandilloGeography")
-        : TEXT("/Game/Sorrosal/Materials/M_SorrosalGeography.M_SorrosalGeography"));
-    Sun->SetRelativeRotation(bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
+    const TCHAR* TerrainPath = bValdeon ? TEXT("/Game/Valdeon/Materials/M_ValdeonGeography.M_ValdeonGeography")
+        : bPandillo ? TEXT("/Game/Pandillo/Materials/M_PandilloGeography.M_PandilloGeography")
+        : TEXT("/Game/Sorrosal/Materials/M_SorrosalGeography.M_SorrosalGeography");
+    TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainPath);
+    Sun->SetRelativeRotation(bValdeon ? FRotator(-53, -79, 0) : bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
+    if (bValdeon) SkyLight->SetIntensity(1.25f);
     Fog->FogInscatteringLuminance = bPandillo ? FLinearColor(0.56f, 0.68f, 0.70f) : FLinearColor(0.61f, 0.70f, 0.78f);
 }
 
@@ -882,6 +939,34 @@ bool AFerrataEnvironment::SampleClimbingFaceX(double Y, double Z, float& X) cons
     if (SceneCourseIndex == FerrataCourses::Pandillo) return FerrataPandillo::SampleFaceX(Y, Z, X);
     if (SceneCourseIndex == FerrataCourses::Sorrosal) return FerrataSorrosal::SampleFaceX(Y, Z, X);
     return ScannedCliff && ScannedCliff->SampleRockX(Y, Z, X);
+}
+
+bool AFerrataEnvironment::SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance) const
+{
+    if (SceneCourseIndex == FerrataCourses::Valdeon) return FerrataValdeon::SampleFace(Point, Forward, Distance);
+    float FaceX = 0;
+    if (!SampleClimbingFaceX(Point.Y, Point.Z, FaceX)) return false;
+    Distance = FaceX - Point.X;
+    return true;
+}
+
+void AFerrataEnvironment::UpdateBridgeLoad(int32 ActiveSpan, double Station, double Gust, float DeltaSeconds)
+{
+    if (SceneCourseIndex != FerrataCourses::Valdeon) return;
+    const double Seconds = FMath::Clamp(static_cast<double>(DeltaSeconds), 0.0, 0.10);
+    const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Seconds * 80));
+    const double Dt = Seconds / Steps;
+    for (int32 Span = 0; Span < 2; ++Span)
+    {
+        const double Load = Span == ActiveSpan ? vf::valdeon::BridgeSagWeight(Station) : 0.0;
+        const double Target = Load * (7.5 + 5.5 * Gust);
+        for (int32 Step = 0; Step < Steps; ++Step)
+        {
+            BridgeVelocity[Span] += ((Target - BridgeCompression[Span]) * 44.0 - BridgeVelocity[Span] * 6.8) * Dt;
+            BridgeCompression[Span] += BridgeVelocity[Span] * Dt;
+        }
+        FerrataValdeonBridges::SetDeflection(ValdeonBridges[Span], BridgeCompression[Span]);
+    }
 }
 
 void AFerrataEnvironment::BeginPlay()
@@ -986,6 +1071,24 @@ void AFerrataEnvironment::BuildEnvironment()
         FerrataSorrosal::BuildStructures(*Tunnel, *Steel, *Bridge);
         bFittedRockBuilt = Face->GetNumSections() > 0 && Tunnel->GetNumSections() > 0
             && Steel->GetNumSections() > 0 && Bridge->GetNumSections() > 0;
+        return;
+    }
+
+    if (SceneCourseIndex == FerrataCourses::Valdeon)
+    {
+        BuildGeography();
+        BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/valdeon_trees.json"));
+        UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Valdeon/Materials/M_ValdeonLimestone.M_ValdeonLimestone"));
+        UMaterialInterface* Steel = Staples->GetMaterial(0);
+        if (!Rock || !Steel)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Valdeon fitted limestone or galvanized steel material missing"));
+            return;
+        }
+        UProceduralMeshComponent* Walls = NewSurface(TEXT("ValdeonLimestone"), Rock);
+        FerrataValdeon::BuildRock(*Walls);
+        bFittedRockBuilt = Walls->GetNumSections() > 0 && FerrataValdeonBridges::Build(*this, *Steel, ValdeonBridges);
         return;
     }
 
@@ -1202,6 +1305,7 @@ void AFerrataEnvironment::BuildGeography()
     if (!bCamaleno)
     {
         if (SceneCourseIndex == FerrataCourses::Sorrosal) FerrataSorrosalTerrain::Conform(Terrain.Vertices);
+        if (SceneCourseIndex == FerrataCourses::Valdeon) FerrataValdeonTerrain::Conform(Terrain.Vertices);
         UProceduralMeshComponent* Surface = NewSurface(TEXT("GeoreferencedTerrain"), TerrainMaterial);
         Terrain.Finish(Surface, true);
         UE_LOG(LogTemp, Display, TEXT("%s: %dx%d terrain vertices, datum %.2f m"), *GeographyFilename, Width, Height, BaseHeight);
@@ -1257,6 +1361,23 @@ void AFerrataEnvironment::BuildGeography()
                     UE_LOG(LogTemp, Display, TEXT("Pandillo: animated Agualto sheet across %d triangles"), Water.Triangles.Num() / 3);
                 }
             }
+        }
+        if (SceneCourseIndex == FerrataCourses::Valdeon)
+        {
+            UMaterialInterface* Water = LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Game/Sorrosal/Materials/M_SorrosalWaterSurface.M_SorrosalWaterSurface"));
+            if (!Water)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Valdeon river material missing"));
+                return;
+            }
+            UProceduralMeshComponent* Cares = NewSurface(TEXT("ValdeonCaresRiver"), Water);
+            FerrataValdeonTerrain::BuildCares(*Cares);
+            bFittedTerrainBuilt = Surface->GetNumSections() > 0 && Cares->GetNumSections() == 1;
+            const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
+            TArray<FTransform> Grass[3];
+            SampleValdeonBankPlanting(Survey, ValdeonBankTrees, Grass);
+            AddGrassInstances(Grass);
         }
         return;
     }
@@ -1397,6 +1518,11 @@ void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
             else UE_LOG(LogTemp, Warning, TEXT("Broad canopy trial found only %d separated sites; keeping accepted woodland."), Selected.Num());
         }
     }
+    if (SceneCourseIndex == FerrataCourses::Valdeon)
+    {
+        UE_LOG(LogTemp, Display, TEXT("Valdeon: %d near-bank tree roots fitted to the rendered terrain"), ValdeonBankTrees.Num());
+        Instances.Append(MoveTemp(ValdeonBankTrees));
+    }
     Woodland->AddInstances(Instances, false, false, false);
     UE_LOG(LogTemp, Display, TEXT("PNOA woodland: %d authored tree instances"), Instances.Num());
 }
@@ -1470,7 +1596,8 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
 }
 
 void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds,
-                                           const TArray<int32>& Anchors, const FFerrataHardwarePlacement* Placement)
+                                           const TArray<int32>& Anchors, const FFerrataHardwarePlacement* Placement,
+                                           const TArray<double>& SpanSagCm)
 {
     Hardware->ClearInstances();
     WireRope->ClearAllMeshSections();
@@ -1521,10 +1648,20 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
             if (ScannedCliff) ScannedCliff->SampleRockX(CablePoint.Y, CablePoint.Z, RockX);
             Embed = FVector(RockX + 6, CablePoint.Y, CablePoint.Z);
         }
-        AddTube(Hardware, CablePoint, Embed, 1.5f);
-        AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
+        const bool bBridgePortal = SceneCourseIndex == FerrataCourses::Valdeon
+            && (Index == vf::valdeon::BridgeFirst(0) || Index == vf::valdeon::BridgeLast(0)
+                || Index == vf::valdeon::BridgeFirst(1) || Index == vf::valdeon::BridgeLast(1));
+        if (!bBridgePortal)
+        {
+            AddTube(Hardware, CablePoint, Embed, 1.5f);
+            AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
+        }
         if (bHasPrevious)
-            CableSpans.Add({Previous, CablePoint, CableRadiusCm});
+        {
+            const int32 SpanIndex = CableSpans.Num();
+            const double Sag = SpanSagCm.IsValidIndex(SpanIndex) ? SpanSagCm[SpanIndex] : 0.0;
+            CableSpans.Add({Previous, CablePoint, CableRadiusCm, Sag});
+        }
         Previous = CablePoint;
         bHasPrevious = true;
     }
@@ -1537,7 +1674,8 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
         if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
         FSurface CableSurface;
-        CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame);
+        const bool bIndividualWires = SceneCourseIndex != FerrataCourses::Valdeon;
+        CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame, bIndividualWires);
         if (CableSurface.Triangles.IsEmpty()) continue;
 
         // Separate bounds let the renderer cull spans on the far side of the

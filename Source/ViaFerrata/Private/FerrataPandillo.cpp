@@ -1,14 +1,11 @@
 #include "FerrataPandillo.h"
 
+#include "FerrataCoordinates.h"
 #include "FerrataPandilloLayout.h"
 #include "ProceduralMeshComponent.h"
 
 namespace
 {
-    FVector Point(const vf::Vec3& P)
-    {
-        return FVector(P.x, P.y, P.z);
-    }
 }
 
 FFerrataFittedCourse FerrataPandillo::MakeCourse()
@@ -20,23 +17,23 @@ FFerrataFittedCourse FerrataPandillo::MakeCourse()
     Course.RockContacts.SetNum(Layout::Holds.size());
     for (const auto& Hold : Course.Profile.holds)
     {
-        Course.Stances.Add(Point(Layout::StandingPosition(Hold)));
+        Course.Stances.Add(ToUnrealVector(Layout::StandingPosition(Hold)));
         const auto& Position = Layout::Holds[Hold.row];
         if (Hold.kind == vf::HoldKind::Rock)
         {
             for (int32 Side = 0; Side < 2; ++Side)
-                Course.RockContacts[Hold.row][Side] = Point(Layout::RockGrip(Position, Side));
+                Course.RockContacts[Hold.row][Side] = ToUnrealVector(Layout::RockGrip(Position, Side));
             continue;
         }
         const auto Staple = Layout::FitStaple(Position);
         Course.Hardware.Staples.Add(Hold.row,
-            FFerrataStaplePlacement{Point(Staple.grip), Staple.yaw, Staple.width, Staple.leftDepth, Staple.rightDepth});
+            FFerrataStaplePlacement{ToUnrealVector(Staple.grip), Staple.yaw, Staple.width, Staple.leftDepth, Staple.rightDepth});
     }
     const auto Anchors = Layout::FitAnchors();
     for (std::size_t I = 0; I < Anchors.size(); ++I)
     {
         const auto& Anchor = Anchors[I];
-        Course.Hardware.Anchors.Add(Layout::AnchorRows[I], FFerrataAnchorPlacement{Point(Anchor.cable), Point(Anchor.rockMount)});
+        Course.Hardware.Anchors.Add(Layout::AnchorRows[I], FFerrataAnchorPlacement{ToUnrealVector(Anchor.cable), ToUnrealVector(Anchor.rockMount)});
     }
     return Course;
 }

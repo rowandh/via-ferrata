@@ -34,8 +34,12 @@ license with the game.
   2024 PNOA imagery queries for Broto. The `.venv-geography/bin/python Scripts/prepare_sorrosal.py`
   command regenerates Sorrosal's attributed terrain and woodland from the local inputs.
   The Poly Haven texture manifest includes the free rock scan used for close flysch.
+- The [Valdeón manifest](valdeon-geography.json) records the local 5 m and 25 m IGN
+  grids and both 2023 PNOA images. Run `.venv-geography/bin/python Scripts/prepare_valdeon.py`
+  to regenerate the attributed terrain and woodland. The importer shares the existing
+  rock textures and generates the bridge timber material.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and
-generates the Camaleño, Pandillo and Sorrosal maps and Blueprint defaults. Archive or ship a cooked game
+generates the Camaleño, Pandillo, Sorrosal and Valdeón maps and Blueprint defaults. Archive or ship a cooked game
 according to the asset licenses and keep source downloads out of Git.

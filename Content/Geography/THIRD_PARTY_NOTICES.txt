@@ -50,6 +50,18 @@ landmark positions. OpenStreetMap was used for location reference. The
 underlying map trace is not distributed with the game.
 © OpenStreetMap contributors: https://www.openstreetmap.org/copyright
 
+IGN MDT25 REGIONAL TERRAIN
+
+Obra derivada de MDT25-cob1 2008-2015 CC-BY 4.0 scne.es
+
+Valdeón uses the 5 m MDT05 and 25 m MDT25 first-coverage ground grids. The mesh
+combines both layers in the IGN orthometric datum at a west-bank reference of
+701.065 m. A localized authored canyon, bridge landings, walls and route supports
+fit the photographed climb and the published clearance above the Cares.
+https://servicios.idee.es/wcs-inspire/mdt
+https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
+https://creativecommons.org/licenses/by/4.0/
+
 PNOA AERIAL IMAGERY
 
 Obra derivada de PNOA 2023 CC-BY 4.0 scne.es
@@ -57,7 +69,7 @@ Obra derivada de PNOA 2024 CC-BY 4.0 scne.es
 
 Instituto Geográfico Nacional / Centro Nacional de Información Geográfica /
 Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery
-for Camaleño and Pandillo and July 2024 aerial imagery for Sorrosal.
+for Camaleño, Pandillo and Valdeón and July 2024 aerial imagery for Sorrosal.
 https://scne.es/
 https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf

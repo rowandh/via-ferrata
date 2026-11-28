@@ -60,6 +60,8 @@ private:
     double PandilloFreeHangDeadline = -1;
     int32 EarlierGateChecks = 0;
     bool bSorrosalCrosswindBraced = false;
+    int32 ValdeonWalkStart = INDEX_NONE;
+    bool bValdeonWalkHeld = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -178,6 +180,10 @@ private:
     void DriveClimb();
     void DriveCampaign();
     void DriveSorrosal();
+    void DriveValdeon();
+    void DriveValdeonFalls();
+    bool CheckValdeonBridge(int32 Bridge);
+    bool SetValdeonCrestReviewCamera();
     bool SaveCampaignCheckpoint(int32 NextCourse) const;
     bool LoadCampaignCheckpoint();
     void Navigate();

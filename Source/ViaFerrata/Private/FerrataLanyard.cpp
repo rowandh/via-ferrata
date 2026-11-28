@@ -368,7 +368,8 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
 
     const FCableContactPath Path(*Span);
     const double Margin = FMath::Min(12.0, Path.Length() * 0.2);
-    const double Gap = FMath::Min(15.0, Path.Length() * 0.2);
+    // Keep the clips apart whenever the seats fit between the two anchor stops.
+    const double Gap = FMath::Min(15.0, Path.Length() - 2.0 * Margin);
     double Min = Margin + (Side == 0 ? 0.0 : Gap);
     double Max = Path.Length() - Margin - (Side == 0 ? Gap : 0.0);
     if (Adjacent && Adjacent->ActiveSpan == Span)
