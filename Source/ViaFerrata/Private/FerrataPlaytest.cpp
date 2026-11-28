@@ -1601,6 +1601,13 @@ void AFerrataPlaytest::DriveClimb()
         bTraverseCaptured=true;
         return;
     }
+    if (Scenario==TEXT("ascent") && State.row==vf::ClimbSimulation::AnchorPoints[2]+3 && !bTraverseDetailCaptured)
+    {
+        if (!CheckSettledHands(TEXT("natural_rock_contacts_near_traverse_end"))) return;
+        Capture(TEXT("04_traverse_end_rock_grips"));
+        bTraverseDetailCaptured=true;
+        return;
+    }
     if (Scenario == TEXT("loose") && State.row == vf::ClimbSimulation::LooseRow)
     {
         if (!bHazardObserved)

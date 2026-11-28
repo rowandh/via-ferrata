@@ -53,6 +53,7 @@ private:
     bool bMidpointCaptured = false;
     bool bEarlyNeutralCaptured = false;
     bool bTraverseCaptured = false;
+    bool bTraverseDetailCaptured = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;

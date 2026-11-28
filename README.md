@@ -4,49 +4,29 @@ A native Unreal Engine 5 C++/Blueprint project for a first-person via ferrata ga
 The first milestone is a 15.6 m authored Camaleño section with 24 steel staples,
 four rock grips, one missing staple, and five cable transfers. About six metres
 up, a 2.17 m leftward traverse runs across bare rock before the route rises again.
-The six-course Northern
-Spain campaign remains the full goal; only Camaleño is implemented.
+The full Northern Spain campaign has six planned courses. Camaleño is the
+playable section, and Pandillo has verified source terrain and imagery.
 
-**Current state:** Unreal Engine 5.8 is installed and the native project compiles.
-Rendered ascent, protected fall, fatal release, loose rung, wind, rockfall and insect
-playbacks have passed. The user rejected the initial procedural graphics;
-Flight Simulator 2020 is the landscape realism reference, with free assets only.
-The current revision replaces invented mountains with real elevation and PNOA
-aerial imagery, and replaces the climbing wall with a licensed limestone scan.
-The scene now includes 6,940 three-dimensional trees and authored rigged gloves
-that keep their own grips between reaches, plus 1,180 small grass tufts within 80 m. The grass
-adds subtle nearby ground detail; soft aerial terrain remains conspicuous.
-Woodland now extends to 1.8 km with a sparse, tapered
-outer ring derived from the aerial imagery. Regional terrain and imagery extend north to cover
-the visible ridge; nearby terrain retains its 5 m sampling.
-Native screenshots are reviewed during development; this does not yet meet the
-agreed cinematic quality target. Procedural hand posing still needs refinement.
+The scene combines real elevation and PNOA aerial imagery with a licensed
+limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
+Flight Simulator 2020 is the visual reference. The soft aerial terrain and
+missing full-body art remain limiting, particularly when looking down the wall.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review9/ViaFerrata.app`. Earlier review apps are preserved. This is a self-contained, locally signed
-Development build; it does not launch the Unreal Editor. Press Enter twice to
-start Camaleño. Controls are listed below. Review9 fixes controller look speed
-across frame rates and adds controller pause/back. Packaged checks passed all
-ten configured-input tests, movement, clipping, protected recovery and fatal
-unprotected ground impact, with clean exits. Evidence is in
-`Saved/PackagedPlaytests/Review9` and `research/input.json`. Review8's calibrated
-thumb-to-gate contact, reduced leaf backlighting and gentle valley haze remain.
-The new cliff-to-terrain join is still an unaccepted, opt-in experiment; Review9
-keeps the established default scenery.
-Review7 retains the full ascent with defended insects and native plus packaged
-ignored-insect checks. Review6 retains both-hand
-clip-contact, movement, protected-fall and fatal-fall evidence. Earlier wind,
-loose-rung, rockfall and misstep checks remain in Review4. The
-movement check includes protected fall/recovery and repeated clipping during a
-reach. Earlier packaged fatal ground-impact evidence is preserved under
-`Saved/PackagedPlaytests/fatal`; simulation fall checks also pass this revision.
-These are scripted native playbacks, not a manual feel assessment or visual
-sign-off. The section remains a review build below the agreed cinematic target.
-The camera setback keeps held and next rung centers at least
-50 pixels below the top edge at 1080p at both the early and midpoint test holds.
-The ascent playback also captures nearby grass using a temporary review camera
-at the player's eye position; that capture checks rendering, not mouse input.
+Open `Builds/Mac-Review10/ViaFerrata.app` and press Enter twice to start Camaleño.
+This is a self-contained, locally signed Development build. From a prepared
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review10`.
+
+Review10 widens the staple spacing and adds the leftward rock traverse. Distant
+reaches use a wider view to keep the next grip visible. The rig can keep one hand
+planted while the other reaches. Carabiners slide on the actual cable, including
+on the traverse, and fall and swing from their lanyards when released.
+
+The local native and package check evidence is under `Saved/Playtests` and
+`Saved/PackagedPlaytests/Review10`. Those runs exercise scripted player inputs,
+including fall recovery, climbing with the hooks off, and a low-grip wet reach.
+Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
 
@@ -250,12 +230,10 @@ in `Saved/ArtComparisons/CanopyTrial/comparison.json` and
   contact and generated gate opening/closure checks. Coverage is limited to the
   distal pad during carry; proximal fingers/palm and unsampled poses are not proven
   free of intersections. Thumb motion is recorded, without a calibrated continuity bound.
-  Movement now returns from preset gear inspection to the normal view. Neutral
-  ascent/descent captures expose remaining low-screen hand and clip framing.
-  Smaller vertical spacing and a 60 cm camera setback bring held and next rungs
-  into the normal view at the tested early and midpoint holds. Native captures
-  and projected grip centers verify those cases; variable rock depth elsewhere,
-  HUD overlap and lateral reach still need review.
+  The camera frames the current and next grips as the route changes direction.
+  Captures at early and midpoint holds verify the wider framing. A closer head
+  position during the traverse hides most of the sleeve ends while the harness
+  stays fixed at the body. Looking steeply down still exposes the missing torso.
 - Refine the density transition between local and outer woodland, and add more
   varied close vegetation and physical environmental detail. The aerial woodland
   mask is approximate; it is not a surveyed road or building exclusion map.
@@ -264,5 +242,6 @@ in `Saved/ArtComparisons/CanopyTrial/comparison.json` and
   Development packages are review builds, not a completed release.
 
 The other five courses, campaign unlock progression and natural-disaster
-encounters remain subsequent work toward the full game. The five courses are
-explicitly locked/in development in the selector, and are not represented as playable.
+encounters remain part of the full game goal. The selector marks those courses
+as in development. [Pandillo terrain and imagery preparation](research/pandillo-geography.json)
+is ready for its first environment preview.

@@ -324,6 +324,7 @@ void AFerrataPawn::StartClimb()
     bRockfallVisualTriggered=false;
     bInspectGear=false; bViewVista=false;
     PreviousPhase=vf::ClimbPhase::Climbing;
+    TraverseLean=0;
     CameraPosition=Point(Climb.GetHold(0)->position)+ClimbingEyeOffset;
     FocusRoute(false);
     ResetHandReach(*Climb.GetHold(0));
@@ -360,12 +361,19 @@ FVector AFerrataPawn::GripContactForHold(const vf::Hold& Hold,int32 Side,double 
     return Point(Hold.position)+FVector(0,StapleOffset,0);
 }
 
+float AFerrataPawn::GetTraverseLean() const
+{
+    const auto& State=Climb.State();
+    return State.phase==vf::ClimbPhase::Climbing && Climb.GetHold(State.row)->kind==vf::HoldKind::Rock
+        && Climb.NextDirection(1).lateral!=0?26.f:0.f;
+}
+
 FRotator AFerrataPawn::RouteView(float* RequiredFov) const
 {
     const auto& State=Climb.State();
     const vf::Hold& Hold=*Climb.GetHold(State.row);
     const FVector Eye=Point(Hold.position)+ClimbingEyeOffset+RockStanceOffset(Hold)
-        +FVector(0,State.lean*vf::ClimbSimulation::LeanOffset,0);
+        +FVector(GetTraverseLean(),State.lean*vf::ClimbSimulation::LeanOffset,0);
     const vf::Hold* Next=Climb.GetHold(State.row+1);
     if (Next && Next->kind==vf::HoldKind::Missing) Next=Climb.GetHold(State.row+2);
     const auto AimPoint=[this](const vf::Hold& Target)
@@ -490,7 +498,9 @@ void AFerrataPawn::Tick(float Dt)
         float Sway=bCameraSway?FMath::Sin(S.elapsed*1.7)*0.15f+FMath::Sin(S.elapsed*14)*StepAnimation*0.5f:0;
         float Roll=bCameraSway && S.phase==vf::ClimbPhase::Arrested?FMath::Sin(S.elapsed*2)*2:0;
         FaceTuck=FMath::FInterpTo(FaceTuck,!bMenu && S.hazard==vf::HazardKind::Insects && S.braced?1.f:0.f,Dt,8.f);
-        Camera->SetWorldLocation(CameraPosition);
+        // A climber leans chest and head toward bare rock while the harness stays at the feet's stance.
+        TraverseLean=FMath::FInterpTo(TraverseLean,bMenu?0.f:GetTraverseLean(),Dt,9.f);
+        Camera->SetWorldLocation(CameraPosition+FVector(TraverseLean,0,0));
         const float TargetFov=!bMenu && bFollowRouteView && S.phase==vf::ClimbPhase::Climbing?RouteFov:BaseViewFov;
         Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,TargetFov,Dt,9.f));
         const FRotator DesiredView=bMenu?FRotator(-7,155,0):FRotator(FMath::Clamp(LookPitch+Sway-12.f*FaceTuck,-80.f,80.f),LookYaw,Roll);
@@ -818,7 +828,7 @@ void AFerrataPawn::UpdateGear(float Dt)
         Targets[I] = HandTarget;
         HandPoseTargets[I]=HandTarget;
     }
-    ClimberArms->UpdatePose(CameraPosition, Targets[0], Targets[1],
+    ClimberArms->UpdatePose(Camera->GetComponentLocation(), Targets[0], Targets[1],
         ClipGripBlend[0], ClipGripBlend[1],
         S.phase==vf::ClimbPhase::Falling || S.phase==vf::ClimbPhase::Arrested,
         Screen!=EFerrataScreen::Region && Screen!=EFerrataScreen::Courses && S.phase!=vf::ClimbPhase::Dead,

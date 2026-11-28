@@ -389,7 +389,7 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
     const FVector KnuckleOffset = ReferenceComponent[Wrist].InverseTransformPosition(ReferenceComponent[Middle].GetLocation());
     const FVector KnuckleTarget = Contact + (-AnchorNormal * 2.8 + AnchorFingerDirection * 0.6) / Scale;
     const FVector WristTarget = KnuckleTarget - WristRotation.RotateVector(KnuckleOffset);
-    FVector Shoulder = WorldToComponent.TransformPosition(GetComponentLocation() + FVector(0, Sign * 20, -32));
+    FVector Shoulder = WorldToComponent.TransformPosition(GetComponentLocation() + FVector(0, Sign * 20, -32-8*RockGrip));
     const double UpperLength = FVector::Distance(ReferenceComponent[Upper].GetLocation(), ReferenceComponent[Elbow].GetLocation());
     const double LowerLength = FVector::Distance(ReferenceComponent[Elbow].GetLocation(), ReferenceComponent[Wrist].GetLocation());
     FVector Reach = WristTarget - Shoulder;

@@ -88,6 +88,7 @@ private:
     float LookYaw = 6;
     float LookPitch = -8;
     float RouteFov = 78;
+    float TraverseLean = 0;
     float StepAnimation = 0;
     float FaceTuck = 0;
     float ClipAnimation[2] = {0,0};
@@ -143,6 +144,7 @@ private:
     void LookStickVertical(float Value);
     void SetLookPreset(float Yaw, float Pitch);
     FRotator RouteView(float* RequiredFov = nullptr) const;
+    float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
     FVector GripContactForHold(const vf::Hold& Hold, int32 Side, double StapleOffset) const;
     TArray<TStaticArray<FVector,2>> RockGripContacts;
