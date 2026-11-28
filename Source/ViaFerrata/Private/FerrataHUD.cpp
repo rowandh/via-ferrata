@@ -294,6 +294,11 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
             if (bLowWetGrip)
                 Label(TEXT("Wait for at least 45% grip"), 1272, 193, 16, Amber);
         }
+        else if (Next && Next->kind == vf::HoldKind::Rock)
+        {
+            Box(1256, 132, 310, 42, Glass);
+            Label(FString::Printf(TEXT("%s · Reach for the rock grip"), MoveKey(Forward)), 1272, 144, 16, Cyan);
+        }
     }
 
     if (State.hazard != vf::HazardKind::None)

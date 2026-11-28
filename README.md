@@ -1,8 +1,8 @@
 # Via Ferrata — Camaleño
 
 A native Unreal Engine 5 C++/Blueprint project for a first-person via ferrata game.
-The first milestone is a 15.6 m authored Camaleño section with 24 steel staples,
-four rock grips, one missing staple, and five cable transfers. About six metres
+The first milestone is a 15.6 m authored Camaleño section with 22 steel staples,
+six rock grips, one missing staple, and five cable transfers. About six metres
 up, a 2.17 m leftward traverse runs across bare rock before the route rises again.
 The full Northern Spain campaign has six planned courses. Camaleño is the
 playable section. Pandillo has a native [terrain preview](research/pandillo-preview.md).
@@ -125,6 +125,7 @@ python3 Scripts/project.py playtest --scenario wind
 python3 Scripts/project.py playtest --scenario rockfall
 python3 Scripts/project.py playtest --scenario insects
 python3 Scripts/project.py playtest --scenario wet
+python3 Scripts/project.py playtest --scenario hardware
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run

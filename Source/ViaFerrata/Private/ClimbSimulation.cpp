@@ -80,15 +80,16 @@ bool IsValidCourse(const CourseProfile& course) {
 
 CourseProfile CamalenoProfile() {
     using Camaleno = ClimbSimulation;
-    // Authored centre positions in section centimetres. The lower pitch bends
-    // left onto a slightly descending traverse, then returns to the face.
+    // Authored lower-pitch adaptation in section centimetres. Clusters of steel
+    // steps give way to natural holds on the approach to the left traverse and
+    // on its exit. The documented turn starts about six metres up.
     constexpr std::array<std::array<int, 2>, Camaleno::LastRow + 1> path{{
         {0, 0}, {7, 57}, {13, 122}, {18, 181}, {15, 245}, {20, 310},
-        {29, 360}, {57, 415}, {53, 487}, {43, 551}, {36, 613},
+        {29, 360}, {57, 415}, {47, 491}, {43, 551}, {36, 613},
         {-18, 616}, {-71, 609}, {-126, 590}, {-181, 588},
         {-187, 663}, {-184, 733}, {-177, 798}, {-168, 869}, {-159, 940},
         {-147, 1007}, {-134, 1078}, {-121, 1183}, {-108, 1245}, {-102, 1309},
-        {-90, 1375}, {-77, 1438}, {-70, 1498}, {-62, 1560}
+        {-90, 1388}, {-77, 1438}, {-65, 1507}, {-62, 1560}
     }};
     CourseProfile course;
     course.holds.reserve(path.size());
@@ -99,7 +100,7 @@ CourseProfile CamalenoProfile() {
             hold.kind = HoldKind::Missing;
         else if (row == Camaleno::LooseRow)
             hold.kind = HoldKind::Loose;
-        else if ((row >= 11 && row <= 13) || row == 22)
+        else if (row == 8 || (row >= 11 && row <= 13) || row == 16 || row == 22)
             hold.kind = HoldKind::Rock;
         course.holds.push_back(hold);
     }

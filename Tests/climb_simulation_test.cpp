@@ -200,6 +200,11 @@ int main() {
         assert(climb.GetHold(Course::LastRow + 1) == nullptr);
         assert(climb.GetHold(Course::FirstMissingRow)->kind == HoldKind::Missing);
         assert(climb.GetHold(Course::LooseRow)->kind == HoldKind::Loose);
+        const auto spacing = [&climb](int first, int second) {
+            const auto& from = climb.GetHold(first)->position;
+            const auto& to = climb.GetHold(second)->position;
+            return std::hypot(to.y - from.y, to.z - from.z);
+        };
         int missing = 0, loose = 0, rock = 0;
         std::set<double> heights;
         for (const Hold& hold : climb.Route()) {
@@ -207,20 +212,24 @@ int main() {
             if (hold.kind == HoldKind::Safe || hold.kind == HoldKind::Loose)
                 assert(heights.insert(hold.position.z).second);
             if (hold.row > 0) {
-                const auto& previous = climb.GetHold(hold.row - 1)->position;
-                const double spacing = std::hypot(hold.position.y - previous.y, hold.position.z - previous.z);
-                assert(spacing >= 45 && spacing <= 110);
+                const double interval = spacing(hold.row - 1, hold.row);
+                assert(interval >= 45 && interval <= 110);
             }
             missing += hold.kind == HoldKind::Missing;
             loose += hold.kind == HoldKind::Loose;
             rock += hold.kind == HoldKind::Rock;
         }
-        assert(missing == 1 && loose == 1 && rock == 4 && heights.size() == 24);
+        assert(missing == 1 && loose == 1 && rock == 6 && heights.size() == 22);
+        assert(climb.GetHold(8)->kind == HoldKind::Rock && climb.GetHold(16)->kind == HoldKind::Rock);
+        assert(spacing(7, 9) > 130 && spacing(7, 9) < 145);
+        assert(spacing(15, 17) > 130 && spacing(15, 17) < 145);
+        assert(spacing(24, 25) > spacing(25, 26) + 20);
+        assert(spacing(26, 27) > spacing(27, 28) + 12);
         for (int point : Course::AnchorPoints) assert(climb.GetHold(point)->kind == HoldKind::Safe);
         const auto& crest = climb.GetHold(Course::LastRow)->position;
         const auto& traverseStart = climb.GetHold(TraverseStart)->position;
         const auto& traverseEnd = climb.GetHold(TraverseEnd)->position;
-        assert(crest.z == 1560 && traverseStart.z > 550 && traverseStart.z < 650);
+        assert(crest.z == 1560 && traverseStart.z == 613);
         assert(traverseStart.y - traverseEnd.y > 200 && traverseEnd.z < traverseStart.z);
         assert(!climb.ToggleClip(-1));
         assert(!climb.ToggleClip(2));
