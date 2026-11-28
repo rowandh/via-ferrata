@@ -1,0 +1,77 @@
+{
+  "region": "Northern Spain",
+  "purpose": "Research references for six planned game courses; independent of engine and implementation language.",
+  "adaptationNotes": [
+    "Game difficulty is a progression order, distinct from each route's real climbing grade.",
+    "Courses will be inspired recreations, not navigation guides or current-access information.",
+    "Damaged equipment, insects, weather events and disasters are fictional gameplay scenarios, not claims about these installations.",
+    "Current route access has not been verified. Sorrosal has recent closure reports requiring verification before any real-world access claim."
+  ],
+  "courses": [
+    {
+      "order": 1,
+      "name": "Camaleño — initiation variant",
+      "location": "Los Llanos, Cantabria",
+      "grade": "K1 initiation variant",
+      "gradeNote": "K1 initiation itinerary in the 2022 Liébana guide. The operator describes introductory pitches followed by K2, K4 and K5 finishes; this game's Camaleño section is an authored beginner adaptation, not a surveyed reproduction of that itinerary.",
+      "visualReferences": ["Eastern Picos de Europa panorama", "Stepped limestone walls"],
+      "sources": [
+        "https://turismodecantabria.com/wp-content/uploads/2023/06/f9ab27d7-13c5-f3f8-e85f-bdf28f3fac39.pdf",
+        "https://picosxtreme.com/actividades/via-ferrata-camaleno/",
+        "https://www.comarcadeliebana.com/wp-content/uploads/2022/09/Guia-Senderismo-Liebana-2022-WEB.pdf"
+      ]
+    },
+    {
+      "order": 2,
+      "name": "Pandillo",
+      "location": "Vega de Pas, Cantabria",
+      "grade": "K2–K3",
+      "gradeNote": "Operator sources vary; preserve the range rather than inventing a single precise grade.",
+      "visualReferences": ["Green Valles Pasiegos landscape", "Agualto waterfall", "Castro Valnera walls"],
+      "sources": ["https://www.cantabriactiva.com/actividades-multiaventura/vias-ferratas-en-cantabria/ferrata-familiar-pandillo"]
+    },
+    {
+      "order": 3,
+      "name": "Cascada del Sorrosal",
+      "location": "Broto, Huesca",
+      "grade": "K3",
+      "gradeNote": "Often listed K3; the guiding cooperative grades it K2–K3. Its placement after Pandillo is game progression, not an assertion of strictly greater real-world difficulty.",
+      "visualReferences": ["Layered flysch cliffs", "Large waterfall", "Vertical ladder", "Rock tunnel", "Tibetan bridge"],
+      "sources": [
+        "https://www.ferratadelsorrosal.com/via-ferrata-sorrosal",
+        "https://guiasdelpirineo.es/ferratas/ferrata-sorrosal/"
+      ]
+    },
+    {
+      "order": 4,
+      "name": "Valdeón",
+      "location": "Cordiñanes de Valdeón, León",
+      "grade": "K4",
+      "visualReferences": ["Picos de Europa alpine scenery", "Entrance bridge above the Cares", "Tall vertical walls", "Overhangs", "Final ridge"],
+      "sources": ["https://valledevaldeon.es/disfrutalo/turismo-activo-y-aventura/via-ferrata-de-valdeon/"]
+    },
+    {
+      "order": 5,
+      "name": "Socueva — hard variant",
+      "location": "Arredondo, Cantabria",
+      "grade": "K5 hard variant",
+      "gradeNote": "K5 refers to the demanding first-wall option.",
+      "visualReferences": ["Three successive limestone walls", "Natural holds", "Widely spaced rungs", "Technical traverses", "Overhanging sections"],
+      "sources": [
+        "https://www.turismodecantabria.com/contenidoDinamico/LibreriaFicheros/A64AF077-93F3-20AE-FE37-58278E3C2055.pdf",
+        "https://www.ferratadesocueva.es/"
+      ]
+    },
+    {
+      "order": 6,
+      "name": "Peñarruscos",
+      "location": "La Hermida / Peñarrubia, Cantabria",
+      "grade": "K6",
+      "visualReferences": ["Sustained technical climbing", "Natural holds", "Expansive La Hermida gorge views"],
+      "sources": [
+        "https://cantabriaturismoactivo.com/actividad/via-ferrata-penarruscos/",
+        "https://ferratalahermida.com/va-ferrata-en-cantabria/"
+      ]
+    }
+  ]
+}

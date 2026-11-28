@@ -1,0 +1,32 @@
+# Local source assets
+
+The game uses the following sources. Stage original files at the paths in the
+linked manifests, with the listed revisions and checksums. Each license applies
+to its own asset. Keep `Content/Geography/THIRD_PARTY_NOTICES.txt` and the font
+license with the game.
+
+- The [texture manifest](assets.json) identifies the Poly Haven rock and ground maps.
+- The [cliff manifest](cliff.json) identifies the free Quarry Cliff listing on Fab,
+  including the Raw and High meshes and texture maps used by the importer. Obtain
+  these through Fab under the listing's terms and stage the indicated files.
+- The [arm manifest](arms.json) links the original Sketchfab archive and lists the
+  FBX and four texture files to extract from it.
+- The [tree manifest](vegetation.json) and [grass manifest](grass.json) list the
+  free Poly Haven models, textures and byte checks. The `prepare` command centers
+  the grass source using the pinned original and verifies the resulting file.
+- The [imagery manifest](geography-imagery.json) and [near image manifest](geography-near.json)
+  record exact requests and geographic bounds. The current imagery service can
+  return a newer mosaic. Keep the pinned images with their world files for a
+  byte-for-byte rebuild, or verify the new imagery and regenerate placements.
+- The [elevation manifest](geography-dem.json) and [near elevation manifest](geography-mdt05.json)
+  record the GeoTIFFs and attribution. `Scripts/prepare_geography.py` recreates the
+  source copy of the derived terrain from pinned inputs using NumPy and Rasterio.
+  The runtime copy is tracked in `Content/Geography`.
+- The [Pandillo manifest](pandillo-geography.json) gives public download queries
+  for the second course's 5 m elevation and 4K imagery. `Scripts/prepare_pandillo.py`
+  prepares its offline terrain grid. Pandillo remains a terrain work in progress.
+
+After staging the inputs, `python3 Scripts/project.py test` checks the originals
+and geography. `python3 Scripts/project.py prepare` imports the content and
+generates the Camaleño map and Blueprint defaults. Archive or ship a cooked game
+according to the asset licenses and keep source downloads out of Git.

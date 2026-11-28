@@ -1,0 +1,122 @@
+{
+  "output": "Content/Geography/grass.json",
+  "sha256": "f8c02fbf66f18d1fa3b4023940b17f4b8886487a7f9ffcfa345a283d95a05e3b",
+  "source": {
+    "provider": "Instituto Geogr\u00e1fico Nacional / Centro Nacional de Informaci\u00f3n Geogr\u00e1fica / Sistema Cartogr\u00e1fico Nacional",
+    "dataset": "PNOA M\u00e1xima Actualidad",
+    "license": "CC-BY-4.0",
+    "licenseUrl": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "ccLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+    "attribution": "Obra derivada de PNOA 2023 CC-BY 4.0 scne.es",
+    "origin": {
+      "latitude": 43.138471,
+      "longitude": -4.711711,
+      "source": "https://www.canoaaventura.com/wp-content/uploads/2026/03/protocolo_actuacion_accidentes.pdf",
+      "sourceSection": "Datos de la Ferrata los Llanos",
+      "precisionNote": "Primary operator published point. Not a surveyed anchor position or traced route; operator repeats same point for start and finish."
+    },
+    "flightMetadataAtOrigin": {
+      "Fecha": "2023-08",
+      "Resolucion": "0.15",
+      "sourceLayer": "OI.MosaicElement",
+      "infoFormat": "application/json"
+    },
+    "name": "camaleno_pnoa_near_500m_4k",
+    "path": "Assets/Geography/camaleno_pnoa_near_500m_4k.jpg",
+    "worldFile": "Assets/Geography/camaleno_pnoa_near_500m_4k.jgw",
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-4.714786%2C43.136221%2C-4.708636%2C43.140721&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+    "crs": "CRS:84",
+    "bboxWestSouthEastNorth": [
+      -4.714786,
+      43.136221,
+      -4.708636,
+      43.140721
+    ],
+    "pixels": [
+      4096,
+      4096
+    ],
+    "orientation": "north-up; U increases east and V increases south",
+    "bytes": 3193055,
+    "sha256": "6cc139509a7b29459bb9bfda382324c222cb4f658f0489c6a674ac6dbaf556ce",
+    "outputMetersPerPixel": {
+      "east": 0.12215560819613404,
+      "south": 0.1220530897185563
+    },
+    "material": "M_CamalenoGeographyDetail",
+    "texture": "T_CamalenoPNOA_Near",
+    "uvChannel": 2,
+    "uvFormula": {
+      "u": "(longitude + 4.714786) / 0.00615",
+      "v": "(43.140721 - latitude) / 0.0045"
+    },
+    "edgeBlendFraction": 0.02,
+    "notes": [
+      "Original official WMS JPEG bytes retained. Rendered over terrain with local and regional image blending.",
+      "Output spacing about0.122m samples the source0.15m acquisition; it does not create additional measured detail.",
+      "Photo contains baked vegetation/structure/shadow appearance, not close-up 3D geometry."
+    ],
+    "verification": {
+      "dimensions": "4096x4096 RGB verified with rasterio",
+      "sourceBytes": "Unmodified official WMS JPEG with byte count and SHA256 recorded",
+      "worldFile": "All four bounds and center origin checked numerically",
+      "visualInspection": "Resolved road markings, individual cars, roofs, trees, fields and cliff surroundings; inspected original image",
+      "material": "Python syntax checked; native material compilation and UV2 rendering pending"
+    }
+  },
+  "terrain_sha256": "b3b9bc71cb6aedc3b0135558e47f53898e9e0efbc09343f9b56578295da5397d",
+  "asset_provenance": "research/grass.json",
+  "seed": 87145,
+  "count": 1180,
+  "eligible_before_cap": 1180,
+  "radius_m": 80.0,
+  "approach_exclusion_radius_m": 4,
+  "maximum_slope_degrees": 40,
+  "root_sink_cm": 1,
+  "minimum_spacing_m": 0.28043309362484514,
+  "candidate_grid_m": 0.5,
+  "candidate_jitter_m": 0.12,
+  "density": "Full to30m, linearly fades tozero at80m; cap weighted by1/(1+(distance/30)^2).",
+  "classification": "Native PNOA pixels: G-R>=4, G>1.06R, G>1.04B,45<meanRGB<185; every pixel within a~1m square must qualify.",
+  "radial_counts": {
+    "4-20": 88,
+    "20-40": 551,
+    "40-60": 373,
+    "60-80": 168
+  },
+  "in_vista_azimuth_count": 504,
+  "vista_azimuth_note": "Approximate horizontal sector only: origin,yaw-110,FOV78. Does not account for view pitch, terrain/cliff occlusion or precise camera offset.",
+  "suggested_ground_review_camera": {
+    "yaw_degrees": -110,
+    "pitch_degrees": -30,
+    "position": "Existing player camera at early row4 or midpoint; no fly-camera relocation",
+    "offline_projection_note": "Approximate origin camera atZ1.5m projects495 tuft centers (280 within40m); atZ8m projects501 (280 within40m). Ignores occlusion and exact fitted hold depth; native inspection required."
+  },
+  "variants": {
+    "0": "SM_GrassMedium01_A",
+    "1": "SM_GrassMedium01_B",
+    "2": "SM_GrassMedium01_C"
+  },
+  "scale_range": [
+    0.8,
+    1.25
+  ],
+  "preview": "Assets/Geography/camaleno_grass_mask_preview.png",
+  "checks": [
+    "Source image SHA256",
+    "Finite coordinates and variant bounds",
+    "4\u201380m radius and40degree slope",
+    "Roots within0.0051cm of rendered terrain minus1cm",
+    "Every root passes eroded green mask",
+    "At least25cm between centers"
+  ],
+  "limitations": [
+    "RGB cannot distinguish grass from shrubs/tree crowns; illustrative ground cover, not surveyed plants.",
+    "Conservative mask avoids gray roads and bare rock but cannot guarantee semantic exclusion; dry tan fields deliberately remain bare.",
+    "Terrain has5m source spacing and does not resolve grass-scale microrelief. Vertical tufts are sunk1cm rather than aligned flat to slopes.",
+    "Small tufts are near-ground detail for looking down or near the start, not a skyline-vista improvement. Approximate midpoint upward vista framing contained only3 projected centers in the first80m dataset; exact runtime camera/occlusion may differ.",
+    "No runtime occlusion or projected-size guarantee; native ground-facing inspection is required."
+  ],
+  "attribution": "Obra derivada de PNOA 2023 CC-BY 4.0 scne.es",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/"
+}

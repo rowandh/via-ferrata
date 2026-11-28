@@ -1,0 +1,25 @@
+{
+  "status": "compiled_and_default_control_passed; joined_mesh_native_validation_pending",
+  "activation": "VFUpperSection plus available transition query physics plus matching footprint schema, source terrain SHA1 and transform",
+  "method": "Exact triangle-minus-rectangle partition; barycentric interpolation retains original surface planes, all three UV sets, area-weighted normals and tangents outside the cut.",
+  "source_terrain_unchanged": true,
+  "rectangle_xy_cm": [
+    -600,
+    -800,
+    1700,
+    1600
+  ],
+  "removed_projected_area_m2": 552,
+  "checks": {
+    "pure_cpp": "160 rectangle/grid cases covering both windings, exact-on-grid vertices, full removals, area conservation, whole-triangle exclusion, plane and UV preservation",
+    "engine_compile": "Saved/Logs/Build-transition.log",
+    "native_default_control": "Saved/ArtComparisons/CliffTransition/control-movement/result.json",
+    "native_default_control_passed": true,
+    "native_control_process_exit_code": 0
+  },
+  "limitations": [
+    "New transition mesh is not imported or accepted yet.",
+    "Cut activation is experimental; default scene keeps complete original terrain.",
+    "Native rim, fall collision and visual checks remain required after a valid transition import."
+  ]
+}

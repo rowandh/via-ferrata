@@ -1,0 +1,374 @@
+#include "ClimbSimulation.h"
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+namespace vf {
+
+ClimbSimulation::ClimbSimulation() {
+    // Authored centre positions in section centimetres. The lower pitch bends
+    // left onto a slightly descending traverse, then returns to the face.
+    constexpr std::array<std::array<int, 2>, LastRow + 1> path{{
+        {0, 0}, {7, 57}, {13, 122}, {18, 181}, {15, 245}, {20, 310},
+        {29, 360}, {57, 415}, {53, 487}, {43, 551}, {36, 613},
+        {-18, 616}, {-71, 609}, {-126, 590}, {-181, 588},
+        {-187, 663}, {-184, 733}, {-177, 798}, {-168, 869}, {-159, 940},
+        {-147, 1007}, {-134, 1078}, {-121, 1183}, {-108, 1245}, {-102, 1309},
+        {-90, 1375}, {-77, 1438}, {-70, 1498}, {-62, 1560}
+    }};
+    route_.reserve(LastRow + 1);
+    for (int row = 0; row <= LastRow; ++row) {
+        const auto index = static_cast<std::size_t>(row);
+        Hold hold{row, {0, static_cast<double>(path[index][0]), static_cast<double>(path[index][1])}, HoldKind::Safe};
+        if (row == FirstMissingRow)
+            hold.kind = HoldKind::Missing;
+        else if (row == LooseRow)
+            hold.kind = HoldKind::Loose;
+        else if ((row >= 11 && row <= 13) || row == 22)
+            hold.kind = HoldKind::Rock;
+        route_.push_back(hold);
+    }
+    Restart();
+}
+
+const Hold* ClimbSimulation::GetHold(int row) const {
+    if (row < 0 || row > LastRow)
+        return nullptr;
+    return &route_[static_cast<std::size_t>(row)];
+}
+
+bool ClimbSimulation::SetHoldDepth(int row, double depth) {
+    if (!GetHold(row) || !std::isfinite(depth) || std::abs(depth) > 10000)
+        return false;
+    route_[static_cast<std::size_t>(row)].position.x = depth;
+    return true;
+}
+
+AttemptCondition ClimbSimulation::SelectCondition(std::uint32_t seed) {
+    const auto roll = seed % 40;
+    if (roll < 28) return AttemptCondition::Calm;
+    if (roll < 31) return AttemptCondition::Wind;
+    if (roll < 34) return AttemptCondition::Rockfall;
+    if (roll < 37) return AttemptCondition::Insects;
+    return AttemptCondition::Wet;
+}
+
+void ClimbSimulation::Restart(AttemptCondition condition) {
+    state_ = ClimbState{};
+    state_.condition = condition;
+    state_.message = condition == AttemptCondition::Wet
+        ? "WET ROCK / Rest to at least 45% grip before long reaches."
+        : "CAMALENO / Keep one clip attached while transferring the other.";
+    moveCooldown_ = fallVelocity_ = arrestDistance_ = 0;
+    fallProtected_ = encounterTriggered_ = false;
+    recoveryRow_ = 0;
+}
+
+int ClimbSimulation::AttachedCount() const {
+    return (state_.clips[0] >= 0 ? 1 : 0) + (state_.clips[1] >= 0 ? 1 : 0);
+}
+
+bool ClimbSimulation::AtAnchor() const {
+    return std::binary_search(AnchorPoints.begin() + 1, AnchorPoints.end() - 1, state_.row);
+}
+
+int ClimbSimulation::SegmentForPoint(int point) {
+    const auto after = std::upper_bound(AnchorPoints.begin(), AnchorPoints.end(), point);
+    const int index = static_cast<int>(after - AnchorPoints.begin()) - 1;
+    return std::clamp(index, 0, SegmentCount - 1);
+}
+
+MoveDirection ClimbSimulation::NextDirection(int routeDelta) const {
+    if (routeDelta != -1 && routeDelta != 1)
+        return {};
+    const Hold* next = GetHold(state_.row + routeDelta);
+    if (!next)
+        return {};
+    const Vec3& current = GetHold(state_.row)->position;
+    const double dy = next->position.y - current.y, dz = next->position.z - current.z;
+    if (std::abs(dy) > std::abs(dz)) return {0, dy > 0 ? 1 : -1};
+    return {dz > 0 ? 1 : -1, 0};
+}
+
+int ClimbSimulation::GapLeanDirection(int routeDelta) const {
+    if (NextDirection(routeDelta).vertical == 0)
+        return 0;
+    const Hold* adjacent = GetHold(state_.row + routeDelta);
+    const Hold* across = GetHold(state_.row + 2 * routeDelta);
+    if (!adjacent || adjacent->kind != HoldKind::Missing || !across || across->kind == HoldKind::Missing)
+        return 0;
+    return across->position.y < GetHold(state_.row)->position.y ? -1 : 1;
+}
+
+bool ClimbSimulation::IsLongReachAhead(int routeDelta) const {
+    if (routeDelta != -1 && routeDelta != 1)
+        return false;
+    if (GapLeanDirection(routeDelta) != 0)
+        return true;
+    const Hold* next = GetHold(state_.row + routeDelta);
+    if (!next)
+        return false;
+    const Vec3& current = GetHold(state_.row)->position;
+    return std::hypot(next->position.x - current.x, next->position.y - current.y,
+                      next->position.z - current.z) > LongReachCm;
+}
+
+bool ClimbSimulation::IsInRockfallPath() const {
+    const double y = GetHold(state_.row)->position.y + state_.lean * LeanOffset;
+    return state_.hazard == HazardKind::Rockfall && std::abs(y - state_.rockfallCenterY) < 18;
+}
+
+bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
+    if (state_.phase != ClimbPhase::Climbing)
+        return false;
+    const bool lateral = verticalDelta == 0 && (lateralDelta == -1 || lateralDelta == 1);
+    const bool vertical = lateralDelta == 0 && (verticalDelta == -1 || verticalDelta == 1);
+    if (!lateral && !vertical)
+        return false;
+
+    int routeDelta = 0;
+    if (!lateral || state_.hazard != HazardKind::Rockfall) {
+        for (int delta : {1, -1}) {
+            const MoveDirection direction = NextDirection(delta);
+            if (direction.vertical == verticalDelta && direction.lateral == lateralDelta) {
+                routeDelta = delta;
+                break;
+            }
+        }
+    }
+    if (routeDelta == 0 && lateral) {
+        state_.lean = state_.lean == lateralDelta ? 0 : lateralDelta;
+        state_.braced = false;
+        return true;
+    }
+    if (moveCooldown_ > 0)
+        return false;
+    if (routeDelta == 0) {
+        state_.message = "FOLLOW THE LINE / Reach in the direction of the next hold.";
+        return false;
+    }
+
+    const int gapDirection = GapLeanDirection(routeDelta);
+    const bool spanGap = gapDirection != 0 && state_.lean == gapDirection;
+    const int targetRow = state_.row + routeDelta * (spanGap ? 2 : 1);
+    const Hold* target = GetHold(targetRow);
+    if (!target)
+        return false;
+    for (const int clip : state_.clips) {
+        if (clip >= 0 && (targetRow > AnchorPoints[clip + 1] || targetRow < AnchorPoints[clip])) {
+            state_.clipTargetSegment = SegmentForPoint(targetRow);
+            state_.message = "CABLE STOP / Transfer both clips past this anchor, one at a time.";
+            return false;
+        }
+    }
+
+    if (target->kind == HoldKind::Missing) {
+        BeginFall("MISSING RUNG / Your hand found empty space.");
+        return false;
+    }
+    const bool longReach = IsLongReachAhead(routeDelta);
+    if (longReach && state_.condition == AttemptCondition::Wet && state_.stamina < WetReachMinGrip) {
+        BeginFall("WET REACH / Your tired grip slipped on the wet rock.");
+        return false;
+    }
+    const double cost = longReach ? 7 : verticalDelta > 0 ? 3.5 : verticalDelta < 0 ? 1.5 : 2.5;
+    if (state_.stamina < cost) {
+        BeginFall("EXHAUSTED / Your grip gave out. Rest between moves.");
+        return false;
+    }
+    state_.stamina -= cost;
+    state_.row = targetRow;
+    state_.lean = 0;
+    state_.braced = false;
+    moveCooldown_ = 0.24;
+    EnterHold();
+    return true;
+}
+
+void ClimbSimulation::EnterHold() {
+    const Hold* hold = GetHold(state_.row);
+    state_.clipTargetSegment = SegmentForPoint(state_.row);
+    state_.looseSeconds = hold->kind == HoldKind::Loose ? 1.8 : 0;
+    if (state_.looseSeconds > 0) {
+        state_.message = "LOOSE RUNG / It is pulling out. Move to another hold!";
+    } else {
+        recoveryRow_ = state_.row;
+        state_.message = AtAnchor() ? "ANCHOR / Transfer each clip separately. Keep the other attached." : "Find your next hold. Rest to recover grip.";
+    }
+
+    if (!encounterTriggered_ && state_.condition == AttemptCondition::Wind && state_.row >= WindRow) {
+        state_.hazard = HazardKind::Wind;
+        state_.hazardSeconds = 3.2;
+        state_.message = "GUST APPROACHING / Brace and hold still until it passes.";
+    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Rockfall && state_.row >= RockfallRow) {
+        state_.hazard = HazardKind::Rockfall;
+        state_.hazardSeconds = 3.0;
+        state_.rockfallOriginRow = state_.row;
+        state_.rockfallCenterY = hold->position.y;
+        state_.message = "ROCKFALL / Lean left or right and stay out of its path.";
+    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Insects && state_.row >= InsectRow) {
+        state_.hazard = HazardKind::Insects;
+        state_.hazardSeconds = 4.0;
+        state_.message = "INSECTS APPROACHING / Tuck your face and hold still until they pass.";
+    }
+    encounterTriggered_ |= state_.hazard != HazardKind::None;
+
+    if (state_.row == LastRow) {
+        state_.phase = ClimbPhase::Complete;
+        state_.hazard = HazardKind::None;
+        state_.hazardSeconds = 0;
+        state_.message = "SECTION COMPLETE / The Picos open before you.";
+    }
+}
+
+bool ClimbSimulation::ToggleClip(int index) {
+    if (index < 0 || index >= 2 || state_.phase != ClimbPhase::Climbing)
+        return false;
+    int& clip = state_.clips[static_cast<std::size_t>(index)];
+    if (clip >= 0) {
+        clip = -1;
+        state_.message = AttachedCount() == 0 ? "UNPROTECTED / Both clips are detached. A fall is fatal." : "ONE CLIP HOLDS / Reattach the detached clip before releasing the other.";
+    } else {
+        clip = state_.clipTargetSegment;
+        state_.message = AttachedCount() == 2 ? "BOTH CLIPS ATTACHED / Check your next hold." : "CLIP ATTACHED / One attachment is protecting you.";
+    }
+    return true;
+}
+
+bool ClimbSimulation::Brace() {
+    if (state_.phase != ClimbPhase::Climbing)
+        return false;
+    state_.braced = true;
+    state_.message = state_.hazard == HazardKind::Insects ? "FACE TUCKED / Hold still until the insects pass."
+        : state_.hazard == HazardKind::Rockfall ? "ROCKFALL / Lean to get clear of the rocks!" : "BRACED / Hold position until the gust passes.";
+    return true;
+}
+
+void ClimbSimulation::ForceFall() {
+    if (state_.phase == ClimbPhase::Climbing)
+        BeginFall("GRIP RELEASED / Falling!");
+}
+
+void ClimbSimulation::ReportGroundImpact(double fallDistance) {
+    if (state_.phase != ClimbPhase::Falling || !std::isfinite(fallDistance))
+        return;
+    state_.fallDistance = std::max(0.0, fallDistance);
+    fallVelocity_ = 0;
+    if (fallProtected_) {
+        state_.phase = ClimbPhase::Arrested;
+        state_.stamina = std::max(0.0, state_.stamina - 20);
+        state_.message = "FALL STOPPED / You reached the terrain with a clip attached. Recover to the last sound hold.";
+    } else {
+        state_.phase = ClimbPhase::Dead;
+        state_.message = "FATAL IMPACT / You hit the terrain without a clip attached. Restart the section.";
+    }
+}
+
+void ClimbSimulation::BeginFall(const char* reason) {
+    state_.phase = ClimbPhase::Falling;
+    state_.fallDistance = 0;
+    state_.looseSeconds = 0;
+    state_.braced = false;
+    state_.hazard = HazardKind::None;
+    state_.hazardSeconds = 0;
+    state_.message = reason;
+    ++state_.falls;
+    fallVelocity_ = 0;
+    fallProtected_ = AttachedCount() > 0;
+    arrestDistance_ = std::numeric_limits<double>::infinity();
+    for (int clip : state_.clips) {
+        if (clip < 0) continue;
+        const double lowerCableZ = std::min(GetHold(AnchorPoints[clip])->position.z,
+                                            GetHold(AnchorPoints[clip + 1])->position.z);
+        const double aboveCable = std::max(0.0, GetHold(state_.row)->position.z - lowerCableZ);
+        arrestDistance_ = std::min(arrestDistance_, aboveCable + ArrestBelowAnchor);
+    }
+}
+
+bool ClimbSimulation::Recover() {
+    if (state_.phase != ClimbPhase::Arrested)
+        return false;
+    state_.row = recoveryRow_;
+    state_.lean = 0;
+    state_.phase = ClimbPhase::Climbing;
+    state_.fallDistance = 0;
+    state_.stamina = std::max(state_.stamina, 35.0);
+    state_.message = "BACK ON THE WALL / Breathe. Check both clips and choose a sound hold.";
+    moveCooldown_ = 0.35;
+    return true;
+}
+
+void ClimbSimulation::Tick(double seconds) {
+    if (!std::isfinite(seconds) || seconds <= 0)
+        return;
+    // Bounded substeps keep hazard and fall timing consistent across frame rates.
+    while (seconds > 0) {
+        const double step = std::min(seconds, 1.0 / 60.0);
+        TickSlice(step);
+        seconds -= step;
+    }
+}
+
+void ClimbSimulation::TickSlice(double seconds) {
+    if (state_.phase == ClimbPhase::Dead || state_.phase == ClimbPhase::Complete)
+        return;
+    state_.elapsed += seconds;
+    moveCooldown_ = std::max(0.0, moveCooldown_ - seconds);
+
+    if (state_.phase == ClimbPhase::Falling) {
+        state_.fallDistance += fallVelocity_ * seconds + 0.5 * 981 * seconds * seconds;
+        fallVelocity_ += 981 * seconds;
+        if (fallProtected_ && state_.fallDistance >= arrestDistance_) {
+            state_.fallDistance = arrestDistance_;
+            state_.phase = ClimbPhase::Arrested;
+            state_.stamina = std::max(0.0, state_.stamina - 20);
+            state_.message = "FALL ARRESTED / Your lanyard caught you. Recover to the last sound hold.";
+        } else if (!fallProtected_ && state_.fallDistance >= 1000) {
+            state_.phase = ClimbPhase::Dead;
+            state_.message = "FATAL FALL / No clip was attached. Restart the section.";
+        }
+        return;
+    }
+    if (state_.phase == ClimbPhase::Arrested)
+        return;
+
+    if (moveCooldown_ == 0)
+        state_.stamina = std::min(100.0, state_.stamina + seconds * (AtAnchor() ? 16.0 : 8.0));
+    if (state_.looseSeconds > 0) {
+        state_.looseSeconds -= seconds;
+        if (state_.looseSeconds <= 0) {
+            BeginFall("RUNG FAILED / The loose rung pulled free.");
+            return;
+        }
+    }
+    if (state_.hazard != HazardKind::None) {
+        state_.hazardSeconds = std::max(0.0, state_.hazardSeconds - seconds);
+        if (state_.hazardSeconds <= 0) {
+            const HazardKind hazard = state_.hazard;
+            const bool defended = state_.braced;
+            const bool inRockPath = IsInRockfallPath();
+            state_.hazard = HazardKind::None;
+            state_.braced = false;
+            switch (hazard) {
+            case HazardKind::Wind:
+                if (!defended) BeginFall("GUST / The crosswind tore away your grip.");
+                else state_.message = "GUST PASSED / You held firm. Continue when ready.";
+                break;
+            case HazardKind::Rockfall:
+                if (inRockPath) BeginFall("ROCKFALL / A falling stone knocked you off the wall.");
+                else state_.message = "ROCKFALL PASSED / The stones missed you. Continue when ready.";
+                break;
+            case HazardKind::Insects:
+                if (!defended) state_.stamina = std::max(0.0, state_.stamina - 15);
+                state_.message = defended ? "INSECTS PASSED / Your tucked face kept you steady."
+                    : "INSECTS PASSED / The swarm distracted you. Rest to recover grip.";
+                break;
+            case HazardKind::None:
+                break;
+            }
+        }
+    }
+}
+
+} // namespace vf

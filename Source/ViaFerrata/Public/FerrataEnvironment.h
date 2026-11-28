@@ -1,0 +1,111 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "FerrataEnvironment.generated.h"
+
+class AFerrataScannedCliff;
+class UProceduralMeshComponent;
+class UInstancedStaticMeshComponent;
+class UMaterialInterface;
+class UMaterialInstanceDynamic;
+class UDirectionalLightComponent;
+class USkyLightComponent;
+class UVolumetricCloudComponent;
+class UExponentialHeightFogComponent;
+
+struct FFerrataCableSpan
+{
+    static constexpr int32 Pieces = 14;
+    FVector Start;
+    FVector End;
+    FVector Sample(double T) const;
+    FVector Tangent(double T) const;
+};
+
+/** Route hardware with georeferenced Camaleno terrain and scanned limestone. */
+UCLASS(Blueprintable)
+class VIAFERRATA_API AFerrataEnvironment : public AActor
+{
+    GENERATED_BODY()
+
+public:
+    AFerrataEnvironment();
+    virtual void Tick(float DeltaSeconds) override;
+
+    UFUNCTION(BlueprintCallable, Category="Ferrata|Environment")
+    void BuildRoute(const TArray<FVector>& HoldPositions, const TArray<int32>& HoldKinds,
+                    const TArray<int32>& AnchorIndices);
+
+    UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
+    void SetWeather(float StormAmount, float WindStrength);
+
+    UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
+    void TriggerRockfall(FVector AbovePosition);
+
+    UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
+    void SetInsects(bool bActive, FVector EyeLocation, FRotator ViewRotation);
+
+    static FVector CableOffset() { return FVector(12.0, 54.0, 0.0); }
+    const FFerrataCableSpan* GetCableSpan(int32 Index) const
+    {
+        return CableSpans.IsValidIndex(Index) ? &CableSpans[Index] : nullptr;
+    }
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
+    TObjectPtr<UMaterialInterface> LimestoneMaterial;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
+    TObjectPtr<UMaterialInterface> TerrainMaterial;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
+    TObjectPtr<UMaterialInterface> SteelMaterial;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
+    TObjectPtr<UMaterialInterface> RustMaterial;
+
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Ferrata|Art")
+    int32 LandscapeSeed = 1986;
+
+protected:
+    virtual void BeginPlay() override;
+
+private:
+    void BuildEnvironment();
+    void BuildGeography();
+    void BuildWoodland();
+    void BuildGrass();
+    void UpdateInsects(float DeltaSeconds);
+    void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);
+    UProceduralMeshComponent* NewSurface(FName Name, UMaterialInterface* Material);
+
+    UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Hardware;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> Staples;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> LooseStaples;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rain;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FallingRocks;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InsectBodies;
+    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InsectWings;
+    UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
+    UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
+    UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
+    UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
+    UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WetMaterials;
+
+    TArray<FFerrataCableSpan> CableSpans;
+    TArray<FVector> RainOffsets;
+    TArray<FVector> RockPositions;
+    TArray<FVector> RockVelocities;
+    // Opt-in authored upper-wall trial; source geography retains the operator marker datum.
+    FTransform GeographyToSection = FTransform::Identity;
+    float Storm = 0.0f;
+    float Wind = 0.0f;
+    float Elapsed = 0.0f;
+    float InsectElapsed = 0.0f;
+    FVector InsectCenter = FVector::ZeroVector;
+    FVector InsectTargetCenter = FVector::ZeroVector;
+    FQuat InsectBasis = FQuat::Identity;
+    bool bInsectsActive = false;
+    bool bEnvironmentBuilt = false;
+};

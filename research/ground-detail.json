@@ -1,0 +1,60 @@
+{
+  "status": "rejected",
+  "active_feature": false,
+  "material": "/Game/Materials/M_CamalenoGeographyDetail",
+  "decision": "Rejected after paired native meadow captures showed no meaningful improvement to the dominant aerial ground blur. The importer no longer creates this diffuse branch; root restores the archived baseline material asset. Existing normal/roughness detail and PNOA imagery logic remain active.",
+  "source": {
+    "name": "Poly Haven Forest Ground01",
+    "url": "https://polyhaven.com/a/forrest_ground_01",
+    "license": "CC0",
+    "license_url": "https://polyhaven.com/license",
+    "source_manifest": "research/assets.json",
+    "path": "Assets/Source/forrest_ground_01/forrest_ground_01_diff_2k.jpg",
+    "sha256": "e4d557ff61a0b42712a58e8a2e91c6010738977d4e172b7af47abd7d406ae735",
+    "texture": "/Game/Textures/T_ForestGround_BaseColor",
+    "resolution": [
+      2048,
+      2048
+    ],
+    "physical_scan_size_m": null
+  },
+  "archive": {
+    "baseline_material": "Saved/ArtComparisons/GroundDiffuse/M_CamalenoGeographyDetail.uasset",
+    "baseline_meadow": "Saved/ArtComparisons/GroundDiffuse/baseline_04_meadow_lookdown.png",
+    "detail_meadow": "Saved/ArtComparisons/GroundDiffuse/detail_04_meadow_lookdown.png",
+    "baseline_panorama": "Saved/ArtComparisons/GroundDiffuse/baseline_04_valley_panorama.png",
+    "detail_panorama": "Saved/ArtComparisons/GroundDiffuse/detail_04_valley_panorama.png",
+    "detail_result": "Saved/ArtComparisons/GroundDiffuse/detail_result.json"
+  },
+  "evidence": {
+    "native_comparison": "Only faint green-patch grain; major blurred photographic ground, roads and pale fields remain visually unchanged. Successful graph compilation was not accepted as visual success.",
+    "offline_estimate_method": "192x108 terrain-only rays at actual recorded review camera(-0.793,-0.537,8m), yaw-110,pitch-30,FOV78; native orthophoto pixel mask and distance fade. Ignores tree/cliff/HUD occlusion and GPU filtering.",
+    "terrain_samples_combined_weight_ge025_percent": 8.9,
+    "eligible_green_mean_weight_after_fade": 0.359,
+    "linear_floor_effect": "Among sRGB-grass-eligible samples within60m, mean mask0.464 with denominator floor0.005 vs0.580 without; suppression contributes but does not explain the overall lack of gain.",
+    "scan_filtered_multiplier_sd": {
+      "mip4": 0.1324,
+      "mip5": 0.0903,
+      "mip6": 0.0573
+    },
+    "interpretation": "At typical20\u201340m ground viewing distances, filtered scan detail plus masking leaves roughly2\u20135% contrast modulation in eligible patches. Most roads/tan fields are deliberately excluded.",
+    "resident_texture_mips": "Pending diagnostic on restored baseline; no streaming defect established."
+  },
+  "rejected_experiment": {
+    "summary": "Neutral scan-luminance ratio against mip8, bounded and mean-normalized, multiplied into PNOA color under a green-pixel mask and20\u201360m fade.",
+    "default_repeat_m": 1.5,
+    "former_parameter": "GroundColorDetailStrength",
+    "removed_code": "add_ground_color_detail and both importer calls removed; baseline material restore handled separately by root."
+  },
+  "validation": {
+    "python_syntax": "passed after removal",
+    "native_material_compile": "passed before rejection",
+    "native_visual_comparison": "rejected for insufficient visual gain",
+    "baseline_native_mip_diagnostic": "pending"
+  },
+  "baseline_streaming_check": {
+    "log": "Saved/Logs/Playtest-ascent.log",
+    "near_pnoa_current_and_wanted": "4096x4096,13mips,bias0",
+    "note": "Captured after restoring the baseline material. Confirms full near-aerial residency. ForestGround_BaseColor was64x64 in this baseline run, but the experimental diffuse branch was absent, so this does not establish its residency during the earlier experiment."
+  }
+}

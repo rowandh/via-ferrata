@@ -1,0 +1,103 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace vf {
+
+struct Vec3 { double x = 0, y = 0, z = 0; };
+enum class HoldKind { Safe, Loose, Missing, Rock };
+enum class ClimbPhase { Climbing, Falling, Arrested, Dead, Complete };
+enum class HazardKind { None, Wind, Rockfall, Insects };
+enum class AttemptCondition { Calm, Wind, Rockfall, Insects, Wet };
+
+struct Hold {
+    int row = 0;
+    Vec3 position;
+    HoldKind kind = HoldKind::Safe;
+};
+
+struct MoveDirection {
+    int vertical = 0;
+    int lateral = 0;
+};
+
+struct ClimbState {
+    int row = 0;
+    int lean = 0;
+    std::array<int, 2> clips{{0, 0}};
+    int clipTargetSegment = 0;
+    ClimbPhase phase = ClimbPhase::Climbing;
+    double stamina = 100;
+    double elapsed = 0;
+    double fallDistance = 0;
+    AttemptCondition condition = AttemptCondition::Calm;
+    HazardKind hazard = HazardKind::None;
+    double hazardSeconds = 0;
+    int rockfallOriginRow = 0;
+    double rockfallCenterY = 0;
+    bool braced = false;
+    double looseSeconds = 0;
+    int falls = 0;
+    std::string message;
+};
+
+// The simulation owns decisions; Unreal owns input, presentation and animation.
+class ClimbSimulation {
+public:
+    static constexpr int LastRow = 28;
+    static constexpr std::array<int, 7> AnchorPoints{0, 4, 10, 14, 19, 24, LastRow};
+    static constexpr int SegmentCount = static_cast<int>(AnchorPoints.size()) - 1;
+    static constexpr int FirstMissingRow = 6;
+    static constexpr int LooseRow = 20;
+    static constexpr int WindRow = 9;
+    static constexpr int RockfallRow = 17;
+    static constexpr int InsectRow = 24;
+    static constexpr double LeanOffset = 27;
+    static constexpr double LongReachCm = 88;
+    static constexpr double WetReachMinGrip = 45;
+    static constexpr double ArrestBelowAnchor = 75;
+
+    ClimbSimulation();
+    const std::vector<Hold>& Route() const { return route_; }
+    const Hold* GetHold(int row) const;
+    bool SetHoldDepth(int row, double depth);
+    const ClimbState& State() const { return state_; }
+
+    // Move along the nearest course direction, or shift weight when no side hold is that way.
+    bool Step(int verticalDelta, int lateralDelta);
+    MoveDirection NextDirection(int routeDelta) const;
+    int GapLeanDirection(int routeDelta) const;
+    bool IsLongReachAhead(int routeDelta) const;
+    static int SegmentForPoint(int point);
+    bool IsInRockfallPath() const;
+    bool ToggleClip(int index);
+    bool Brace();
+    bool Recover();
+    void ForceFall();
+    // Host reports contact distance in cm; nonfinite input is ignored, negative clamps to zero.
+    void ReportGroundImpact(double fallDistance);
+    void Tick(double seconds);
+    void Restart(AttemptCondition condition = AttemptCondition::Calm);
+    static AttemptCondition SelectCondition(std::uint32_t seed);
+    bool AtAnchor() const;
+    int AttachedCount() const;
+
+private:
+    std::vector<Hold> route_;
+    ClimbState state_;
+    double moveCooldown_ = 0;
+    double fallVelocity_ = 0;
+    double arrestDistance_ = 0;
+    bool fallProtected_ = false;
+    bool encounterTriggered_ = false;
+    int recoveryRow_ = 0;
+
+    void BeginFall(const char* reason);
+    void EnterHold();
+    void TickSlice(double seconds);
+};
+
+} // namespace vf

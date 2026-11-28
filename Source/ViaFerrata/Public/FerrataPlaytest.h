@@ -1,0 +1,152 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Actor.h"
+#include "FerrataPlaytest.generated.h"
+
+class AFerrataPawn;
+class ACameraActor;
+class UProceduralMeshComponent;
+class FJsonValue;
+class FJsonObject;
+
+// Drives the same Pawn commands as player input, then records native rendered frames.
+UCLASS(NotBlueprintable)
+class VIAFERRATA_API AFerrataPlaytest : public AActor
+{
+    GENERATED_BODY()
+public:
+    AFerrataPlaytest();
+    virtual void BeginPlay() override;
+    virtual void EndPlay(const EEndPlayReason::Type EndPlayReason) override;
+    virtual void Tick(float DeltaSeconds) override;
+
+private:
+    UPROPERTY() TObjectPtr<AFerrataPawn> Pawn;
+    UPROPERTY(Transient) TObjectPtr<ACameraActor> VisualReviewCamera;
+    FString Scenario;
+    FString OutputDirectory;
+    FString ResultMessage;
+    TArray<TSharedPtr<FJsonValue>> Actions;
+    TArray<FString> Screenshots;
+    TArray<double> FrameIntervalsMs;
+    bool bCanopyBenchmarkRequested = false;
+    bool bCanopyInspectRequested = false;
+    int32 CanopyInspectStep = 0;
+    int32 CanopyBenchmarkStage = 0; // 1: screenshot completion, 2: warm-up, 3: sampling, 4: complete.
+    TArray<double> CanopyFrameIntervalsMs;
+    double CanopyWarmupStartedAt = 0, CanopySamplingStartedAt = 0, CanopyPreviousTickAt = 0;
+    FVector CanopyCameraLocation = FVector::ZeroVector;
+    FRotator CanopyCameraRotation = FRotator::ZeroRotator;
+    float CanopyCameraFov = 0;
+    double GameplayStartedAt = -1;
+    double PreviousMeasuredFrameAt = -1;
+    double StartedAt = 0;
+    double Now = 0;
+    double NextActionAt = 8;
+    double FinishedAt = 0;
+    int32 Stage = 0;
+    int32 ScenarioStep = 0;
+    int32 GearCaptureStep = 0;
+    int32 VistaCaptureStep = 0;
+    int32 InsectDefenseStep = 0;
+    bool bMidpointCaptured = false;
+    bool bEarlyNeutralCaptured = false;
+    bool bTraverseCaptured = false;
+    bool bHazardObserved = false;
+    bool bFinished = false;
+    bool bPassed = false;
+    struct FLanyardSamples
+    {
+        int32 Attached = 0, Free = 0, HangingFree = 0, Loaded = 0;
+        double MaxEndpointError = 0, MaxCableError = 0, MaxFreeDrop = 0;
+        double MaxRopeLengthError = 0, MaxRopeOverstretch = 0, MaxLoadedChord = 0;
+        double MinSameCableSpacing = TNumericLimits<double>::Max();
+        double MinTraverseDistance = TNumericLimits<double>::Max(), MaxTraverseDistance = 0;
+        double MinLoadedSlack = TNumericLimits<double>::Max();
+        bool bFinite = true;
+    } LanyardSamples;
+    uint32 LanyardPoseVersion = 0;
+    TArray<TSharedPtr<FJsonValue>> MovementChecks;
+    TArray<TSharedPtr<FJsonValue>> InputBindingChecks;
+    TSharedPtr<FJsonObject> TransitionCheck;
+    bool bInputBindingCheckDone = false;
+    TArray<TSharedPtr<FJsonValue>> RungViewportChecks;
+    FVector MovementStarts[2], MovementGoals[2];
+    int32 MovementStartRows[2] = {INDEX_NONE, INDEX_NONE};
+    uint32 MovementPoseVersion = 0;
+    FString MovementName;
+    int32 MovementPhaseSamples[3] = {0,0,0};
+    int32 MovementIntermediateSamples[2] = {0,0};
+    int32 MovementLead = 0;
+    int32 MovementStep = 0;
+    int32 MovementMove = 0;
+    double MovementPlantedError = 0;
+    double MovementGripError = 0;
+    double MovementFinalError = 0;
+    double MovementCommandElapsed = 0;
+    double MovementCommandInterval = 0;
+    int32 MovementRapidCount = 0;
+    bool bMovementInitialized = false;
+    bool bMovementProbeActive = false;
+    bool bMovementExpectedReach = false;
+    bool bMovementHadSupport = true;
+    bool bObservedSplitGrip = false;
+    bool bMovementLeadCaptured = false;
+    bool bMovementFollowerCaptured = false;
+    bool bNeutralDownCaptured[2] = {false, false};
+    bool bNeutralUpCaptured[2] = {false, false};
+    double MovementVisualStarted = 0;
+    bool bMovementInspectionViewObserved = false;
+    FRotator MovementInspectionView = FRotator::ZeroRotator;
+    bool bClipProbeActive = false;
+    int32 ClipProbeIndex = 0;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> ClipProbeMesh;
+    FString ClipProbeName;
+    uint32 ClipProbePoseVersion = 0;
+    int32 ClipPhaseSamples[4] = {0,0,0,0};
+    FTransform ClipProbeStartPose;
+    FVector ClipProbeStartBone, ClipProbeSupportBone;
+    double ClipProbeStarted = 0;
+    double ClipFirstPoseJump = 0, ClipFirstRotationJump = 0, ClipFirstHandStep = 0;
+    double ClipContactError = 0, ClipSupportError = 0, ClipMaxGateAngle = 0, ClipCarryTravel = 0;
+    double ClipMaxGateSeparation = 0, ClipFinalGateSeparation = 0;
+    int32 ClipGateGeometrySamples = 0;
+    double ClipMaxThumbGap = 0, ClipMaxThumbPenetration = 0;
+    TArray<FVector> ClipPreviousThumbLocal;
+    double ClipPreviousThumbElapsed = 0, ClipMaxThumbLocalStep = 0, ClipMaxThumbLocalSpeed = 0;
+    int32 ClipThumbContinuitySamples = 0;
+    int32 ClipThumbSurfaceSamples = 0, ClipThumbPatchTriangles = 0;
+    TArray<TSharedPtr<FJsonValue>> ClipThumbPoseDiagnostics;
+    TSharedPtr<FJsonObject> ClipWorstThumbPose;
+    int32 ClipFailureVisualStep = 0;
+    double ClipFailureVisualStarted = 0;
+    FString ClipFailureMessage;
+    bool bClipOtherAttached = true;
+
+    void Input(const TCHAR* Name, void (AFerrataPawn::*Command)());
+    void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
+    void Record(const FString& Action);
+    void Capture(const TCHAR* Name);
+    void DriveClimb();
+    void Navigate();
+    void RestorePlayerView();
+    bool ReadHandBones(FVector (&Bones)[2]);
+    void BeginMovementProbe(const TCHAR* Name, void (AFerrataPawn::*Command)());
+    void SampleMovement();
+    bool CompleteMovementProbe(bool bInterrupted = false);
+    bool CheckSettledHands(const TCHAR* Name);
+    void BeginClipProbe(const TCHAR* Name, int32 Index = 0);
+    void SampleClipProbe();
+    bool CompleteClipProbe(bool bInterrupted = false);
+    bool CheckNeutralRungVisibility(const TCHAR* Name);
+    double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;
+    bool CheckInsectVisual(bool bActive);
+    bool CaptureMovementVisual(const TCHAR* Prefix, bool& bLeadCaptured, bool& bFollowerCaptured);
+    void DriveMovement();
+    bool RunInputBindingChecks();
+    bool CheckTransitionGeometry();
+    void SampleLanyards();
+    void Finish(bool bSuccess, const FString& Message);
+    void WriteResultAndExit();
+};

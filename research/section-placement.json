@@ -1,0 +1,263 @@
+{
+  "status": "visually_rejected_opt_in_experiment_not_promoted",
+  "developer_switch": "-VFUpperSection",
+  "default": "Published-marker placement remains unchanged when switch is absent.",
+  "geographic_reference": {
+    "latitude": 43.138471,
+    "longitude": -4.711711,
+    "ground_elevation_m": 573.652,
+    "route_elevation_offset_m": 1.5,
+    "note": "Operator repeats this point for start and finish. It is a location marker, not a surveyed cable or anchor trace."
+  },
+  "preferred_candidate": {
+    "latitude_approx": 43.1390561,
+    "longitude_approx": -4.7106662,
+    "offset_from_marker_m": {
+      "east": 85,
+      "south": -65
+    },
+    "ground_elevation_m_approx": 627.35,
+    "elevation_above_marker_m_approx": 53.7,
+    "terrain_slope_degrees_approx": 67.6,
+    "inward_world_yaw_degrees": 17.4,
+    "outward_world_yaw_degrees": -162.6,
+    "section_to_geography": {
+      "translation_cm": [
+        8500,
+        -6500,
+        5370
+      ],
+      "yaw_degrees": 17.4,
+      "scale": 1
+    },
+    "application": "GeographyToSection is the inverse transform. Applied only to real terrain vertices and woodland/grass instance positions and rotations. Normals and UV tangents are derived afterward. Source UVs, source JSON, marker and original datum remain unchanged.",
+    "ground_local_z_cm_computed": -149.8796,
+    "placement_precision": "Offsets and yaw are rounded authored trial values from a5m terrain grid, not surveyed coordinates.",
+    "support_samples": {
+      "cross_face_width_m": 20,
+      "front_ground_relative_range_m": [
+        -0.6,
+        0.6
+      ],
+      "terrain_rise_5m_inward_m_approx": 12,
+      "terrain_rise_10m_inward_m_approx": 21,
+      "outward_distances_m": [
+        10,
+        30,
+        60
+      ],
+      "outward_ground_drop_m_approx": [
+        19.7,
+        36.7,
+        59.3
+      ]
+    },
+    "reason": "The genuine west-northwest facing slope provides about54m additional elevation above the marker and a hillside behind the roughly20m scanned wall, while preserving a15.6m authored playable segment."
+  },
+  "higher_alternative_not_implemented": {
+    "offset_east_south_m": [
+      105,
+      -25
+    ],
+    "latitude_approx": 43.138696,
+    "longitude_approx": -4.7104204,
+    "ground_elevation_m_approx": 686.59,
+    "above_marker_m_approx": 112.94,
+    "inward_yaw_degrees_approx": 9.2,
+    "reason_not_preferred": "Almost6m cross-face ground variation raises exposed edge and scan-base fitting risk."
+  },
+  "sources": [
+    {
+      "url": "https://www.canoaaventura.com/wp-content/uploads/2026/03/protocolo_actuacion_accidentes.pdf",
+      "section": "PDF page82 (zero-index81), Datos de la Ferrata los Llanos",
+      "evidence": "Repeated start/end marker;120m vertical gain; photo diagram shows lower walls and upper-wall alternatives with a Tibetan bridge. Diagram is not georeferenced."
+    },
+    {
+      "url": "https://cantabriaturismoactivo.com/actividad/via-ferrata-los-llanos/",
+      "evidence": "Operator places ferrata on Pena la Cotera, describes separate introductory walls and a steeper main wall/bridge section. Quotes160m gain, which differs from the other operator; no exact cable trace supplied."
+    },
+    {
+      "path": "research/geography-mdt05.json",
+      "evidence": "IGN MDT05 near terrain;5m horizontal samples with integer-metre source heights; current shared surface datum573.652m."
+    },
+    {
+      "path": "Assets/Geography/camaleno_pnoa_near_500m_4k.jpg",
+      "evidence": "Official2023 PNOA aerial depicts the rocky escarpment east of the road and marker, including shadowed cliff bands near the candidate. Image does not resolve a trustworthy anchor trace."
+    },
+    {
+      "path": "Content/Geography/camaleno_terrain.json",
+      "sha256": "b3b9bc71cb6aedc3b0135558e47f53898e9e0efbc09343f9b56578295da5397d",
+      "evidence": "Candidate heights, slopes and support profiles sampled from current runtime triangle surface using the existing prepare_vegetation triangle_height helper."
+    }
+  ],
+  "unchanged_canonical_features": [
+    "Climbing route and gameplay coordinates",
+    "Scanned quarry wall and collision query mesh",
+    "Rungs, anchors and cables",
+    "Authored starting ledge and crack grasses",
+    "Weather/hazard particles and camera",
+    "Sun, fog, sky atmosphere and cloud settings"
+  ],
+  "limitations": [
+    "This is an authored Camaleno upper-wall adaptation. It is not confirmation of the actual cable path, anchor coordinates, difficulty variant or exact viewpoint.",
+    "The limestone quarry scan comes from Kinnekulle, Sweden, not Camaleno; its geometry requires native fitting and visual seam inspection at this trial location.",
+    "A5m heightfield cannot represent the real cliff overhangs or vertical-face detail. Supporting terrain samples do not prove that all scan bottom/side edges intersect acceptably.",
+    "Rounded53.70m vertical offset retains approximately1.5m ground clearance; it does not claim centimetre-level terrain accuracy.",
+    "All geographic vegetation follows its original rooted location. The existing grass footprint remains80m around the published marker, not around the new section; no new upper-wall tufts are invented.",
+    "Art lighting and atmosphere stay fixed for a bounded comparison. Their azimuth/altitude are not geodetically rebased with the terrain.",
+    "A higher real viewpoint improves exposure but does not resolve aerial-texture softness or sparse/open source-tree canopy, and does not establish FlightSimulator2020 visual quality.",
+    "Rooted vegetation and collision can overlap the authored scan at the new location; native start, side-edge, valley and climb checks are required before enabling by default."
+  ],
+  "validation": {
+    "offline_math": {
+      "section_origin_maps_to_zero": true,
+      "section_forward_axis_maps_to_positive_x": true,
+      "candidate_ground_local_z_cm": -149.8796,
+      "trees": {
+        "count": 6940,
+        "max_inverse_roundtrip_error_cm": 5.820766091346741e-11,
+        "max_root_clearance_change_cm": 3.637978807091713e-12
+      },
+      "instances": {
+        "count": 1180,
+        "max_inverse_roundtrip_error_cm": 4.433786671143025e-12,
+        "max_root_clearance_change_cm": 9.094947017729282e-13
+      },
+      "sampled_terrain_triangles_normal_tangent_covariance": 100
+    },
+    "unreal_native": {
+      "scenario": "ascent",
+      "functional_passed": true,
+      "elapsed_seconds": 77.052511125803,
+      "result_path": "Saved/ArtComparisons/UpperRockMaterial/candidate/result.json",
+      "process": "Parent ran serialized native Unreal ascent and reported clean exit. This agent inspected archived captures; no engine jobs launched for review.",
+      "visual_accepted": false,
+      "default_promoted": false,
+      "baseline_archive": "Saved/ArtComparisons/UpperRockMaterial/baseline",
+      "candidate_archive": "Saved/ArtComparisons/UpperRockMaterial/candidate",
+      "inspected_capture_names": [
+        "03_cliff_start.png",
+        "04_valley_panorama.png",
+        "04_meadow_lookdown.png"
+      ],
+      "baseline_material_sha256_after_trial": "e370b47ce25938d4774e49bbba3fb4379bbebd4b88523594868b94d3b5afc9f1",
+      "baseline_material_unchanged": true,
+      "observations": [
+        "Raw lower support has stronger actual geometric relief than the preceding High copy, but the hard roughly horizontal intersection line remains visible immediately beneath the original hero face at the start.",
+        "The triplanar material replaces much of the baked blue-black aerial shadow in the downward view with pale rock color, while the underlying coarse smooth terrain plane remains plainly visible.",
+        "A visible transition separates the pale local rock treatment from the stretched green/dark aerial imagery; the scan/DEM join remains conspicuous.",
+        "Upper placement provides stronger exposure, but neither the sheet overlap nor the masked material makes the immediate cliff read as a continuous convincing natural surface. The experiment does not meet the requested visual quality target."
+      ],
+      "limits": "Passing ascent verifies the tested gameplay path, not visual acceptance, human playability, complete collision safety or an isolated performance comparison."
+    }
+  },
+  "support_coverage_trial": {
+    "status": "native_functional_pass_visual_rejection",
+    "cause": "Native upper-section start shows actual shadow-receiving DEM beneath the central scan; orthophoto pixels at candidate averageRGB(14.3,26.3,42.3), standard deviation~1.5 over a~2m patch. The same aerial-shadow texture stretches over the adjacent steep DEM in lookdown. No evidence of missing/backfaced terrain or incorrect transform normals.",
+    "source_mesh": "Lower: /Game/Scans/QuarryCliff/SM_QuarryCliffRaw (existing Raw fallback behavior retained); north: /Game/Scans/QuarryCliff/SM_QuarryCliffHigh",
+    "mesh_instances": 2,
+    "collision": "Disabled; original High query component unchanged",
+    "materials": "Lower shares hero Raw8K dynamic material; north uses existing High4K material. Both inherit Wetness.",
+    "tilt_degrees_about_section_y": 22.4,
+    "lower": {
+      "pivot_canonical_cm": [
+        50,
+        0,
+        800
+      ],
+      "target_canonical_cm": [
+        35,
+        -400,
+        -50
+      ],
+      "component_name": "UpperSectionLowerSupport"
+    },
+    "north": {
+      "pivot_canonical_cm": [
+        50,
+        0,
+        800
+      ],
+      "target_canonical_cm": [
+        200,
+        -1400,
+        800
+      ],
+      "component_name": "UpperSectionNorthSupport"
+    },
+    "math": "For each original hero point P, support point=Target+RotateY(22.4)*(P-Pivot). Applies to render-only copies, not main gameplay scan.",
+    "offline_high_mesh_check": {
+      "rows": 49,
+      "lanes": 3,
+      "lateral_sample_offsets_cm": [
+        -23,
+        0,
+        23,
+        45
+      ],
+      "minimum_surface_depth_behind_rung_front_plane_cm": 29.83,
+      "note": "Lower sheet overlaps in front of original wall by up to14.55cm at a few first-row samples, while remaining behind rung/cable approach. This is visible support overlap, not a changed gameplay collision surface."
+    },
+    "limits": [
+      "Two bounded copies only; no full hillside tiling or source terrain/image edits.",
+      "Raw improves lower geometry but does not remove the intersecting-sheet seam; local assembly is not visually accepted.",
+      "Native ascent passed, but this is not comprehensive geometry/collision validation or an isolated renderer benchmark."
+    ],
+    "previous_two_high_result": "Native ascent passed functionally but visual review rejected: low-detail lower sheet and remaining aerial-shadowed DEM band.",
+    "total_additional_source_triangles": 4016469
+  },
+  "local_rock_material_trial": {
+    "status": "native_compile_and_ascent_pass_visual_rejection",
+    "material": "/Game/Materials/M_CamalenoUpperRockTrial",
+    "baseline_material": "/Game/Materials/M_CamalenoGeographyDetail",
+    "baseline_sha256_at_implementation": "e370b47ce25938d4774e49bbba3fb4379bbebd4b88523594868b94d3b5afc9f1",
+    "isolation": "Duplicate baseline material and wrap existing color/normal/roughness inputs only; preserve their graph nodes/output pins. The accepted material is not edited by this function and remains selected outside VFUpperSection. Existing experiment tuning preserved by completion metadata on rerun.",
+    "strength_default": 0,
+    "strength_runtime_upper_section": 1,
+    "textures": [
+      "T_Limestone_BaseColor",
+      "T_Limestone_Normal",
+      "T_Limestone_Roughness"
+    ],
+    "texture_source": "Existing CC0 Poly Haven RockBoulderDry PBR scan, referenced in research/assets.json; authored limestone appearance, not a local cliff scan.",
+    "projection": "World-space YZ/XZ/XY triplanar,2m repeat; absolute vertex-normal weights raised to4. Normal texture samples use standard Unreal normal decoder; whiteout projections blend against geometry normal, then transform to tangent space.",
+    "mask": {
+      "center_section_cm": [
+        0,
+        0,
+        400
+      ],
+      "full_radius_m": 35,
+      "zero_radius_m": 45,
+      "slope_start_degrees": 55,
+      "slope_full_degrees": 68,
+      "green_suppression_ratio_start": 1.05,
+      "green_suppression_ratio_full": 1.25,
+      "green_ratio": "PNOA linear G / max(R,B,0.005)"
+    },
+    "outside_mask": "Existing baseline PBR inputs exactly selected. No source image or terrain coordinates altered.",
+    "purpose": "Replace severely stretched blue baked-shadow aerial pixels on the nearby steep cliff with physical-scale rock PBR. This is local surface authoring, not restoration of real measured detail.",
+    "native_requirements": [
+      "Verify material and custom shader compile successfully on macOS before judging appearance.",
+      "Compare start, rung/clip silhouettes, panorama and lookdown with archived support trial.",
+      "Inspect central scan intersection seam: higher-detail Raw does not by itself remove geometry intersection lines.",
+      "Check mask excludes flatter road/fields and nearby green vegetation, and fades without a visible circular boundary.",
+      "Check limestone color mismatch, repetition, specular/normal orientation and remaining coarse silhouette.",
+      "Measure frame pacing; experimental shader adds9 PBR texture fetches only to opt-in trial material."
+    ],
+    "offline_checks": {
+      "mask_zero_for_flat_slopes_green_pixels_and_outside45m": true,
+      "strength0_returns_original_inputs": true,
+      "flat_normal_map_preserves_geometry_normal_samples": 500,
+      "candidate_shadow_slope_weight": 0.9969025058144374,
+      "baseline_sha256": "e370b47ce25938d4774e49bbba3fb4379bbebd4b88523594868b94d3b5afc9f1"
+    },
+    "native_review": "Rejected after direct start/panorama/lookdown comparison. No further tonal or repeat-scale tuning is justified by this result."
+  },
+  "next_geometry_diagnosis": {
+    "cause": "Two separately oriented scan sheets cross rather than forming one shared surface; more texture resolution cannot remove their intersection line. The adjacent5m DEM remains a low-detail sloping plane, so triplanar PBR changes its appearance without supplying cliff-scale facets or a natural boundary.",
+    "bounded_next_candidate_not_implemented": "Author one continuous hero-to-support transition over the immediate junction: clip or join the crossing sheets along an irregular scanned fracture and remove only the underlying DEM triangles enclosed by the resulting rock footprint. Preserve the central rung-contact/query surface. Place the outer join at a real slope break rather than a radial material-mask edge.",
+    "acceptance_gate": "Require start and downward-view captures with no planar cut/intersection seam, exposed terrain strip or unsupported outer perimeter before any wider cliff coverage or default enablement.",
+    "not_a_claim": "This requires deliberate geometry fitting and native review; it is not solved by the current assets simply sharing materials and is not an implemented fix."
+  }
+}

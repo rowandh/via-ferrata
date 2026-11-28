@@ -1,0 +1,247 @@
+{
+  "asset": "Quarry Cliff",
+  "asset_id": "ubhvccfda",
+  "publisher": "Quixel Megascans",
+  "source": "https://www.fab.com/listings/c47f6376-20c4-4631-a6d6-82f626652691",
+  "acquired": "2026-11-07",
+  "cost": 0,
+  "license": "Fab Standard License; applicable EULA explicitly approved by user at download",
+  "license_url": "https://www.fab.com/eula",
+  "license_note": "Not CC0. Distribute incorporated in the game, not as standalone source assets. Preserve acquisition record.",
+  "scan_location": "Kinnekulle, Sweden (source metadata); limestone quarry, not a scan of Camaleno",
+  "geometry": {
+    "high_triangles_inspected": 20001,
+    "high_vertices_inspected": 10161,
+    "raw_triangles_vendor_metadata": 3996468,
+    "source_up_axis": "Y",
+    "source_unit": "centimetres",
+    "source_bounds_high": [
+      [
+        -678.64862,
+        -32.46986,
+        -459.88525
+      ],
+      [
+        665.30469,
+        1392.80737,
+        462.13489
+      ]
+    ],
+    "high_texture_resolution": 4096,
+    "raw_texture_resolution": 8192
+  },
+  "placement": {
+    "world_axes_from_fbx": [
+      "-Z",
+      "X",
+      "Y"
+    ],
+    "translation_cm": [
+      650,
+      350,
+      -112
+    ],
+    "scale": 1.4,
+    "route_clearance_cm": 45,
+    "coverage_check": "All75holdpositions atthree mountoffsets intersect originalHighmesh under prescribedplacement; computed fromtriangles offline. Unrealcollisionqueries mustverify afterimport.",
+    "expected_hold_x_range_cm": [
+      -30.074119685503774,
+      74.0434895911327
+    ]
+  },
+  "files": [
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High.fbx",
+      "bytes": 592864,
+      "sha256": "fa7748d0ceab07f2f5ec768313f354106ba6b15e429a19292711d79e0d6aab51"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_AO.jpg",
+      "bytes": 4786646,
+      "sha256": "fe299164182f5f2c072b7624384e20cdd6d56f34d484fa06703308fa1808941e"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_BaseColor.jpg",
+      "bytes": 6596959,
+      "sha256": "2f3feceb6c2671c92a72ab59272be88258d1aa99d8d174cfedf0600272099898"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Bump.jpg",
+      "bytes": 3608673,
+      "sha256": "30fa192b3df030d2a159d56d68ec77714f1d8ace8f1e7db7bc56945c037406c1"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Cavity.jpg",
+      "bytes": 8116804,
+      "sha256": "10caffaf0b78b4e72413b02600bd1c96011f4c21d5c98257a83aa133d8d48af2"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Displacement.jpg",
+      "bytes": 1536956,
+      "sha256": "d87508bf9c1e663cb77c94b53ee4de530d98b68503d56691b849337175895cb3"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Gloss.jpg",
+      "bytes": 4516493,
+      "sha256": "484be2c39b1e0be78d89e155655686e228ab35f8fe74871975d584cdce694083"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Normal.jpg",
+      "bytes": 20617425,
+      "sha256": "7d245e604b17014224c42d15eb17cfcb1a01049a83ed0ba1fb7e9104603ec5d7"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Roughness.jpg",
+      "bytes": 4302356,
+      "sha256": "a5aa256a25b501a3fef8c03f6f429966a0429b7dca79d87464334d15edcf3c62"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/Quarry_Cliff_ubhvccfda_High_4K_Specular.jpg",
+      "bytes": 4291720,
+      "sha256": "d8f5d052ea8ff8d08349535e1fa7bfed6330fece3dafb4d7acdca2e2f2949c1a"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/quarry_cliff_ubhvccfda_high.zip",
+      "bytes": 59009181,
+      "sha256": "df613c4f96e31d3c81bdde3e6316455518f604d9e2673238c81a8a0f6098e2e9"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw.fbx",
+      "bytes": 240188096,
+      "sha256": "1dc239083579f142c34f9352d659bf9e3063b3505955854c0fedc5e69adea0ce"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_AO.jpg",
+      "bytes": 28842057,
+      "sha256": "0437fdd57af68894f76568c07ccbad0e8ac949d3d809f9211ad4fb27034b6caa"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_BaseColor.jpg",
+      "bytes": 39511018,
+      "sha256": "7d5c12be25265046a3cda700ff7311dbc63b783c16224536c2a893c546d4feda"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Bump.jpg",
+      "bytes": 15669502,
+      "sha256": "fd11144dbde497d7ed404f20242506dd9b92f5406e86e44a0543be55e1d4418c"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Cavity.jpg",
+      "bytes": 40389055,
+      "sha256": "17cae2da080ee6ac5a200a5c20688ec0612df0973148faeef7fda0919cf44df9"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Gloss.jpg",
+      "bytes": 28710837,
+      "sha256": "521d7564a7ff52258c8f597b38177a40c0b643e6ecb63dc309d5576c85f125a3"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Normal.jpg",
+      "bytes": 62673278,
+      "sha256": "ffde3f581de0a8c0c9f2131adf53a5a5c3cb5fb866b1925b4326d10f67ecf77d"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Roughness.jpg",
+      "bytes": 27754006,
+      "sha256": "a2b06fb5edaa8b73785ea0693e0090c9b7d8232c51650dff2909e19ca43c1240"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw_8K_Specular.jpg",
+      "bytes": 24599676,
+      "sha256": "d114261ded1b121806102c917ab8f5a58f4a1bba01f51d807f1ef352cf4d6ee2"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/quarry_cliff_ubhvccfda_raw.zip",
+      "bytes": 508448182,
+      "sha256": "7578a521a0d507e682fb1c74942671f043c5417b9a09cd263bc2f5371d2d8a1f"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/raw/ubhvccfda.json",
+      "bytes": 31555,
+      "sha256": "201b4088daa984ab13259f7949cb90081e7d1bd905ac77a0bb798bbb8b573b66"
+    },
+    {
+      "path": "Assets/Source/quarry_cliff/ubhvccfda.json",
+      "bytes": 31555,
+      "sha256": "201b4088daa984ab13259f7949cb90081e7d1bd905ac77a0bb798bbb8b573b66"
+    }
+  ],
+  "micro_color": {
+    "source_asset": "Rock Boulder Dry",
+    "source_author": {
+      "Dimitrios Savva": "Photography",
+      "Rico Cilliers": "Processing"
+    },
+    "source_url": "https://polyhaven.com/a/rock_boulder_dry",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "source_path": "Assets/Source/rock_boulder_dry/rock_boulder_dry_diff_4k.jpg",
+    "source_sha256": "2787cfdf899ea12442e67e337e32712d6e25f4a0763ab3df63fd9306a02e156f",
+    "texture": "/Game/Textures/T_Limestone_BaseColor",
+    "method": "Shader-only luminance high-pass: mip bias0 sample minus mip bias+3 sample, Rec.709 luminance, clamp−0.15..+0.15, scalar distance-faded multiplication of existing final authored BaseColor. No source raster or derived bitmap edits.",
+    "uv": "Shares the exact existing micro-normal UV expression; CliffMicroUVRepeat84 gives nominal40cm period.",
+    "parameter": {
+      "name": "CliffMicroColorStrength",
+      "default": 1.0,
+      "bounded_runtime_range": [
+        0,
+        1
+      ],
+      "zero": "Restores original authored color output exactly"
+    },
+    "multiplier_bounds": [
+      0.85,
+      1.15
+    ],
+    "fade_cm": {
+      "full_below": 100,
+      "zero_beyond": 250
+    },
+    "preservation": "Identical scalar for RGB preserves hue; wraps existing final basecolor so authored wetness remains upstream. Normal/roughness branches unchanged.",
+    "numerical_check": {
+      "method": "Read-only source analysis using linear-sRGB luminance and box-average mip levels; no image output. GPU trilinear/aniso sampling differs from this source proxy.",
+      "acceptance": "All finite, near-neutral multiplier mean within0.001 of1.0.",
+      "lod_stats": [
+        {
+          "fine_mip": 1,
+          "blur_mip": 4,
+          "multiplier_mean": 0.9999873045653658,
+          "grain_rms": 0.05220605432987213,
+          "clipped_fraction": 0.013941287994384766,
+          "finite": true
+        },
+        {
+          "fine_mip": 2,
+          "blur_mip": 5,
+          "multiplier_mean": 0.9999344734824263,
+          "grain_rms": 0.05426797270774841,
+          "clipped_fraction": 0.01720428466796875,
+          "finite": true
+        },
+        {
+          "fine_mip": 3,
+          "blur_mip": 6,
+          "multiplier_mean": 0.9998575318313669,
+          "grain_rms": 0.05827643349766731,
+          "clipped_fraction": 0.022914886474609375,
+          "finite": true
+        },
+        {
+          "fine_mip": 4,
+          "blur_mip": 7,
+          "multiplier_mean": 0.9997149982082192,
+          "grain_rms": 0.06123380362987518,
+          "clipped_fraction": 0.027191162109375,
+          "finite": true
+        }
+      ]
+    },
+    "limitations": [
+      "Adds two texture fetches; explicit mip-bias lookup disables anisotropic filtering for this detail branch.",
+      "Hard amplitude clipping leaves measured mean drift below0.029%; not mathematically exact zero after clipping.",
+      "Does not recover missing photographic detail or change actual limestone geology; mineral detail comes from another CC0 rock scan.",
+      "Native material compile and fixed-camera A/B image comparison remain pending root execution."
+    ],
+    "updated": "2026-11-07"
+  }
+}

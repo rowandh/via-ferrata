@@ -1,0 +1,133 @@
+{
+  "dataset": "IGN/CNIG MDT50cm, PNOA-LiDAR third coverage, Cantabria provisional V1",
+  "checked_date": "2026-11-07",
+  "candidate_filename": "MDT50CM-ETRS89-H30-0081-4-2-COB3-V1.tif",
+  "route_marker": {
+    "longitude": -4.711711,
+    "latitude": 43.138471,
+    "crs": "EPSG:4326",
+    "precision_note": "Published approximate route marker, not a surveyed anchor position."
+  },
+  "index_verification": {
+    "method": "Read official Cantabria GeoPackage bbox table and RTree; verified marker inside the matching polygon using point-in-polygon, not only bounding-box overlap. Exactly one candidate matched.",
+    "matched_field": "FICHERO",
+    "archive_members": [
+      "Informacion_Auxiliar/Cantabria/Entornos_MDTv1_CANT_25830.gpkg",
+      "Informacion_Auxiliar/Cantabria/Entornos_MDTv1_CANT_4326.gpkg"
+    ],
+    "bounds": {
+      "crs": "EPSG:25830",
+      "west": 359290,
+      "east": 362830,
+      "south": 4776020,
+      "north": 4778520
+    },
+    "polygon_crs84": [
+      [
+        -4.686287224453517,
+        43.1244953633462
+      ],
+      [
+        -4.686905819687053,
+        43.1469977823996
+      ],
+      [
+        -4.730421252817501,
+        43.14634776855515
+      ],
+      [
+        -4.729786719453906,
+        43.12384585753386
+      ],
+      [
+        -4.686287224453517,
+        43.1244953633462
+      ]
+    ]
+  },
+  "nominal_product": {
+    "horizontal_resolution_m": 0.5,
+    "format": "COG (Cloud Optimized GeoTIFF)",
+    "horizontal_crs": "ETRS89 / UTM zone 30N (EPSG:25830)",
+    "heights": "Orthometric; exact vertical CRS must be checked in acquired raster metadata.",
+    "inferred_dimensions_pixels": [
+      7080,
+      5000
+    ],
+    "dimensions_basis": "Index footprint 3540 by 2500 metres divided by advertised 0.5 m spacing; not verified TIFF dimensions.",
+    "resolution_is_not_accuracy": true
+  },
+  "publication": {
+    "announcement_date": "2026-08-24",
+    "regional_flight_start": "2023-09",
+    "regional_flight_end": "2023-12",
+    "official_status_snapshot": "September 2026",
+    "cantabria_mdt_v1_status": "Published",
+    "cantabria_npc03_status": "Published",
+    "cantabria_mdt_v2_status": "Forecast first half 2027",
+    "quality_distinction": "Published V1 remains provisional: the announcement says it was generated from initial NPC01 point classification. Publication of the later NPC03 point cloud does not establish that this V1 raster was regenerated from it."
+  },
+  "official_sources": {
+    "auxiliary_zip": "https://centrodedescargas.cnig.es/CentroDescargas/documentos/Informacion_Auxiliar_MDT50cm.zip",
+    "product": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt50cm",
+    "catalog": "https://centrodedescargas.cnig.es/CentroDescargas/catalogo.do?Serie=MDT01",
+    "announcement": "https://centrodedescargas.cnig.es/CentroDescargas/novedades?codSerie=MDT01",
+    "regional_status": "https://pnoa.ign.es/web/portal/pnoa-lidar/tercera-cobertura",
+    "product_specification": "https://pnoa.ign.es/pnoa-lidar/productos-a-descarga",
+    "service_directory": "https://centrodedescargas.cnig.es/CentroDescargas/servicios-web",
+    "attribution_table": "https://www.scne.es/tablaProductos.php"
+  },
+  "archived_metadata": {
+    "path": "Assets/Geography/DEM/Metadata/Informacion_Auxiliar_MDT50cm.zip",
+    "bytes": 6288826,
+    "sha256": "229467bd1ea8f9f114c19bca0ed2f0ffb56e32096eb005eb9de800f7bc34d612",
+    "acquired_date": "2026-11-07",
+    "http_last_modified": "Fri, 28 Aug 2026 07:10:00 GMT",
+    "http_etag": "W/\"6288826-1787901000000\"",
+    "contents": "Official regional sheet indexes in GeoPackage and shapefile formats. No README, TXT, PDF or HTML documentation in this ZIP. Only the ZIP is archived in the project; extracted regional copies remain outside it."
+  },
+  "license": {
+    "identifier": "CC-BY-4.0",
+    "commercial_reuse_permitted": true,
+    "official_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "attribution_requirement": "Visible producer/product/date attribution; derived works add Obra derivada de and retain attribution in metadata.",
+    "exact_product_credit_status": "Verified in official SCNE product table on 2026-11-07; check acquired tile for any additional metadata obligations.",
+    "product_credit": "MDT50cm-cob3 2022-2025 CC-BY 4.0 scne.es",
+    "derived_work_credit": "Obra derivada de MDT50cm-cob3 2022-2025 CC-BY 4.0 scne.es"
+  },
+  "acquisition": {
+    "status": "not_acquired",
+    "tile_url": null,
+    "tile_bytes": null,
+    "tile_sha256": null,
+    "tile_range_requests_verified": false,
+    "public_catalog_status": "Parent browser loaded catalog, but both route-point search and exact-filename search remained stuck at Procesando. No TIFF was downloaded.",
+    "direct_query_status": "Previously observed HTTP 403 on catalog query endpoint; no bypass attempted.",
+    "focused_exact_filename_search": "Official-domain search on 2026-11-07 returned no indexed result or directly published TIFF URL.",
+    "next_step": "Retry the ordinary CNIG catalog exact-filename search when responsive, or obtain the same official tile through a supported download path. Verify TIFF CRS, transform, dimensions, vertical units, nodata and checksum before deriving terrain.",
+    "official_alternatives_checked": [
+      {
+        "date": "2026-11-07",
+        "url": "https://www.ign.es/atom/ds.es.xml",
+        "result": "Fetched and parsed live official ATOM XML successfully. Three dataset feeds: jurisdiction boundaries, geographic names and hydrography. No elevation dataset or MDT50cm delivery link."
+      },
+      {
+        "date": "2026-11-07",
+        "url": "https://centrodedescargas.cnig.es/CentroDescargas/servicios-web",
+        "result": "Fetched live service directory. Advertises ATOM, API-Coverages and WCS as supported download services; followed its published URLs."
+      },
+      {
+        "date": "2026-11-07",
+        "url": "https://api-coverages.idee.es/collections?f=html",
+        "result": "Live collection list has first-coverage DTM at 5, 25, 200, 500 and 1000 m, plus flood datasets. No 0.5, 1 or 2 m DTM or this tile. This newer API does not provide the requested improvement."
+      }
+    ],
+    "alternative_search_conclusion": "No supported public alternative delivering this exact 0.5 m TIFF was found. The official catalog remains the identified acquisition route; no tile URL or numeric file identifier was fabricated, and the previously denied query endpoint was not retried."
+  },
+  "integration_status": "Research candidate only. Existing terrain inputs, generated terrain and runtime assets remain unchanged.",
+  "limitations": [
+    "A 0.5 m DTM can improve ground shape but cannot encode vertical faces or overhangs.",
+    "Actual raster precision, coverage, nodata and classification artefacts remain unverified until acquisition."
+  ]
+}

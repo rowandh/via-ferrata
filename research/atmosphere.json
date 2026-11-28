@@ -1,0 +1,226 @@
+{
+  "experiment": "Thin secondary height fog for distant Camaleno ridge separation",
+  "date": "2026-11-07",
+  "status": "native_verified_pending_visual_decision",
+  "baseline_frame": "Saved/PackagedPlaytests/Review7/native-ascent/04_valley_panorama.png",
+  "implementation": {
+    "source": "Source/ViaFerrata/Private/FerrataEnvironment.cpp",
+    "secondary_density": 0.0005,
+    "secondary_height_falloff": 0.01,
+    "secondary_base_local_z_cm": 0,
+    "placement": "SetSecondFogHeightOffset(-Fog->GetRelativeLocation().Z) at construction and after primary fog movement in SetWeather. Environment actor currently spawns at identity transform. This is local route datum, not sea level.",
+    "primary_fog": "Preserved: density .002 to .009, falloff .22, local height -21000 to -12500 cm with storm.",
+    "unchanged": [
+      "Lighting",
+      "Exposure",
+      "SkyAtmosphere",
+      "Fog inscattering color",
+      "Terrain imagery and materials"
+    ]
+  },
+  "engine_verification": {
+    "version": "UE5.8 installed source",
+    "setter_header": "Engine/Source/Runtime/Engine/Classes/Components/ExponentialHeightFogComponent.h",
+    "verified_setters": [
+      "SetSecondFogDensity(float)",
+      "SetSecondFogHeightFalloff(float)",
+      "SetSecondFogHeightOffset(float)"
+    ],
+    "unit_conversion_source": "Engine/Source/Runtime/Renderer/Private/SceneCore.cpp, FExponentialHeightFogSceneInfo constructor",
+    "conversion": "Both density and height falloff are divided by 1000. Secondary height equals component world height plus SecondFogData.FogHeightOffset.",
+    "integral_source": "Engine/Shaders/Private/HeightFogCommon.ush, CalculateLineIntegralShared"
+  },
+  "analytic_model": {
+    "world_units": "centimetres",
+    "density_at_eye": "D=(density/1000)*2^(-(falloff/1000)*(eyeZ-baseZ))",
+    "vertical_exponent": "F=(falloff/1000)*(endpointZ-eyeZ)",
+    "integral": "I=D*rayLength*(1-2^(-F))/F; use ln(2) limit at F=0",
+    "transmission": "T=2^(-I); layers multiply transmissions",
+    "secondary_density_half_height_m": 1000,
+    "primary_density_half_height_m": 45.45454545454545,
+    "mid_ascent_assumption": {
+      "row": 24,
+      "storm": 0.116,
+      "eye_local_z_m": 8,
+      "primary_base_local_z_m": -200.14,
+      "primary_density": 0.0028120000000000003
+    },
+    "predictions": [
+      {
+        "ray_length_m": 100,
+        "eye_local_z_m": 8,
+        "endpoint_local_z_m": 8,
+        "primary_only_transmission": 0.9994349289298436,
+        "secondary_only_transmission": 0.9976138703949792,
+        "combined_analytic_transmission": 0.9970501476576322
+      },
+      {
+        "ray_length_m": 6000,
+        "eye_local_z_m": 8,
+        "endpoint_local_z_m": 0,
+        "primary_only_transmission": 0.9645735057860033,
+        "secondary_only_transmission": 0.8661154958824399,
+        "combined_analytic_transmission": 0.8354320602789077
+      },
+      {
+        "ray_length_m": 6000,
+        "eye_local_z_m": 8,
+        "endpoint_local_z_m": 500,
+        "primary_only_transmission": 0.9954924191860887,
+        "secondary_only_transmission": 0.8856314880738814,
+        "combined_analytic_transmission": 0.8816394325700438
+      },
+      {
+        "ray_length_m": 6000,
+        "eye_local_z_m": 8,
+        "endpoint_local_z_m": 1200,
+        "primary_only_transmission": 0.9981359928464107,
+        "secondary_only_transmission": 0.9070556880184287,
+        "combined_analytic_transmission": 0.9053649297272586
+      }
+    ],
+    "limitations": [
+      "Analytic height fog only; excludes SkyAtmosphere, volumetric integration, lighting, tone mapping, clouds and exposure adaptation.",
+      "Ray endpoints are illustrative ridge elevations, not triangulated screenshot correspondences.",
+      "No claim of visual improvement until matched native comparison. Secondary haze could further wash out pale terrain and should be rejected if depth gain does not justify it."
+    ]
+  },
+  "validation": {
+    "static_api_review": "passed",
+    "native_compile": "passed (root native ascent run)",
+    "native_AB": "Root native ascent passed; visual difference subtle, no substantial improvement claimed.",
+    "acceptance": "Compare same panorama camera/route/weather timing against baseline, check distant planes separate while nearby holds and terrain remain legible. Keep no unrelated contrast or texture modifications in this comparison.",
+    "candidate_frame": "Saved/Playtests/ascent/04_valley_panorama.png",
+    "archived_baseline": "Saved/ArtComparisons/Atmosphere/baseline_04_valley_panorama.png",
+    "runtime_inspection": {
+      "report": "Saved/ArtComparisons/Atmosphere/runtime-fog-inspection.json",
+      "process_exit": 0,
+      "completed": true,
+      "classes_checked": [
+        "native FerrataEnvironment",
+        "BP_CamalenoEnvironment",
+        "BP_CamalenoClimber configured EnvironmentClass"
+      ],
+      "before_and_after_SetWeather_0_116": {
+        "secondary_density": 0.0005000000237487257,
+        "secondary_falloff": 0.009999999776482582,
+        "secondary_world_base_cm": 0.0
+      },
+      "conclusion": "Blueprint override hypothesis ruled out for these compiled actor instances; secondary density/falloff/base were correct."
+    },
+    "root_reported_image_difference": {
+      "far_patch_pixels": [
+        1000,
+        540,
+        1870,
+        710
+      ],
+      "far_mean_rgb_delta": [
+        -2.47,
+        -2.26,
+        -1.12
+      ],
+      "near_hill_mean_rgb_delta": [
+        -0.62,
+        -0.79,
+        -0.77
+      ],
+      "caveat": "Minor camera sway means these are not exact corresponding-pixel photometric measurements."
+    }
+  },
+  "terrain_distance_check": {
+    "method": "Read-only bilinear ray march over current Content/Geography/camaleno_terrain.json, 5m ray increments. Approximate eye(0,0,8)m, panorama yaw -110 pitch13, horizontalFOV78, frame1920x1080. No engine raycasts or exact camera telemetry.",
+    "samples": [
+      {
+        "pixel": [
+          960,
+          540
+        ],
+        "distance_m": 5535,
+        "endpoint_local_z_m": 1253,
+        "secondary_T_density_0005": 0.9152,
+        "secondary_T_density_0015": 0.7666
+      },
+      {
+        "pixel": [
+          1200,
+          540
+        ],
+        "distance_m": 4665,
+        "endpoint_local_z_m": 1037,
+        "secondary_T_density_0005": 0.9234,
+        "secondary_T_density_0015": 0.7874
+      },
+      {
+        "pixel": [
+          1500,
+          540
+        ],
+        "distance_m": 6560,
+        "endpoint_local_z_m": 1351,
+        "secondary_T_density_0005": 0.903,
+        "secondary_T_density_0015": 0.7364
+      },
+      {
+        "pixel": [
+          1000,
+          620
+        ],
+        "distance_m": 680,
+        "endpoint_local_z_m": 116,
+        "secondary_T_density_0005": 0.9845,
+        "secondary_T_density_0015": 0.9541
+      },
+      {
+        "pixel": [
+          1400,
+          620
+        ],
+        "distance_m": 3875,
+        "endpoint_local_z_m": 585,
+        "secondary_T_density_0005": 0.9265,
+        "secondary_T_density_0015": 0.7954
+      },
+      {
+        "pixel": [
+          1800,
+          620
+        ],
+        "distance_m": 5785,
+        "endpoint_local_z_m": 758,
+        "secondary_T_density_0005": 0.8978,
+        "secondary_T_density_0015": 0.7238
+      },
+      {
+        "pixel": [
+          500,
+          800
+        ],
+        "distance_m": 100,
+        "endpoint_local_z_m": 9,
+        "secondary_T_density_0005": 0.9976,
+        "secondary_T_density_0015": 0.9929
+      }
+    ],
+    "conclusion": "6km is a reasonable far-ridge assumption, not the principal mismatch. The sampled image rectangle mixes ~0.5-0.7km hills with 4-6.6km mountains, diluting its mean change. Analytic linear transmission cannot be compared directly with post-tonemap RGB deltas."
+  },
+  "next_candidate_assessment": {
+    "secondary_density": 0.0015,
+    "implemented": false,
+    "recommendation": "One controlled A/B is reasonable: predicted far-ridge secondary transmission ~.72-.80 and near100m~.993 offers meaningful distance separation without a uniform near-scene veil. Do not claim improvement in advance or treat it as an albedo fix.",
+    "risk": "Haze necessarily compresses distant contrast. Pale far rock may become flatter rather than more convincing; retain only if native comparison shows clearer near/mid/far layering while ridge form remains legible. Current pale aerial texture and sparse canopy remain separate limitations.",
+    "scope": "Change density only for the comparison; preserve existing falloff, height, color, primaryfog, lighting and materials."
+  },
+  "density_0015_trial": {
+    "density": 0.0015,
+    "falloff": 0.01,
+    "base_local_z_cm": 0,
+    "actual_native_and_blueprint_values_verified": true,
+    "inspection": "Saved/ArtComparisons/Atmosphere/runtime-fog-inspection-0015.json",
+    "native_ascent_passed": true,
+    "report": "Saved/ArtComparisons/Atmosphere/density0015_result.json",
+    "screenshot": "Saved/ArtComparisons/Atmosphere/density0015_04_valley_panorama.png",
+    "decision": "retain gentle additional distant-ridge haze for section-placement trial; not a solution to aerial textures or source canopy geometry",
+    "scope": "First fog-only .0005 comparison, then leaf-only .35 comparison, then this density-only .0015 comparison. The later thumb experiment does not alter the valley-view environment."
+  }
+}

@@ -1,0 +1,193 @@
+{
+  "provider": "Instituto Geográfico Nacional / Centro Nacional de Información Geográfica / Sistema Cartográfico Nacional",
+  "dataset": "PNOA Máxima Actualidad",
+  "license": "CC-BY-4.0",
+  "licenseUrl": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+  "ccLicenseUrl": "https://creativecommons.org/licenses/by/4.0/",
+  "catalog": "https://datos.gob.es/es/catalogo/e00125901-spaignpnoama",
+  "serviceOverview": "https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web",
+  "wms": "https://www.ign.es/wms-inspire/pnoa-ma?",
+  "wmts": "https://www.ign.es/wmts/pnoa-ma?",
+  "capabilities": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0",
+  "layer": "OI.OrthoimageCoverage",
+  "maxImageDimensions": [
+    4096,
+    4096
+  ],
+  "supportedCRS": [
+    "EPSG:25830",
+    "EPSG:4326",
+    "EPSG:3857",
+    "CRS:84"
+  ],
+  "commercialReuse": true,
+  "attribution": "Obra derivada de PNOA 2023 CC-BY 4.0 scne.es",
+  "attributionNotes": "Display a legible attribution beside imagery where practicable; license allows credits when adjacent display is demonstrably impracticable. Link scne.es and CC-BY4.0, identify modifications. Route and four near-corner samples all returned2023 flights (August in Cantabria, September in NW area).",
+  "origin": {
+    "latitude": 43.138471,
+    "longitude": -4.711711,
+    "source": "https://www.canoaaventura.com/wp-content/uploads/2026/03/protocolo_actuacion_accidentes.pdf",
+    "sourceSection": "Datos de la Ferrata los Llanos",
+    "precisionNote": "Primary operator published point. Not a surveyed anchor position or traced route; operator repeats same point for start and finish."
+  },
+  "flightMetadataAtOrigin": {
+    "Fecha": "2023-08",
+    "Resolucion": "0.15",
+    "sourceLayer": "OI.MosaicElement",
+    "infoFormat": "application/json"
+  },
+  "implementationNotes": [
+    "WMS1.3 CRS:84 BBOX order is west,south,east,north. EPSG:4326 uses latitude/longitude axis ordering; do not interchange.",
+    "Regional pixels cover about3m of ground and local pixels about0.5m. Native aerial acquisition0.15m at route origin.",
+    "Photographic ground surface includes baked lighting, trees and roofs; this alone does not provide 3D trees/buildings or a close-range vertical-cliff scan.",
+    "WMS service switches to Sentinel2 at approximate scales smaller than1:70000; these4096px requests are comfortably within PNOA range.",
+    "Source image bytes preserved without colour editing; rendering over terrain is a derivative work.",
+    "Regional north bound extended to43.22; original local2km and near500m bounds unchanged. RegionUVs use the updated geographic bounds."
+  ],
+  "images": [
+    {
+      "name": "camaleno_pnoa_region_12km_4k",
+      "path": "Assets/Geography/camaleno_pnoa_region_12km_4k.jpg",
+      "worldFile": "Assets/Geography/camaleno_pnoa_region_12km_4k.jgw",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-4.785511%2C43.084471%2C-4.637911%2C43.22&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+      "crs": "CRS:84",
+      "bboxWestSouthEastNorth": [
+        -4.785511,
+        43.084471,
+        -4.637911,
+        43.22
+      ],
+      "pixels": [
+        4096,
+        4096
+      ],
+      "orientation": "north-up; image row0 is north; U increases east and V increases south",
+      "bytes": 3894183,
+      "sha256": "10d1c4f89704b07b767c5d5357169ab817b718dcc45b8268b15c83256a4061fc",
+      "approximateWidthMeters": 12008.384908112977,
+      "approximateHeightMeters": 15056.653149493815,
+      "coverageNote": "North extended to43.22 to include the visible ridge near43.1997; legacy12km filename retained. Actual footprint about12km east-west by15km north-south."
+    },
+    {
+      "name": "camaleno_pnoa_local_2km_4k",
+      "path": "Assets/Geography/camaleno_pnoa_local_2km_4k.jpg",
+      "worldFile": "Assets/Geography/camaleno_pnoa_local_2km_4k.jgw",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-4.724011%2C43.129471%2C-4.699411%2C43.147471&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+      "crs": "CRS:84",
+      "bboxWestSouthEastNorth": [
+        -4.724011,
+        43.129471,
+        -4.699411,
+        43.147471
+      ],
+      "pixels": [
+        4096,
+        4096
+      ],
+      "orientation": "north-up; image row0 is north; U increases east and V increases south",
+      "bytes": 4658286,
+      "sha256": "21fecb02dab0f47eba3bc391f6f06ba51365235a28e85552f27d2f22d8b8f73c",
+      "approximateWidthMeters": 1998.2629850694254,
+      "approximateHeightMeters": 2003.750820000076
+    }
+  ],
+  "wmtsExample": {
+    "url": "https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=OI.OrthoimageCoverage&STYLE=default&FORMAT=image%2Fjpeg&TILEMATRIXSET=GoogleMapsCompatible&TILEMATRIX=15&TILEROW=12023&TILECOL=15955",
+    "verifiedJPEGBytes": 18710,
+    "matrixSet": "GoogleMapsCompatible",
+    "crs": "EPSG:3857",
+    "maximumZoom": 19,
+    "note": "Example tile verified by an actual request; texture downloads use the WMS bounds above."
+  },
+  "archivedSourceDocuments": [
+    {
+      "path": "Assets/Geography/PNOA_WMS_GetCapabilities.xml",
+      "source": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&REQUEST=GetCapabilities&VERSION=1.3.0",
+      "sha256": "907f75b17d07c1ddc6f2dfcf2a04efa7c66de4b1ea7e46e0c2524a9dfdebad52"
+    },
+    {
+      "path": "Assets/Geography/PNOA_WMTS_GetCapabilities.xml",
+      "source": "https://www.ign.es/wmts/pnoa-ma?SERVICE=WMTS&REQUEST=GetCapabilities&VERSION=1.0.0",
+      "sha256": "f61d4e56c40c9ab80afa8fad04d306d31177d4f7f765875b969c9212b4d6ea91"
+    },
+    {
+      "path": "Assets/Geography/IGN_licence_conditions.pdf",
+      "source": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+      "sha256": "48b745c62276e4d5ae8870922b9db89d276e9b339f66e3d1f9eea6379f2957d9"
+    }
+  ],
+  "flightMetadataSamples": [
+    {
+      "lon": -4.711711,
+      "lat": 43.138471,
+      "date": "2023-08",
+      "nativeResolutionMeters": 0.15
+    },
+    {
+      "lon": -4.784,
+      "lat": 43.086,
+      "date": "2023-08",
+      "nativeResolutionMeters": 0.15
+    },
+    {
+      "lon": -4.639,
+      "lat": 43.086,
+      "date": "2023-08",
+      "nativeResolutionMeters": 0.15
+    },
+    {
+      "lon": -4.784,
+      "lat": 43.191,
+      "date": "2023-09",
+      "nativeResolutionMeters": 0.25
+    },
+    {
+      "lon": -4.639,
+      "lat": 43.191,
+      "date": "2023-08",
+      "nativeResolutionMeters": 0.15
+    }
+  ],
+  "flightMetadataQueryExample": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&CRS=CRS%3A84&BBOX=-4.72%2C43.13%2C-4.70%2C43.15&WIDTH=256&HEIGHT=256&I=106&J=147&INFO_FORMAT=application%2Fjson&STYLES=&FORMAT=image%2Fjpeg",
+  "verification": {
+    "imageDimensions": "Both4096x4096 verified with macOS sips",
+    "visualInspection": "Regional image shows real Picos ridges, forests, Deva valley, roads and settlements. Local image resolves LosLlanos buildings, roads, fields and cliff surroundings. No synthetic imagery substituted.",
+    "sourceBytes": "Unmodified official WMS JPEGs; SHA256 recorded.",
+    "regionalExtension": "New4096²officialWMS image extendsnorth43.22; visually inspected and terrainbounds matched. Runtime texture reimport required."
+  },
+  "northExtensionFlightMetadata": [
+    {
+      "lon": -4.75,
+      "lat": 43.215,
+      "properties": [
+        {
+          "Fecha": "2023-09",
+          "Resolucion": "0.25"
+        }
+      ],
+      "queryUrl": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&CRS=CRS%3A84&BBOX=-4.751%2C43.214000000000006%2C-4.749%2C43.216&WIDTH=10&HEIGHT=10&I=5&J=5&INFO_FORMAT=application%2Fjson&STYLES=&FORMAT=image%2Fjpeg"
+    },
+    {
+      "lon": -4.66,
+      "lat": 43.215,
+      "properties": [
+        {
+          "Fecha": "2023-08",
+          "Resolucion": "0.15"
+        }
+      ],
+      "queryUrl": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&CRS=CRS%3A84&BBOX=-4.6610000000000005%2C43.214000000000006%2C-4.659%2C43.216&WIDTH=10&HEIGHT=10&I=5&J=5&INFO_FORMAT=application%2Fjson&STYLES=&FORMAT=image%2Fjpeg"
+    },
+    {
+      "lon": -4.711711,
+      "lat": 43.1997,
+      "properties": [
+        {
+          "Fecha": "2023-08",
+          "Resolucion": "0.15"
+        }
+      ],
+      "queryUrl": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&CRS=CRS%3A84&BBOX=-4.7127110000000005%2C43.1987%2C-4.710711%2C43.2007&WIDTH=10&HEIGHT=10&I=5&J=5&INFO_FORMAT=application%2Fjson&STYLES=&FORMAT=image%2Fjpeg"
+    }
+  ]
+}

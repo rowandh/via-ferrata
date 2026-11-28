@@ -1,0 +1,165 @@
+{
+  "status": "native_and_packaged_integration_verified",
+  "verified_date": "2026-11-07",
+  "problem": "Mouse deltas and held controller axes previously shared per-frame look callbacks, making stick speed depend on frame rate.",
+  "implementation": {
+    "configuration": "Config/DefaultInput.ini",
+    "pawn": "Source/ViaFerrata/Private/FerrataPawn.cpp",
+    "mouse": "LookYaw/LookPitch retain mouse delta sensitivity, preset takeover and camera clamps.",
+    "gamepad": "Gamepad_RightX/RightY map to separate LookYawRate/LookPitchRate bindings. Pawn consumes filtered stick values once per Tick using elapsed seconds, at 60 times existing look sensitivity degrees/second. Default sensitivity 0.65 gives 39 degrees/second at full input. Pending values clear each frame and on restart.",
+    "deadzone": "Existing 0.25 axis deadzone remains in Unreal input configuration.",
+    "pause_back": "Gamepad_Special_Left maps to Menu/Back; Gamepad_Special_Right retains Confirm, including resume from pause."
+  },
+  "validation": {
+    "invocation": "-VFAutoPlay=movement -VFInputBindingCheck",
+    "report": "Saved/Playtests/input-binding/result.json",
+    "report_sha256": "d419b745968a920e5c0984a754d4ccb2acd90eafd6cc417d04b74583c8536d1e",
+    "logs": [
+      "Saved/Logs/Playtest-input-binding.log",
+      "Saved/Logs/Playtest-input-binding-launch.log"
+    ],
+    "runtime_player_input_class": "/Script/EnhancedInput.EnhancedPlayerInput",
+    "runtime_class_evidence": "actions[action=isolated_unreal_input_bindings_30_and_120_hz_checked].replayPlayerInputClass in the archived result.json",
+    "method": "Transient instance of the runtime PlayerInput class dispatches synthetic raw keys and axes through actual configured input mappings, Unreal deadzone processing and the Pawn InputComponent delegates. Controlled Pawn ticks at 30/120 Hz are observed through actual camera rotations. It does not call look arithmetic directly.",
+    "result": "All ten input checks and ordinary movement scenario passed. Native log records VF PLAYTEST PASSED and LogExit: Exiting.",
+    "checks": [
+      {
+        "name": "stick_yaw_one_second_30_vs_120_hz",
+        "passed": true,
+        "observedA": 26.00000381170745,
+        "observedB": 26.0000190704965
+      },
+      {
+        "name": "stick_pitch_one_second_30_vs_120_hz",
+        "passed": true,
+        "observedA": 13.000001430019736,
+        "observedB": 12.999990939602258
+      },
+      {
+        "name": "mouse_yaw_equal_total_delta_30_vs_120_hz",
+        "passed": true,
+        "observedA": 4.731531142124524,
+        "observedB": 4.731535910496104
+      },
+      {
+        "name": "mouse_pitch_equal_total_delta_30_vs_120_hz",
+        "passed": true,
+        "observedA": -2.365751265451422,
+        "observedB": -2.36572265522193
+      },
+      {
+        "name": "configured_gamepad_deadzone_0_2",
+        "passed": true,
+        "observedA": 0,
+        "observedB": 0
+      },
+      {
+        "name": "stick_adopts_visible_preset_without_pitch_jump",
+        "passed": true,
+        "observedA": -10.800000249267327,
+        "observedB": -10.800000190734863
+      },
+      {
+        "name": "consumed_stick_does_not_repeat_without_input_dispatch",
+        "passed": true,
+        "observedA": 6.866666793823242,
+        "observedB": 6.866666793823242
+      },
+      {
+        "name": "stick_positive_camera_clamps",
+        "passed": true,
+        "observedA": 165,
+        "observedB": 80.00000000000003
+      },
+      {
+        "name": "stick_negative_camera_clamps",
+        "passed": true,
+        "observedA": -164.99999999999997,
+        "observedB": -79.99999999999999
+      },
+      {
+        "name": "mapped_gamepad_menu_pauses_and_confirm_resumes",
+        "passed": true,
+        "observedA": 1,
+        "observedB": 1
+      }
+    ],
+    "isolation": "Separate synthetic key state; scoped look-input permission only during synchronous replay; normal playback look suppression and save suppression stay enabled. Menu-command restart returns to row 0 before ordinary movement checks."
+  },
+  "limitations": [
+    "Software integration replay validates configured behavior, not physical-controller feel, hardware latency, device detection or operating-system event delivery.",
+    "Review8 lacks this input fix. Review9 includes it and passed the packaged binding replay; physical-device feel remains unverified.",
+    "Mouse comparison preserves equal total deltas with configured smoothing off; frame-interval tests use controlled Pawn ticks rather than changing monitor refresh rate."
+  ],
+  "packaged_validation": {
+    "build": "Builds/Mac-Review9/ViaFerrata.app",
+    "report": "Saved/PackagedPlaytests/Review9/movement/result.json",
+    "report_sha256": "b2a54cd3cc8da257db0b946ab2b35f5184ad5b753b2e6d34eede31522670e019",
+    "process": "Saved/PackagedPlaytests/Review9/movement/process.json",
+    "checks": [
+      {
+        "name": "stick_yaw_one_second_30_vs_120_hz",
+        "passed": true,
+        "observedA": 26.00000381170745,
+        "observedB": 26.0000190704965
+      },
+      {
+        "name": "stick_pitch_one_second_30_vs_120_hz",
+        "passed": true,
+        "observedA": 13.000001430019736,
+        "observedB": 12.999990939602258
+      },
+      {
+        "name": "mouse_yaw_equal_total_delta_30_vs_120_hz",
+        "passed": true,
+        "observedA": 4.731531142124524,
+        "observedB": 4.731535910496104
+      },
+      {
+        "name": "mouse_pitch_equal_total_delta_30_vs_120_hz",
+        "passed": true,
+        "observedA": -2.365751265451422,
+        "observedB": -2.36572265522193
+      },
+      {
+        "name": "configured_gamepad_deadzone_0_2",
+        "passed": true,
+        "observedA": 0,
+        "observedB": 0
+      },
+      {
+        "name": "stick_adopts_visible_preset_without_pitch_jump",
+        "passed": true,
+        "observedA": -10.800000249267327,
+        "observedB": -10.800000190734863
+      },
+      {
+        "name": "consumed_stick_does_not_repeat_without_input_dispatch",
+        "passed": true,
+        "observedA": 6.866666793823242,
+        "observedB": 6.866666793823242
+      },
+      {
+        "name": "stick_positive_camera_clamps",
+        "passed": true,
+        "observedA": 165,
+        "observedB": 80.00000000000003
+      },
+      {
+        "name": "stick_negative_camera_clamps",
+        "passed": true,
+        "observedA": -164.99999999999997,
+        "observedB": -79.99999999999999
+      },
+      {
+        "name": "mapped_gamepad_menu_pauses_and_confirm_resumes",
+        "passed": true,
+        "observedA": 1,
+        "observedB": 1
+      }
+    ],
+    "passed": true,
+    "clean_exit": true,
+    "signature_verification": "codesign --verify --deep --strict passed"
+  }
+}

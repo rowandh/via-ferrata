@@ -1,0 +1,87 @@
+VIA FERRATA — THIRD-PARTY GEOGRAPHY AND ASSET NOTICES
+
+COPERNICUS WORLDDEM-30
+
+produced using Copernicus WorldDEM-30 © DLR e.V. 2010-2014 and © Airbus Defence and Space GmbH 2014-2018 provided under COPERNICUS by the European Union and ESA; all rights reserved
+
+The organisations in charge of the Copernicus programme by law or by delegation do not incur any liability for any use of the Copernicus WorldDEM-30
+
+Source: Copernicus DEM GLO-30 public AWS 2021 release, N43 W005 tile.
+https://registry.opendata.aws/copernicus-dem/
+License for Copernicus DEM instance COP-DEM-GLO-30-F Global 30m Full, Free & Open:
+https://copernicus-dem-30m.s3.amazonaws.com/Copernicus_DSM_COG_10_N43_00_W005_00_DEM/INFO/eula_F.pdf
+
+The source elevations have been bilinearly resampled to the game terrain grid.
+The playable route placement and local cliff geometry are an artistic approximation,
+not a surveyed reconstruction. No official endorsement is implied.
+Subsequent distributors must retain the attribution and liability notice and comply
+with Article 6 of the source license, including its obligations for subsequent users.
+
+IGN MDT05 NEAR TERRAIN
+
+Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es
+
+Instituto Geográfico Nacional / Sistema Cartográfico Nacional. MDT05 first-coverage
+ground-class LiDAR terrain, 5 m sampling, obtained through the official WCS:
+https://servicios.idee.es/wcs-inspire/mdt
+https://datos.gob.es/es/catalogo/e00125901-spaignmdt05
+https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
+https://creativecommons.org/licenses/by/4.0/
+
+The near terrain was reprojected and sampled into the game mesh, then blended
+over a 150 m boundary band with the regional Copernicus surface. Source IGN
+orthometric heights have not undergone a vertical datum transformation. World Z
+uses the MDT05 elevation at the route origin (573.652 m), replacing the prior
+Copernicus reference (572.917 m), so the starting ground remains aligned with
+the unchanged cliff and player positions. Source elevations are not changed by
+this reference update. The blend and route placement are presentation
+approximations, not surveying.
+
+PNOA AERIAL IMAGERY
+
+Obra derivada de PNOA 2023 CC-BY 4.0 scne.es
+
+Instituto Geográfico Nacional / Centro Nacional de Información Geográfica /
+Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery.
+https://scne.es/
+https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web
+https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
+https://creativecommons.org/licenses/by/4.0/
+
+Original WMS image bytes were retained. The game maps these images over resampled
+terrain, blends regional and local imagery, and applies real-time scene lighting.
+
+QUIXEL QUARRY CLIFF
+
+Quarry Cliff by Quixel, asset ubhvccfda. High and Raw versions of the same asset.
+https://www.fab.com/listings/c47f6376-20c4-4631-a6d6-82f626652691
+Fab Standard License:
+https://www.fab.com/eula
+
+The scanned limestone mesh and textures are used as part of this game. The scan
+is a Swedish quarry asset, not a scan of the Camaleño climbing route. The asset
+is licensed under the Fab Standard License and is not offered for standalone reuse.
+
+POLY HAVEN TEXTURES
+
+Rock Boulder Dry by Dimitrios Savva and Rico Cilliers:
+https://polyhaven.com/a/rock_boulder_dry
+Forest Ground 01 by Rob Tuytel:
+https://polyhaven.com/a/forrest_ground_01
+CC0-1.0: https://polyhaven.com/license
+Asset sourcing powered by Poly Haven API.
+
+First Person arms — DJMaesen / CC BY 4.0
+https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987
+https://creativecommons.org/licenses/by/4.0/
+Modified: Unreal skeletal import, material setup and procedural posing of authored arm/finger rig.
+
+Tree Small 02 — Rico Cilliers / Poly Haven, CC0
+https://polyhaven.com/a/tree_small_02
+https://creativecommons.org/publicdomain/zero/1.0/
+Modified: Unreal Nanite import, foliage materials and PNOA-guided instance placement.
+
+Grass Medium 01 — Rico Cilliers (modeling), Rob Tuytel (photography) / Poly Haven, CC0
+https://polyhaven.com/a/grass_medium_01
+https://creativecommons.org/publicdomain/zero/1.0/
+Modified: display-layout translations removed for individual rooted tufts, Unreal foliage materials and PNOA-guided placement.

@@ -1,0 +1,2007 @@
+#include "FerrataPlaytest.h"
+
+#include "FerrataPawn.h"
+#include "FerrataClimberArms.h"
+#include "FerrataEnvironment.h"
+#include "FerrataScannedCliff.h"
+#include "Components/StaticMeshComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Camera/CameraComponent.h"
+#include "Camera/CameraActor.h"
+#include "Engine/Engine.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/PlayerController.h"
+#include "GameFramework/PlayerInput.h"
+#include "Components/InputComponent.h"
+#include "InputKeyEventArgs.h"
+#include "ProceduralMeshComponent.h"
+#include "Dom/JsonObject.h"
+#include "Dom/JsonValue.h"
+#include "HAL/FileManager.h"
+#include "HAL/PlatformMisc.h"
+#include "HAL/PlatformTime.h"
+#include "Kismet/GameplayStatics.h"
+#include "Misc/CommandLine.h"
+#include "Misc/FileHelper.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Serialization/JsonSerializer.h"
+#include "Serialization/JsonWriter.h"
+#include "UnrealClient.h"
+
+namespace
+{
+constexpr int32 ProtectedReleaseRow = vf::ClimbSimulation::AnchorPoints[1]-1;
+constexpr int32 EarlyVisibilityRow = ProtectedReleaseRow;
+constexpr double CanopyWarmupSeconds = 2.0;
+constexpr double CanopySamplingSeconds = 8.0;
+
+TSharedRef<FJsonObject> IntervalStatistics(const TArray<double>& Intervals)
+{
+    TSharedRef<FJsonObject> Statistics = MakeShared<FJsonObject>();
+    Statistics->SetNumberField(TEXT("frameCount"),Intervals.Num());
+    TArray<TSharedPtr<FJsonValue>> Raw;
+    double TotalMs = 0;
+    for (const double Interval : Intervals)
+    {
+        TotalMs += Interval;
+        Raw.Add(MakeShared<FJsonValueNumber>(Interval));
+    }
+    Statistics->SetArrayField(TEXT("frameIntervalsMs"),Raw);
+    Statistics->SetNumberField(TEXT("measuredSeconds"),TotalMs/1000.0);
+    if (!Intervals.IsEmpty())
+    {
+        TArray<double> Sorted = Intervals;
+        Sorted.Sort();
+        const auto Percentile = [&Sorted](double Fraction) {
+            const double Position = Fraction*(Sorted.Num()-1);
+            const int32 Lower = FMath::FloorToInt(Position), Upper = FMath::Min(Lower+1,Sorted.Num()-1);
+            return FMath::Lerp(Sorted[Lower],Sorted[Upper],Position-Lower);
+        };
+        Statistics->SetNumberField(TEXT("medianFrameMs"),Percentile(0.5));
+        Statistics->SetNumberField(TEXT("p95FrameMs"),Percentile(0.95));
+        Statistics->SetNumberField(TEXT("maxFrameMs"),Sorted.Last());
+        Statistics->SetNumberField(TEXT("averageFps"),TotalMs > 0 ? 1000.0*Intervals.Num()/TotalMs : 0);
+    }
+    else
+        for (const TCHAR* Field : {TEXT("medianFrameMs"),TEXT("p95FrameMs"),TEXT("maxFrameMs"),TEXT("averageFps")})
+            Statistics->SetField(Field,MakeShared<FJsonValueNull>());
+    return Statistics;
+}
+
+double TriangleSurfaceDistance(const FVector* A, const FVector* B)
+{
+    double Distance = TNumericLimits<double>::Max();
+    for (int32 I = 0; I < 3; ++I)
+    {
+        FVector Hit, Normal;
+        if (FMath::SegmentTriangleIntersection(A[I],A[(I+1)%3],B[0],B[1],B[2],Hit,Normal)
+            || FMath::SegmentTriangleIntersection(B[I],B[(I+1)%3],A[0],A[1],A[2],Hit,Normal)) return 0;
+        Distance = FMath::Min(Distance,FVector::Distance(A[I],FMath::ClosestPointOnTriangleToPoint(A[I],B[0],B[1],B[2])));
+        Distance = FMath::Min(Distance,FVector::Distance(B[I],FMath::ClosestPointOnTriangleToPoint(B[I],A[0],A[1],A[2])));
+        for (int32 J = 0; J < 3; ++J)
+        {
+            FVector OnA, OnB;
+            FMath::SegmentDistToSegmentSafe(A[I],A[(I+1)%3],B[J],B[(J+1)%3],OnA,OnB);
+            Distance = FMath::Min(Distance,FVector::Distance(OnA,OnB));
+        }
+    }
+    return Distance;
+}
+
+const TCHAR* PhaseName(vf::ClimbPhase Phase)
+{
+    switch (Phase)
+    {
+        case vf::ClimbPhase::Climbing: return TEXT("climbing");
+        case vf::ClimbPhase::Falling: return TEXT("falling");
+        case vf::ClimbPhase::Arrested: return TEXT("arrested");
+        case vf::ClimbPhase::Dead: return TEXT("dead");
+        case vf::ClimbPhase::Complete: return TEXT("complete");
+    }
+    return TEXT("unknown");
+}
+}
+
+AFerrataPlaytest::AFerrataPlaytest()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    PrimaryActorTick.TickGroup = TG_PostUpdateWork;
+}
+
+void AFerrataPlaytest::BeginPlay()
+{
+    Super::BeginPlay();
+    StartedAt = FPlatformTime::Seconds();
+    if (!FParse::Value(FCommandLine::Get(), TEXT("VFAutoPlay="), Scenario))
+    {
+        Destroy();
+        return;
+    }
+    Scenario = Scenario.ToLower();
+    bCanopyBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyBenchmark"));
+    bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
+    const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
+        || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
+        || Scenario == TEXT("movement") || Scenario == TEXT("wet");
+    // Only the fixed allowlist above can become a directory name.
+    OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
+    IFileManager::Get().MakeDirectory(*OutputDirectory, true);
+    IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("result.json")));
+    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement or wet."));
+}
+
+void AFerrataPlaytest::Record(const FString& Action)
+{
+    TSharedPtr<FJsonObject> Entry = MakeShared<FJsonObject>();
+    Entry->SetNumberField(TEXT("seconds"), Now);
+    Entry->SetStringField(TEXT("action"), Action);
+    if (Pawn)
+    {
+        const auto& State = Pawn->Simulation().State();
+        Entry->SetStringField(TEXT("phase"), PhaseName(State.phase));
+        Entry->SetNumberField(TEXT("row"), State.row);
+        Entry->SetNumberField(TEXT("lean"), State.lean);
+        Entry->SetNumberField(TEXT("attemptCondition"), static_cast<int32>(State.condition));
+        Entry->SetNumberField(TEXT("leftClipSegment"), State.clips[0]);
+        Entry->SetNumberField(TEXT("rightClipSegment"), State.clips[1]);
+        Entry->SetNumberField(TEXT("stamina"), State.stamina);
+        Entry->SetNumberField(TEXT("falls"), State.falls);
+        Entry->SetNumberField(TEXT("fallDistanceCm"), State.fallDistance);
+        Entry->SetNumberField(TEXT("hazardSeconds"), State.hazardSeconds);
+        Entry->SetStringField(TEXT("message"), UTF8_TO_TCHAR(State.message.c_str()));
+    }
+    Actions.Add(MakeShared<FJsonValueObject>(Entry));
+    UE_LOG(LogTemp, Display, TEXT("VF PLAYTEST [%s] %.2fs: %s"), *Scenario, Now, *Action);
+}
+
+void AFerrataPlaytest::RestorePlayerView()
+{
+    if (!IsValid(VisualReviewCamera)) return;
+    if (IsValid(Pawn))
+        if (APlayerController* Controller = Cast<APlayerController>(Pawn->GetController()))
+            Controller->SetViewTarget(Pawn);
+    VisualReviewCamera->Destroy();
+    VisualReviewCamera = nullptr;
+}
+
+void AFerrataPlaytest::EndPlay(const EEndPlayReason::Type EndPlayReason)
+{
+    RestorePlayerView();
+    Super::EndPlay(EndPlayReason);
+}
+
+void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
+{
+    (Pawn.Get()->*Command)();
+    Record(Name);
+    // Let the .60s cosmetic clip sequence settle; logical attachment changes immediately.
+    NextActionAt = Now + 0.65;
+}
+
+void AFerrataPlaytest::MoveAlongRoute(const TCHAR* Name,int32 RouteDelta)
+{
+    const vf::MoveDirection Direction=Pawn->Simulation().NextDirection(RouteDelta);
+    if (Direction.vertical>0) Input(Name,&AFerrataPawn::MoveUp);
+    else if (Direction.vertical<0) Input(Name,&AFerrataPawn::MoveDown);
+    else if (Direction.lateral>0) Input(Name,&AFerrataPawn::MoveRight);
+    else if (Direction.lateral<0) Input(Name,&AFerrataPawn::MoveLeft);
+    else Finish(false,TEXT("No authored move in the requested course direction."));
+}
+
+void AFerrataPlaytest::Capture(const TCHAR* Name)
+{
+    const FString File = FPaths::Combine(OutputDirectory, FString(Name) + TEXT(".png"));
+    IFileManager::Get().Delete(*File);
+    Screenshots.Add(File);
+    FScreenshotRequest::RequestScreenshot(File, true, false);
+    Record(FString(TEXT("screenshot_requested: ")) + Name);
+    NextActionAt = Now + 1.1;
+}
+
+void AFerrataPlaytest::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    Now = FPlatformTime::Seconds() - StartedAt;
+    if (bFinished)
+    {
+        bool bAllWritten = true;
+        for (const FString& File : Screenshots) bAllWritten &= IFileManager::Get().FileSize(*File) > 0;
+        if (Now - FinishedAt >= 1 && bAllWritten) WriteResultAndExit();
+        else if (Now - FinishedAt > 10)
+        {
+            bPassed = false;
+            ResultMessage += TEXT(" Native screenshot output missing after ten seconds.");
+            WriteResultAndExit();
+        }
+        return;
+    }
+    if (!Pawn)
+    {
+        Pawn = Cast<AFerrataPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
+        if (Pawn) AddTickPrerequisiteActor(Pawn);
+    }
+    if (Pawn && Pawn->Screen==EFerrataScreen::Climbing) SampleLanyards();
+    if (Pawn && Pawn->Screen == EFerrataScreen::Climbing)
+    {
+        if (GameplayStartedAt < 0) GameplayStartedAt = Now;
+        if (Now - GameplayStartedAt >= 3.0)
+        {
+            if (PreviousMeasuredFrameAt >= 0)
+                FrameIntervalsMs.Add((Now - PreviousMeasuredFrameAt) * 1000.0);
+            PreviousMeasuredFrameAt = Now;
+        }
+    }
+    else PreviousMeasuredFrameAt = -1;
+    if (Now > 180)
+    {
+        Finish(false, TEXT("Timed out before the expected gameplay state was reached."));
+        return;
+    }
+    if (CanopyBenchmarkStage > 0 && CanopyBenchmarkStage < 4)
+    {
+        // This branch precedes all scenario actions. The review camera remains
+        // fixed; neither input nor another screenshot is issued during sampling.
+        if (!IsValid(VisualReviewCamera))
+        { Finish(false,TEXT("Canopy benchmark lost its fixed meadow review camera.")); return; }
+        const APlayerController* ReviewController = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
+        if (!ReviewController || ReviewController->GetViewTarget() != VisualReviewCamera.Get()
+            || (CanopyBenchmarkStage >= 2 && (!VisualReviewCamera->GetActorLocation().Equals(CanopyCameraLocation,0.001)
+                || !VisualReviewCamera->GetActorRotation().Equals(CanopyCameraRotation,0.001)
+                || !FMath::IsNearlyEqual(VisualReviewCamera->GetCameraComponent()->FieldOfView,CanopyCameraFov,0.001f))))
+        { Finish(false,TEXT("Canopy benchmark view changed during its fixed-camera window.")); return; }
+        if (CanopyBenchmarkStage == 1)
+        {
+            if (!FScreenshotRequest::IsScreenshotRequested() && !Screenshots.IsEmpty()
+                && IFileManager::Get().FileSize(*Screenshots.Last()) > 0)
+            {
+                CanopyWarmupStartedAt = Now;
+                CanopyBenchmarkStage = 2;
+                CanopyCameraLocation = VisualReviewCamera->GetActorLocation();
+                CanopyCameraRotation = VisualReviewCamera->GetActorRotation();
+                CanopyCameraFov = VisualReviewCamera->GetCameraComponent()->FieldOfView;
+                Record(TEXT("canopy_benchmark_screenshot_complete_warmup_started"));
+            }
+        }
+        else if (CanopyBenchmarkStage == 2 && Now-CanopyWarmupStartedAt >= CanopyWarmupSeconds)
+        {
+            CanopySamplingStartedAt = CanopyPreviousTickAt = Now;
+            CanopyBenchmarkStage = 3;
+            Record(TEXT("canopy_benchmark_fixed_view_sampling_started"));
+        }
+        else if (CanopyBenchmarkStage == 3)
+        {
+            CanopyFrameIntervalsMs.Add((Now-CanopyPreviousTickAt)*1000.0);
+            CanopyPreviousTickAt = Now;
+            if (Now-CanopySamplingStartedAt >= CanopySamplingSeconds)
+            {
+                CanopyBenchmarkStage = 4;
+                Record(TEXT("canopy_benchmark_fixed_view_sampling_completed"));
+            }
+        }
+        return;
+    }
+    if (Pawn && Scenario == TEXT("movement") && Stage >= 5)
+    {
+        if (!bInputBindingCheckDone && FParse::Param(FCommandLine::Get(),TEXT("VFInputBindingCheck")))
+        {
+            bInputBindingCheckDone = true;
+            if (!RunInputBindingChecks()) { Finish(false,TEXT("Synthetic Unreal input-binding integration check failed.")); return; }
+        }
+        // Observe every rendered pose before action/screenshot delays can skip reach phases.
+        SampleMovement();
+        if (!bFinished) SampleClipProbe();
+        if (!bFinished) DriveMovement();
+        return;
+    }
+    if (!Pawn || Now < NextActionAt) return;
+
+    switch (Stage)
+    {
+        case 0:
+            if (Pawn->Screen != EFerrataScreen::Region) { Finish(false, TEXT("Expected the initial region selection screen.")); return; }
+            Capture(TEXT("01_region"));
+            Stage = 1;
+            break;
+        case 1:
+            Input(TEXT("confirm_region"), &AFerrataPawn::Confirm);
+            Stage = 2;
+            break;
+        case 2:
+            if (Pawn->Screen != EFerrataScreen::Courses) { Finish(false, TEXT("Region confirmation did not open course selection.")); return; }
+            Capture(TEXT("02_courses"));
+            Stage = 3;
+            break;
+        case 3:
+            Input(TEXT("launch_camaleno"), &AFerrataPawn::Confirm);
+            Stage = 4;
+            break;
+        case 4:
+            if (Pawn->Screen != EFerrataScreen::Climbing) { Finish(false, TEXT("Course confirmation did not start climbing.")); return; }
+            if (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFTransitionCheck"))
+                && !CheckTransitionGeometry())
+            { Finish(false,TEXT("Imported transition collision or matching terrain cut failed the authored-point queries.")); return; }
+            if (Scenario == TEXT("ascent") && GEngine)
+                GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_QuarryCliffRaw"));
+            Capture(TEXT("03_cliff_start"));
+            Stage = 5;
+            break;
+        default:
+            DriveClimb();
+            break;
+    }
+}
+
+bool AFerrataPlaytest::CheckTransitionGeometry()
+{
+    TransitionCheck = MakeShared<FJsonObject>();
+    TransitionCheck->SetBoolField(TEXT("passed"),false);
+    TransitionCheck->SetStringField(TEXT("method"),TEXT("Opt-in -VFTransitionCheck: transform exact authored triangle-centroid probes through the imported support component; trace its complex collision along the transformed normals. Check terrain absence at strictly interior footprint XY and original terrain presence just outside the rim. No shared-edge rays or gameplay state changes."));
+    TransitionCheck->SetStringField(TEXT("limitation"),TEXT("Finite authored samples validate native imported query collision and terrain-cut registration, not universal watertightness, visible seam shading or player fall behavior. Protected/fatal scenarios remain separate."));
+    const auto Fail = [this](const TCHAR* Reason) { TransitionCheck->SetStringField(TEXT("error"),Reason); return false; };
+    if (!FParse::Param(FCommandLine::Get(),TEXT("VFUpperSection"))) return Fail(TEXT("VFTransitionCheck requires VFUpperSection."));
+    AFerrataScannedCliff* Cliff = Cast<AFerrataScannedCliff>(UGameplayStatics::GetActorOfClass(this,AFerrataScannedCliff::StaticClass()));
+    AFerrataEnvironment* Environment = Cast<AFerrataEnvironment>(UGameplayStatics::GetActorOfClass(this,AFerrataEnvironment::StaticClass()));
+    UStaticMeshComponent* Support = nullptr;
+    UProceduralMeshComponent* Terrain = nullptr;
+    TArray<UStaticMeshComponent*> StaticMeshes;
+    TArray<UProceduralMeshComponent*> ProceduralMeshes;
+    if (Cliff) Cliff->GetComponents(StaticMeshes);
+    if (Environment) Environment->GetComponents(ProceduralMeshes);
+    for (UStaticMeshComponent* Component : StaticMeshes)
+        if (Component->GetFName() == TEXT("UpperSectionJoinedTransition")) Support = Component;
+    for (UProceduralMeshComponent* Component : ProceduralMeshes)
+        if (Component->GetFName() == TEXT("RealCamalenoGeography")) Terrain = Component;
+    if (!Support || !Support->GetStaticMesh() || !Support->IsPhysicsStateCreated()
+        || Support->GetCollisionEnabled() != ECollisionEnabled::QueryOnly
+        || Support->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block
+        || !Terrain || !Terrain->IsPhysicsStateCreated() || Terrain->GetCollisionResponseToChannel(ECC_Visibility) != ECR_Block)
+        return Fail(TEXT("Required support/terrain query physics or Visibility blocking is unavailable."));
+    TransitionCheck->SetStringField(TEXT("importedMesh"),Support->GetStaticMesh()->GetPathName());
+    TransitionCheck->SetBoolField(TEXT("supportQueryOnlyPhysics"),true);
+    FString Source;
+    TSharedPtr<FJsonObject> Footprint;
+    if (!FFileHelper::LoadFileToString(Source,*(FPaths::ProjectContentDir()/TEXT("Geography/upper_section_rock_footprint.json")))
+        || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source),Footprint) || !Footprint)
+        return Fail(TEXT("Cannot read authored transition footprint."));
+    const TArray<TSharedPtr<FJsonValue>> *Samples=nullptr,*Outside=nullptr,*Bounds=nullptr;
+    if (!Footprint->TryGetArrayField(TEXT("validation_support_samples"),Samples) || Samples->Num()<12 || Samples->Num()>128
+        || !Footprint->TryGetArrayField(TEXT("validation_outside_terrain_samples"),Outside) || Outside->Num()<8 || Outside->Num()>128
+        || !Footprint->TryGetArrayField(TEXT("rectangle_xy_cm"),Bounds) || Bounds->Num()!=4)
+        return Fail(TEXT("Exact authored support/outside probes are missing or invalid; regenerate footprint before this opt-in check."));
+    double B[4];
+    for (int32 I=0; I<4; ++I)
+        if (!(*Bounds)[I]->TryGetNumber(B[I]) || !FMath::IsFinite(B[I])) return Fail(TEXT("Invalid footprint rectangle."));
+    if (!(B[0]<B[2] && B[1]<B[3])) return Fail(TEXT("Invalid footprint rectangle ordering."));
+    const auto ReadVector = [](const TSharedPtr<FJsonObject>& Object,const TCHAR* Key,FVector& Vector) {
+        const TArray<TSharedPtr<FJsonValue>>* Values=nullptr;
+        if (!Object || !Object->TryGetArrayField(Key,Values) || Values->Num()!=3) return false;
+        for (int32 I=0; I<3; ++I)
+            if (!(*Values)[I]->TryGetNumber(Vector[I]) || !FMath::IsFinite(Vector[I])) return false;
+        return true;
+    };
+    const auto VectorJson = [](const FVector& Vector) {
+        TArray<TSharedPtr<FJsonValue>> Values;
+        for (int32 I=0; I<3; ++I) Values.Add(MakeShared<FJsonValueNumber>(Vector[I]));
+        return Values;
+    };
+    const FTransform ImportedTransform = Support->GetComponentTransform();
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataTransitionCheck),true);
+    TArray<TSharedPtr<FJsonValue>> Results;
+    int32 MissingSupport=0,InteriorTerrainHits=0,OutsideFailures=0;
+    double MaxTransformError=0,MaxSupportError=0,MaxOutsideError=0;
+    for (const auto& Sample : *Samples)
+    {
+        if (Sample->Type != EJson::Object) return Fail(TEXT("Malformed support probe."));
+        const auto Object = Sample->AsObject();
+        FVector Expected,Local,LocalNormal;
+        if (!ReadVector(Object,TEXT("position_cm"),Expected) || !ReadVector(Object,TEXT("mesh_local_position_cm"),Local)
+            || !ReadVector(Object,TEXT("mesh_local_normal"),LocalNormal) || LocalNormal.IsNearlyZero())
+            return Fail(TEXT("Support probe lacks canonical/imported-local position or normal."));
+        if (!(Expected.X>B[0]+0.1 && Expected.X<B[2]-0.1 && Expected.Y>B[1]+0.1 && Expected.Y<B[3]-0.1))
+            return Fail(TEXT("Support probe must be strictly inside the footprint, away from the shared edge."));
+        const FVector World = ImportedTransform.TransformPosition(Local);
+        const FVector Normal = ImportedTransform.TransformVectorNoScale(LocalNormal).GetSafeNormal();
+        MaxTransformError=FMath::Max(MaxTransformError,FVector::Distance(World,Expected));
+        FHitResult RockHit,TerrainHit;
+        const bool bRockHit=Support->LineTraceComponent(RockHit,World+Normal*50,World-Normal*50,Query);
+        const bool bTerrainHit=Terrain->LineTraceComponent(TerrainHit,Expected+FVector(0,0,100000),Expected-FVector(0,0,100000),Query);
+        if (!bRockHit) ++MissingSupport;
+        else MaxSupportError=FMath::Max(MaxSupportError,FVector::Distance(RockHit.ImpactPoint,World));
+        if (bTerrainHit) ++InteriorTerrainHits;
+        TSharedRef<FJsonObject> Result=MakeShared<FJsonObject>();
+        Result->SetArrayField(TEXT("worldPositionCm"),VectorJson(World));
+        Result->SetArrayField(TEXT("worldNormal"),VectorJson(Normal));
+        Result->SetBoolField(TEXT("supportHit"),bRockHit);
+        Result->SetBoolField(TEXT("terrainInsideCutHit"),bTerrainHit);
+        if (bRockHit) Result->SetNumberField(TEXT("supportImpactErrorCm"),FVector::Distance(RockHit.ImpactPoint,World));
+        Results.Add(MakeShared<FJsonValueObject>(Result));
+    }
+    TransitionCheck->SetArrayField(TEXT("supportProbes"),Results);
+    Results.Reset();
+    for (const auto& Sample : *Outside)
+    {
+        FVector Expected;
+        if (Sample->Type != EJson::Object || !ReadVector(Sample->AsObject(),TEXT("position_cm"),Expected)
+            || !(Expected.X<B[0]-0.1 || Expected.X>B[2]+0.1 || Expected.Y<B[1]-0.1 || Expected.Y>B[3]+0.1))
+            return Fail(TEXT("Outside terrain probe must lie strictly outside the footprint."));
+        FHitResult Hit;
+        const bool bHit=Terrain->LineTraceComponent(Hit,Expected+FVector(0,0,100000),Expected-FVector(0,0,100000),Query);
+        const double Error=bHit ? FVector::Distance(Hit.ImpactPoint,Expected) : 0;
+        if (!bHit || Error>1) ++OutsideFailures;
+        MaxOutsideError=FMath::Max(MaxOutsideError,Error);
+        TSharedRef<FJsonObject> Result=MakeShared<FJsonObject>();
+        Result->SetArrayField(TEXT("worldPositionCm"),VectorJson(Expected));
+        Result->SetBoolField(TEXT("terrainHit"),bHit);
+        if (bHit) Result->SetNumberField(TEXT("impactErrorCm"),Error);
+        Results.Add(MakeShared<FJsonValueObject>(Result));
+    }
+    TransitionCheck->SetArrayField(TEXT("outsideTerrainProbes"),Results);
+    TransitionCheck->SetNumberField(TEXT("missingSupportHits"),MissingSupport);
+    TransitionCheck->SetNumberField(TEXT("interiorTerrainHits"),InteriorTerrainHits);
+    TransitionCheck->SetNumberField(TEXT("outsideTerrainFailures"),OutsideFailures);
+    TransitionCheck->SetNumberField(TEXT("maxTransformErrorCm"),MaxTransformError);
+    TransitionCheck->SetNumberField(TEXT("maxSupportImpactErrorCm"),MaxSupportError);
+    TransitionCheck->SetNumberField(TEXT("maxOutsideTerrainErrorCm"),MaxOutsideError);
+    const bool bValid=MissingSupport==0 && InteriorTerrainHits==0 && OutsideFailures==0 && MaxTransformError<=1 && MaxSupportError<=1;
+    TransitionCheck->SetBoolField(TEXT("passed"),bValid);
+    Record(bValid ? TEXT("transition_import_and_terrain_cut_queries_passed") : TEXT("transition_import_and_terrain_cut_queries_failed"));
+    return bValid;
+}
+
+bool AFerrataPlaytest::RunInputBindingChecks()
+{
+    APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+    UCameraComponent* View = Pawn->FindComponentByClass<UCameraComponent>();
+    if (!Controller || !Controller->PlayerInput || !View || !Pawn->InputComponent || !Pawn->bPlaytest) return false;
+    // Separate key state keeps synthetic events out of the real controller and
+    // leaves the playtest save guard enabled throughout this replay.
+    UPlayerInput* Replay = NewObject<UPlayerInput>(Controller,Controller->PlayerInput->GetClass(),NAME_None,RF_Transient);
+    const TArray<UInputComponent*> Stack = {Pawn->InputComponent};
+    TGuardValue<bool> AllowReplay(Pawn->bReplayLookInput,true);
+    TGuardValue<bool> DisableSway(Pawn->bCameraSway,false);
+    bool bAllPassed = true;
+    const FInputDeviceId Device = FInputDeviceId::CreateFromInternalId(0);
+    const auto Dispatch = [&](float Dt) {
+        Replay->Tick(Dt);
+        Replay->ProcessInputStack(Stack,Dt,false);
+        Pawn->Tick(Dt);
+    };
+    const auto AxisFrame = [&](float Dt,float X,float Y,float MouseX=0,float MouseY=0) {
+        for (const TPair<FKey,float>& Axis : {TPair<FKey,float>(EKeys::Gamepad_RightX,X),TPair<FKey,float>(EKeys::Gamepad_RightY,Y),
+                TPair<FKey,float>(EKeys::MouseX,MouseX),TPair<FKey,float>(EKeys::MouseY,MouseY)})
+            Replay->InputKey(FInputKeyEventArgs(nullptr,Device,Axis.Key,Axis.Value,Dt,1,FPlatformTime::Cycles64()));
+        Dispatch(Dt);
+    };
+    const auto Reset = [&]() {
+        Replay->FlushPressedKeys();
+        if (Pawn->Screen == EFerrataScreen::Climbing) Pawn->Back();
+        if (Pawn->Screen == EFerrataScreen::Paused) Pawn->Back();
+        Pawn->Confirm(); // New isolated attempt through the existing menu commands.
+        AxisFrame(1.f/60,0,0);
+    };
+    const auto Check = [&](const TCHAR* Name,bool bCheckPassed,double ValueA,double ValueB) {
+        TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+        Entry->SetStringField(TEXT("name"),Name);
+        Entry->SetBoolField(TEXT("passed"),bCheckPassed);
+        Entry->SetNumberField(TEXT("observedA"),ValueA);
+        Entry->SetNumberField(TEXT("observedB"),ValueB);
+        InputBindingChecks.Add(MakeShared<FJsonValueObject>(Entry));
+        bAllPassed &= bCheckPassed;
+    };
+    FRotator StickDelta[2], MouseDelta[2];
+    const int32 Rates[] = {30,120};
+    for (int32 I = 0; I < 2; ++I)
+    {
+        Reset();
+        const FRotator Start = View->GetComponentRotation();
+        for (int32 Frame = 0; Frame < Rates[I]; ++Frame) AxisFrame(1.f/Rates[I],0.75f,0.5f);
+        StickDelta[I] = (View->GetComponentRotation()-Start).GetNormalized();
+        Reset();
+        const FRotator MouseStart = View->GetComponentRotation();
+        for (int32 Frame = 0; Frame < Rates[I]; ++Frame) AxisFrame(1.f/Rates[I],0,0,120.f/Rates[I],-60.f/Rates[I]);
+        MouseDelta[I] = (View->GetComponentRotation()-MouseStart).GetNormalized();
+    }
+    Check(TEXT("stick_yaw_one_second_30_vs_120_hz"),StickDelta[0].Yaw > 10 && FMath::Abs(StickDelta[0].Yaw-StickDelta[1].Yaw)<0.05,StickDelta[0].Yaw,StickDelta[1].Yaw);
+    Check(TEXT("stick_pitch_one_second_30_vs_120_hz"),StickDelta[0].Pitch > 5 && FMath::Abs(StickDelta[0].Pitch-StickDelta[1].Pitch)<0.05,StickDelta[0].Pitch,StickDelta[1].Pitch);
+    Check(TEXT("mouse_yaw_equal_total_delta_30_vs_120_hz"),FMath::Abs(MouseDelta[0].Yaw)>0.1 && FMath::Abs(MouseDelta[0].Yaw-MouseDelta[1].Yaw)<0.05,MouseDelta[0].Yaw,MouseDelta[1].Yaw);
+    Check(TEXT("mouse_pitch_equal_total_delta_30_vs_120_hz"),FMath::Abs(MouseDelta[0].Pitch)>0.1 && FMath::Abs(MouseDelta[0].Pitch-MouseDelta[1].Pitch)<0.05,MouseDelta[0].Pitch,MouseDelta[1].Pitch);
+    Reset();
+    const FRotator DeadzoneStart = View->GetComponentRotation();
+    for (int32 Frame = 0; Frame < 60; ++Frame) AxisFrame(1.f/60,0.2f,-0.2f);
+    const FRotator DeadzoneDelta = (View->GetComponentRotation()-DeadzoneStart).GetNormalized();
+    Check(TEXT("configured_gamepad_deadzone_0_2"),DeadzoneDelta.IsNearlyZero(0.01),DeadzoneDelta.Yaw,DeadzoneDelta.Pitch);
+    Pawn->InspectGear();
+    AxisFrame(1.f/60,0.2f,0.2f);
+    const FRotator PresetBefore = View->GetComponentRotation();
+    AxisFrame(1.f/60,0.75f,0);
+    const FRotator PresetAfter = View->GetComponentRotation();
+    AxisFrame(1.f/60,0,0);
+    Check(TEXT("stick_adopts_visible_preset_without_pitch_jump"),PresetBefore.Pitch < DeadzoneStart.Pitch-0.1
+        && PresetAfter.Yaw > PresetBefore.Yaw && PresetAfter.Yaw-PresetBefore.Yaw < 1
+        && FMath::Abs(PresetAfter.Pitch-PresetBefore.Pitch)<0.01
+        && View->GetComponentRotation().Equals(PresetAfter,0.01),PresetBefore.Pitch,PresetAfter.Pitch);
+    AxisFrame(1.f/60,0.75f,0);
+    const FRotator NoInputStart = View->GetComponentRotation();
+    Pawn->Tick(0.1f); // Simulate a blocked input stack: consumed stick state must not persist.
+    Check(TEXT("consumed_stick_does_not_repeat_without_input_dispatch"),View->GetComponentRotation().Equals(NoInputStart,0.01),NoInputStart.Yaw,View->GetComponentRotation().Yaw);
+    for (float Direction : {1.f,-1.f})
+    {
+        for (int32 Frame = 0; Frame < 40; ++Frame) AxisFrame(0.25f,Direction,Direction);
+        const FRotator Rotation = View->GetComponentRotation();
+        Check(Direction > 0 ? TEXT("stick_positive_camera_clamps") : TEXT("stick_negative_camera_clamps"),
+            FMath::Abs(Rotation.Yaw-Direction*165)<0.01 && FMath::Abs(Rotation.Pitch-Direction*80)<0.01,Rotation.Yaw,Rotation.Pitch);
+    }
+    Reset();
+    const auto Button = [&](FKey Key,EInputEvent Event) {
+        Replay->InputKey(FInputKeyEventArgs(nullptr,Device,Key,Event,FPlatformTime::Cycles64()));
+        Dispatch(1.f/60);
+    };
+    Button(EKeys::Gamepad_Special_Left,IE_Pressed);
+    const bool bPaused = Pawn->Screen == EFerrataScreen::Paused;
+    const FRotator PausedView = View->GetComponentRotation();
+    AxisFrame(0.25f,1,1);
+    const bool bPauseHeldView = View->GetComponentRotation().Equals(PausedView,0.01);
+    AxisFrame(1.f/60,0,0); // Release the stick while paused, before the confirm button resumes.
+    Button(EKeys::Gamepad_Special_Left,IE_Released);
+    Button(EKeys::Gamepad_Special_Right,IE_Pressed);
+    const bool bResumed = Pawn->Screen == EFerrataScreen::Climbing;
+    Button(EKeys::Gamepad_Special_Right,IE_Released);
+    Pawn->Tick(0.1f);
+    Check(TEXT("mapped_gamepad_menu_pauses_and_confirm_resumes"),bPaused && bPauseHeldView && bResumed
+        && View->GetComponentRotation().Equals(PausedView,0.01),bPaused,bResumed);
+    Reset();
+    Record(TEXT("isolated_unreal_input_bindings_30_and_120_hz_checked"));
+    Actions.Last()->AsObject()->SetStringField(TEXT("replayPlayerInputClass"),Replay->GetClass()->GetPathName());
+    return bAllPassed;
+}
+
+bool AFerrataPlaytest::ReadHandBones(FVector (&Bones)[2])
+{
+    UFerrataClimberArms* Arms = Pawn->FindComponentByClass<UFerrataClimberArms>();
+    if (!Arms || Arms->GetBoneIndex(TEXT("L_middle1")) == INDEX_NONE || Arms->GetBoneIndex(TEXT("R_middle1")) == INDEX_NONE)
+    {
+        Finish(false, TEXT("Movement test requires the authored skinned middle1 bones."));
+        return false;
+    }
+    Bones[0] = Arms->GetBoneLocation(TEXT("L_middle1"));
+    Bones[1] = Arms->GetBoneLocation(TEXT("R_middle1"));
+    if (Bones[0].ContainsNaN() || Bones[1].ContainsNaN())
+    {
+        Finish(false, TEXT("Movement test observed invalid skinned bone positions."));
+        return false;
+    }
+    return true;
+}
+
+namespace
+{
+const FVector RestKnuckleOffset(-2.8,0,0.6);
+
+double RungGripError(const vf::Hold* Hold, const FVector& Knuckle)
+{
+    if (!Hold || Hold->kind==vf::HoldKind::Missing) return TNumericLimits<double>::Max();
+    const FVector Contact=Knuckle-RestKnuckleOffset;
+    const FVector Center(Hold->position.x,Hold->position.y,Hold->position.z);
+    // The physical straight grip extends 16 cm on either side of its center.
+    const FVector Nearest=Center+FVector(0,FMath::Clamp(Contact.Y-Center.Y,-16.0,16.0),0);
+    return FVector::Distance(Contact,Nearest);
+}
+}
+
+double AFerrataPlaytest::WorldGripError(int32 Hand,int32 Point,const FVector& Knuckle) const
+{
+    const vf::Hold* Hold=Pawn->Simulation().GetHold(Point);
+    if (Hold && Hold->kind==vf::HoldKind::Rock)
+        return FVector::Distance(Knuckle,Pawn->GripContactForHold(*Hold,Hand,0)+RestKnuckleOffset);
+    return RungGripError(Hold,Knuckle);
+}
+
+void AFerrataPlaytest::BeginMovementProbe(const TCHAR* Name, void (AFerrataPawn::*Command)())
+{
+    if (!ReadHandBones(MovementStarts)) return;
+    for (int32 Hand=0; Hand<2; ++Hand) MovementStartRows[Hand]=Pawn->GetHandSupportRow(Hand);
+    MovementPoseVersion=Pawn->GetGearPoseVersion();
+    const auto Before=Pawn->Simulation().State();
+    Input(Name,Command);
+    const auto& After=Pawn->Simulation().State();
+    if (Before.row==After.row || After.phase!=vf::ClimbPhase::Climbing)
+    {
+        Finish(false,TEXT("Movement command did not reach the expected sound staple."));
+        return;
+    }
+    for (int32 Hand=0; Hand<2; ++Hand)
+        MovementGoals[Hand]=Pawn->GetHandReachGoal(Hand)+RestKnuckleOffset;
+    MovementName=Name;
+    MovementLead=Pawn->GetHandReachLead();
+    for (int32& Count:MovementPhaseSamples) Count=0;
+    for (int32& Count:MovementIntermediateSamples) Count=0;
+    MovementPlantedError=MovementGripError=MovementFinalError=0;
+    bMovementHadSupport=true;
+    bMovementExpectedReach=Pawn->GetHandReachPhase()!=0;
+    MovementCommandInterval=Before.elapsed-MovementCommandElapsed;
+    MovementCommandElapsed=Before.elapsed;
+    bMovementProbeActive=true;
+}
+
+void AFerrataPlaytest::SampleMovement()
+{
+    if (!bMovementProbeActive || MovementPoseVersion==Pawn->GetGearPoseVersion()) return;
+    MovementPoseVersion=Pawn->GetGearPoseVersion();
+    FVector Bones[2];
+    if (!ReadHandBones(Bones)) return;
+    const int32 Phase=Pawn->GetHandReachPhase();
+    const auto& Sim=Pawn->Simulation();
+    if (Phase<0 || Phase>2 || Sim.State().phase!=vf::ClimbPhase::Climbing)
+    { Finish(false,TEXT("Unexpected phase while measuring a hand reach.")); return; }
+
+    ++MovementPhaseSamples[Phase];
+    const int32 Left=Pawn->GetHandSupportRow(0), Right=Pawn->GetHandSupportRow(1);
+    bMovementHadSupport &= Left!=INDEX_NONE || Right!=INDEX_NONE;
+    for (int32 Hand=0; Hand<2; ++Hand)
+    {
+        const int32 SupportRow=Hand==0?Left:Right;
+        if (SupportRow!=INDEX_NONE)
+            MovementGripError=FMath::Max(MovementGripError,WorldGripError(Hand,SupportRow,Bones[Hand]));
+        if (Phase==1 && Hand!=MovementLead && MovementStartRows[Hand]!=INDEX_NONE)
+            MovementPlantedError=FMath::Max(MovementPlantedError,FVector::Distance(Bones[Hand],MovementStarts[Hand]));
+        if (Phase==0)
+            MovementFinalError=FMath::Max(MovementFinalError,FVector::Distance(Bones[Hand],MovementGoals[Hand]));
+    }
+    if (Phase>0)
+    {
+        const int32 Moving=Phase==1?MovementLead:1-MovementLead;
+        if (FVector::Distance(Bones[Moving],MovementStarts[Moving])>2 &&
+            FVector::Distance(Bones[Moving],MovementGoals[Moving])>2)
+            ++MovementIntermediateSamples[Phase-1];
+    }
+    else
+    {
+        bObservedSplitGrip |= Left!=INDEX_NONE && Right!=INDEX_NONE && Left!=Right;
+        CompleteMovementProbe();
+    }
+}
+
+bool AFerrataPlaytest::CompleteMovementProbe(bool bInterrupted)
+{
+    const auto& State=Pawn->Simulation().State();
+    const double Duration=State.elapsed-MovementCommandElapsed;
+    const int32 Left=Pawn->GetHandSupportRow(0), Right=Pawn->GetHandSupportRow(1);
+    const bool bReached=!bMovementExpectedReach || (MovementPhaseSamples[1]>0 && MovementIntermediateSamples[0]>0);
+    const bool bValid=bReached && bMovementHadSupport && MovementPlantedError<=1.0 && MovementGripError<=1.0
+        && (bInterrupted || (MovementFinalError<=1.0 && Duration<=0.60 && (Left==State.row || Right==State.row)));
+    TSharedRef<FJsonObject> Check=MakeShared<FJsonObject>();
+    Check->SetStringField(TEXT("name"),MovementName);
+    Check->SetBoolField(TEXT("passed"),bValid);
+    Check->SetBoolField(TEXT("interruptedIntentionally"),bInterrupted);
+    Check->SetBoolField(TEXT("reachNeeded"),bMovementExpectedReach);
+    Check->SetBoolField(TEXT("supportAtEverySample"),bMovementHadSupport);
+    Check->SetNumberField(TEXT("leadHand"),MovementLead);
+    Check->SetNumberField(TEXT("leftSupportRow"),Left);
+    Check->SetNumberField(TEXT("rightSupportRow"),Right);
+    Check->SetNumberField(TEXT("secondsSincePreviousCommand"),MovementCommandInterval);
+    Check->SetNumberField(TEXT("observedDurationSeconds"),Duration);
+    Check->SetNumberField(TEXT("reachSamples"),MovementPhaseSamples[1]);
+    Check->SetNumberField(TEXT("matchSamples"),MovementPhaseSamples[2]);
+    Check->SetNumberField(TEXT("reachIntermediateSamples"),MovementIntermediateSamples[0]);
+    Check->SetNumberField(TEXT("matchIntermediateSamples"),MovementIntermediateSamples[1]);
+    Check->SetNumberField(TEXT("maxPlantedHandErrorCm"),MovementPlantedError);
+    Check->SetNumberField(TEXT("maxSupportedRungErrorCm"),MovementGripError);
+    if (!bInterrupted) Check->SetNumberField(TEXT("finalLandingErrorCm"),MovementFinalError);
+    MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
+    bMovementProbeActive=false;
+    if (!bValid) Finish(false,FString::Printf(TEXT("Skinned hand movement check failed: %s. See movementChecks."),*MovementName));
+    return bValid;
+}
+
+bool AFerrataPlaytest::CheckSettledHands(const TCHAR* Name)
+{
+    FVector Bones[2];
+    if (!ReadHandBones(Bones)) return false;
+    const auto& Sim=Pawn->Simulation();
+    const int32 Left=Pawn->GetHandSupportRow(0), Right=Pawn->GetHandSupportRow(1);
+    const double Error=FMath::Max(WorldGripError(0,Left,Bones[0]),WorldGripError(1,Right,Bones[1]));
+    const bool bValid=Sim.State().phase==vf::ClimbPhase::Climbing && Pawn->GetHandReachPhase()==0
+        && Error<=1.0 && (Left==Sim.State().row || Right==Sim.State().row);
+    TSharedRef<FJsonObject> Check=MakeShared<FJsonObject>();
+    Check->SetStringField(TEXT("name"),Name);
+    Check->SetBoolField(TEXT("passed"),bValid);
+    Check->SetNumberField(TEXT("maxSettledBoneErrorCm"),Error);
+    Check->SetNumberField(TEXT("leftSupportRow"),Left);
+    Check->SetNumberField(TEXT("rightSupportRow"),Right);
+    MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
+    if (!bValid) Finish(false,FString::Printf(TEXT("Hands missed their actual staple after %s."),Name));
+    return bValid;
+}
+
+bool AFerrataPlaytest::CaptureMovementVisual(const TCHAR* Prefix, bool& bLeadCaptured, bool& bFollowerCaptured)
+{
+    // Visual-only pass: capture stalls never affect the completed movement measurements.
+    const int32 Phase = Pawn->GetHandReachPhase();
+    const double Elapsed = Pawn->Simulation().State().elapsed - MovementVisualStarted;
+    if (Phase == 1 && Elapsed >= 0.07 && !bLeadCaptured)
+    {
+        Capture(*(FString(Prefix) + TEXT("_reach")));
+        bLeadCaptured = true;
+    }
+    else if (Phase == 2 && Elapsed >= 0.25 && !bFollowerCaptured)
+    {
+        Capture(*(FString(Prefix) + TEXT("_match")));
+        bFollowerCaptured = true;
+    }
+    return Phase == 0 && Now >= NextActionAt;
+}
+
+bool AFerrataPlaytest::CheckNeutralRungVisibility(const TCHAR* Name)
+{
+    const auto& State = Pawn->Simulation().State();
+    APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+    const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>();
+    int32 Width = 0, Height = 0;
+    if (Controller) Controller->GetViewportSize(Width, Height);
+    const FRotator View = Camera ? Camera->GetComponentRotation() : FRotator::ZeroRotator;
+    const FRotator Focus=Pawn->RouteView();
+    bool bValid = Controller && Camera && Width > 0 && Height > 0
+        && State.phase == vf::ClimbPhase::Climbing && Pawn->GetHandReachPhase() == 0
+        && FMath::Abs(FRotator::NormalizeAxis(View.Yaw-Focus.Yaw)) <= 0.25
+        && FMath::Abs(FRotator::NormalizeAxis(View.Pitch-Focus.Pitch)) <= 0.5;
+    TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
+    Check->SetStringField(TEXT("name"), Name);
+    Check->SetNumberField(TEXT("heldRow"), State.row);
+    Check->SetNumberField(TEXT("viewportWidth"), Width);
+    Check->SetNumberField(TEXT("viewportHeight"), Height);
+    Check->SetNumberField(TEXT("cameraYawDegrees"), View.Yaw);
+    Check->SetNumberField(TEXT("cameraPitchDegrees"), View.Pitch);
+    const double RequiredTopMargin = Height * (50.0 / 1080.0);
+    Check->SetNumberField(TEXT("requiredTopMarginPixels"), RequiredTopMargin);
+    Check->SetNumberField(TEXT("requiredTopMarginNormalized"), 50.0 / 1080.0);
+    TArray<TSharedPtr<FJsonValue>> Centers;
+    for (int32 Offset = 0; Offset <= 1; ++Offset)
+    {
+        const vf::Hold* Hold = Pawn->Simulation().GetHold(State.row+Offset);
+        FVector2D Pixel = FVector2D::ZeroVector;
+        // BuildRoute places the horizontal grip center exactly at Hold.position.
+        const bool bProjected = Hold && Controller && Controller->ProjectWorldLocationToScreen(
+            FVector(Hold->position.x, Hold->position.y, Hold->position.z), Pixel);
+        const bool bInside = bProjected && Pixel.X >= 0 && Pixel.X < Width && Pixel.Y >= 0 && Pixel.Y < Height;
+        const bool bTopMargin = bInside && Pixel.Y >= RequiredTopMargin;
+        const bool bSafe = Hold && Hold->kind != vf::HoldKind::Missing;
+        bValid &= bSafe && bInside && bTopMargin;
+        TSharedRef<FJsonObject> Center = MakeShared<FJsonObject>();
+        Center->SetNumberField(TEXT("row"), State.row+Offset);
+        Center->SetNumberField(TEXT("screenX"), Pixel.X);
+        Center->SetNumberField(TEXT("screenY"), Pixel.Y);
+        Center->SetNumberField(TEXT("normalizedScreenY"), Height > 0 ? Pixel.Y / Height : 0);
+        Center->SetBoolField(TEXT("safeRungPresent"), bSafe);
+        Center->SetBoolField(TEXT("projectedInsideViewport"), bInside);
+        Center->SetBoolField(TEXT("hasRequiredTopMargin"), bTopMargin);
+        Centers.Add(MakeShared<FJsonValueObject>(Center));
+    }
+    Check->SetBoolField(TEXT("passed"), bValid);
+    Check->SetArrayField(TEXT("gripCenters"), Centers);
+    Check->SetStringField(TEXT("limitation"), TEXT("Projection of two safe rung grip centers in the actual neutral settled view, with at least 50/1080 viewport-height top margin; does not establish freedom from geometry, hands or HUD occlusion."));
+    RungViewportChecks.Add(MakeShared<FJsonValueObject>(Check));
+    if (!bValid) Finish(false, TEXT("Neutral settled camera did not project both held and next safe rung grip centers inside the viewport with the required top margin."));
+    return bValid;
+}
+
+void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
+{
+    FVector Bones[2];
+    if (!ReadHandBones(Bones)) return;
+    ClipProbeName = Name;
+    ClipProbeIndex = Index;
+    ClipProbeMesh = nullptr;
+    TArray<UProceduralMeshComponent*> Meshes;
+    Pawn->GetComponents(Meshes);
+    const FName MeshName(*FString::Printf(TEXT("Carabiner%d"), Index));
+    for (UProceduralMeshComponent* Mesh : Meshes)
+        if (Mesh->GetFName() == MeshName) ClipProbeMesh = Mesh;
+    if (!ClipProbeMesh)
+    { Finish(false, TEXT("Clip probe could not find the actual generated carabiner mesh.")); return; }
+    ClipProbeStartPose = Pawn->GetClipWorldPose(Index);
+    ClipProbeStartBone = Bones[Index];
+    ClipProbeSupportBone = Bones[1-Index];
+    ClipProbePoseVersion = Pawn->GetGearPoseVersion();
+    ClipProbeStarted = Pawn->Simulation().State().elapsed;
+    for (int32& Count : ClipPhaseSamples) Count = 0;
+    ClipFirstPoseJump = ClipFirstRotationJump = ClipFirstHandStep = 0;
+    ClipContactError = ClipSupportError = ClipMaxGateAngle = ClipCarryTravel = 0;
+    ClipMaxGateSeparation = ClipFinalGateSeparation = 0;
+    ClipGateGeometrySamples = 0;
+    ClipMaxThumbGap = ClipMaxThumbPenetration = 0;
+    ClipPreviousThumbLocal.Reset();
+    ClipPreviousThumbElapsed = ClipMaxThumbLocalStep = ClipMaxThumbLocalSpeed = 0;
+    ClipThumbContinuitySamples = 0;
+    ClipThumbSurfaceSamples = ClipThumbPatchTriangles = 0;
+    ClipThumbPoseDiagnostics.Reset();
+    ClipWorstThumbPose.Reset();
+    bClipOtherAttached = true;
+    const bool bWasAttached = Pawn->Simulation().State().clips[Index] >= 0;
+    Input(Name, Index == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+    if ((Pawn->Simulation().State().clips[Index] >= 0) == bWasAttached || Pawn->Simulation().State().clips[1-Index] < 0)
+    { Finish(false, TEXT("Clip visual probe did not change the logical attachment immediately while retaining the other clip.")); return; }
+    bClipProbeActive = true;
+}
+
+void AFerrataPlaytest::SampleClipProbe()
+{
+    if (!bClipProbeActive || Pawn->GetGearPoseVersion() == ClipProbePoseVersion) return;
+    ClipProbePoseVersion = Pawn->GetGearPoseVersion();
+    FVector Bones[2];
+    if (!ReadHandBones(Bones)) return;
+    const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
+    const int32 Phase = Pawn->GetClipVisualPhase(ClipProbeIndex);
+    const FProcMeshSection* Gate = ClipProbeMesh->GetProcMeshSection(1);
+    const FProcMeshSection* Body = ClipProbeMesh->GetProcMeshSection(0);
+    // Tube emits ten vertices per ring. The body's first ring is the gate's closed top.
+    if (!Gate || !Body || Gate->ProcVertexBuffer.Num() != 20 || Body->ProcVertexBuffer.Num() < 20)
+    { Finish(false, TEXT("Clip probe requires the generated gate's two rings and the body's closed-top ring.")); return; }
+    FVector GateTip = FVector::ZeroVector, ClosedTop = FVector::ZeroVector;
+    for (int32 Vertex = 0; Vertex < 10; ++Vertex)
+    {
+        GateTip += FVector(Gate->ProcVertexBuffer[10+Vertex].Position);
+        ClosedTop += FVector(Body->ProcVertexBuffer[Vertex].Position);
+    }
+    GateTip = Clip.TransformPosition(GateTip / 10);
+    ClosedTop = Clip.TransformPosition(ClosedTop / 10);
+    const double GateSeparation = FVector::Distance(GateTip, ClosedTop);
+    ++ClipGateGeometrySamples;
+    ClipFinalGateSeparation = GateSeparation;
+    const bool bFirst = ClipPhaseSamples[0]+ClipPhaseSamples[1]+ClipPhaseSamples[2]+ClipPhaseSamples[3] == 0;
+    if (bFirst)
+    {
+        ClipFirstPoseJump = FVector::Distance(Clip.GetLocation(), ClipProbeStartPose.GetLocation());
+        ClipFirstRotationJump = FMath::RadiansToDegrees(Clip.GetRotation().AngularDistance(ClipProbeStartPose.GetRotation()));
+        ClipFirstHandStep = FVector::Distance(Bones[ClipProbeIndex], ClipProbeStartBone);
+    }
+    ++ClipPhaseSamples[Phase];
+    ClipSupportError = FMath::Max(ClipSupportError, FVector::Distance(Bones[1-ClipProbeIndex], ClipProbeSupportBone));
+    bClipOtherAttached &= Pawn->Simulation().State().clips[1-ClipProbeIndex] >= 0;
+    if (Phase == 2)
+    {
+        // Mirror the measured middle-knuckle offset for the two imported hands.
+        const FVector Spine = Clip.TransformPosition(FVector(0,-3.1,0));
+        const FVector Expected = Spine + Clip.GetRotation().RotateVector(FVector(-2.8,ClipProbeIndex == 0 ? 0.6 : -0.6,0));
+        ClipContactError = FMath::Max(ClipContactError, FVector::Distance(Bones[ClipProbeIndex], Expected));
+        ClipMaxGateAngle = FMath::Max(ClipMaxGateAngle, static_cast<double>(Pawn->GetClipGateAngle(ClipProbeIndex)));
+        ClipMaxGateSeparation = FMath::Max(ClipMaxGateSeparation, GateSeparation);
+        ClipCarryTravel = FMath::Max(ClipCarryTravel, FVector::Distance(Clip.GetLocation(), ClipProbeStartPose.GetLocation()));
+        UFerrataClimberArms* Arms = Pawn->FindComponentByClass<UFerrataClimberArms>();
+        TArray<FVector> Pad;
+        FFerrataThumbDiagnostic ThumbDiagnostic;
+        const FProcMeshSection* Sleeve = ClipProbeMesh->GetProcMeshSection(2);
+        if (!Arms || !Arms->GetThumbPadTriangles(ClipProbeIndex,Pad,&ThumbDiagnostic) || !Sleeve || Sleeve->ProcVertexBuffer.Num() != 20)
+        { Finish(false, TEXT("Thumb surface check needs imported LOD0 CPU pad triangles and generated gate sleeve; rerun the arms importer.")); return; }
+        const double ThumbElapsed = Pawn->Simulation().State().elapsed;
+        TArray<FVector> LocalPad;
+        for (const FVector& Point : Pad) LocalPad.Add(Clip.InverseTransformPosition(Point));
+        double LocalStep = 0;
+        const double PoseInterval = ThumbElapsed-ClipPreviousThumbElapsed;
+        if (ClipPreviousThumbLocal.Num() == LocalPad.Num() && PoseInterval > 0.001)
+        {
+            for (int32 I = 0; I < LocalPad.Num(); ++I)
+                LocalStep = FMath::Max(LocalStep,FVector::Distance(LocalPad[I],ClipPreviousThumbLocal[I]));
+            ClipMaxThumbLocalStep = FMath::Max(ClipMaxThumbLocalStep,LocalStep);
+            ClipMaxThumbLocalSpeed = FMath::Max(ClipMaxThumbLocalSpeed,LocalStep/PoseInterval);
+            ++ClipThumbContinuitySamples;
+        }
+        ClipPreviousThumbLocal = MoveTemp(LocalPad);
+        ClipPreviousThumbElapsed = ThumbElapsed;
+        double Gap = TNumericLimits<double>::Max();
+        FVector SleeveStart = FVector::ZeroVector, SleeveEnd = FVector::ZeroVector;
+        for (int32 I = 0; I < 10; ++I)
+        {
+            SleeveStart += FVector(Sleeve->ProcVertexBuffer[I].Position);
+            SleeveEnd += FVector(Sleeve->ProcVertexBuffer[I+10].Position);
+        }
+        SleeveStart = Clip.TransformPosition(SleeveStart/10);
+        SleeveEnd = Clip.TransformPosition(SleeveEnd/10);
+        const double Radius = FVector::Distance(Clip.TransformPosition(FVector(Sleeve->ProcVertexBuffer[0].Position)),SleeveStart);
+        const FVector SleeveAxis = SleeveEnd-SleeveStart;
+        const auto MeasurePenetration = [this,&SleeveStart,&SleeveAxis,Radius](const FVector& Point) {
+            const double Along = FVector::DotProduct(Point-SleeveStart,SleeveAxis)/SleeveAxis.SizeSquared();
+            if (Along < 0 || Along > 1) return;
+            const double Depth = FMath::Max(0.0,Radius-FVector::Distance(Point,SleeveStart+Along*SleeveAxis));
+            ClipMaxThumbPenetration = FMath::Max(ClipMaxThumbPenetration,Depth);
+        };
+        for (int32 P = 0; P+2 < Pad.Num(); P += 3)
+        {
+            MeasurePenetration((Pad[P]+Pad[P+1]+Pad[P+2])/3);
+            for (int32 I = 0; I < 3; ++I)
+            {
+                MeasurePenetration(Pad[P+I]);
+                MeasurePenetration((Pad[P+I]+Pad[P+(I+1)%3])*0.5);
+            }
+            for (int32 T = 0; T+2 < Sleeve->ProcIndexBuffer.Num(); T += 3)
+            {
+                FVector Triangle[3];
+                for (int32 I = 0; I < 3; ++I)
+                    Triangle[I] = Clip.TransformPosition(FVector(Sleeve->ProcVertexBuffer[Sleeve->ProcIndexBuffer[T+I]].Position));
+                Gap = FMath::Min(Gap,TriangleSurfaceDistance(&Pad[P],Triangle));
+            }
+        }
+        TSharedRef<FJsonObject> Pose = MakeShared<FJsonObject>();
+        const auto PointField = [&Pose](const TCHAR* Name, const FVector& Point) {
+            TSharedRef<FJsonObject> Value = MakeShared<FJsonObject>();
+            Value->SetNumberField(TEXT("x"),Point.X); Value->SetNumberField(TEXT("y"),Point.Y); Value->SetNumberField(TEXT("z"),Point.Z);
+            Pose->SetObjectField(Name,Value);
+        };
+        PointField(TEXT("solverPadCm"),ThumbDiagnostic.SolverPad);
+        PointField(TEXT("ueDefaultSkinnedPadCm"),ThumbDiagnostic.DefaultSkinnedPad);
+        PointField(TEXT("ueExplicitCurrentMatricesPadCm"),ThumbDiagnostic.ExplicitSkinnedPad);
+        PointField(TEXT("solverTargetCm"),ThumbDiagnostic.Target);
+        PointField(TEXT("wristCm"),ThumbDiagnostic.Wrist);
+        PointField(TEXT("thumbBaseCm"),ThumbDiagnostic.ThumbBase);
+        PointField(TEXT("gateSleeveStartCm"),SleeveStart);
+        PointField(TEXT("gateSleeveEndCm"),SleeveEnd);
+        Pose->SetNumberField(TEXT("gateSleeveRadiusCm"),Radius);
+        Pose->SetNumberField(TEXT("surfaceGapCm"),Gap);
+        Pose->SetNumberField(TEXT("clipRelativeThumbVertexStepCm"),LocalStep);
+        Pose->SetNumberField(TEXT("thumbPoseIntervalSeconds"),ClipThumbContinuitySamples > 0 ? PoseInterval : 0);
+        Pose->SetNumberField(TEXT("secondsSinceCommand"),Pawn->Simulation().State().elapsed-ClipProbeStarted);
+        Pose->SetNumberField(TEXT("maxSolverVsDefaultSkinningCm"),ThumbDiagnostic.SolverVsDefaultCm);
+        Pose->SetNumberField(TEXT("maxExplicitVsDefaultSkinningCm"),ThumbDiagnostic.ExplicitVsDefaultCm);
+        Pose->SetNumberField(TEXT("maxSolverVsExplicitSkinningCm"),ThumbDiagnostic.SolverVsExplicitCm);
+        Pose->SetNumberField(TEXT("maxBonePoseDifferenceCm"),ThumbDiagnostic.BonePositionDifferenceCm);
+        Pose->SetNumberField(TEXT("maxBonePoseDifferenceDegrees"),ThumbDiagnostic.BoneRotationDifferenceDegrees);
+        Pose->SetNumberField(TEXT("maxInverseBindMatrixDifference"),ThumbDiagnostic.InverseBindDifference);
+        Pose->SetNumberField(TEXT("thumbBaseToTargetCm"),ThumbDiagnostic.BaseToTargetCm);
+        Pose->SetNumberField(TEXT("thumbChainLengthCm"),ThumbDiagnostic.ChainLengthCm);
+        Pose->SetNumberField(TEXT("solverPadToTargetCm"),FVector::Distance(ThumbDiagnostic.SolverPad,ThumbDiagnostic.Target));
+        TArray<TSharedPtr<FJsonValue>> Angles;
+        for (double Angle : {ThumbDiagnostic.Angles.X,ThumbDiagnostic.Angles.Y,ThumbDiagnostic.Angles.Z,ThumbDiagnostic.Angles.W})
+            Angles.Add(MakeShared<FJsonValueNumber>(Angle));
+        Pose->SetArrayField(TEXT("boundedThumbAnglesDegrees"),Angles);
+        ClipThumbPoseDiagnostics.Add(MakeShared<FJsonValueObject>(Pose));
+        if (!ClipWorstThumbPose || Gap >= ClipMaxThumbGap) ClipWorstThumbPose = Pose;
+        ClipMaxThumbGap = FMath::Max(ClipMaxThumbGap,Gap);
+        ClipThumbPatchTriangles = Pad.Num()/3;
+        ++ClipThumbSurfaceSamples;
+    }
+    if (Phase == 0) CompleteClipProbe();
+}
+
+bool AFerrataPlaytest::CompleteClipProbe(bool bInterrupted)
+{
+    const double Duration = Pawn->Simulation().State().elapsed - ClipProbeStarted;
+    const bool bValid = ClipPhaseSamples[1] > 0 && ClipPhaseSamples[2] >= 2
+        && ClipFirstPoseJump <= 0.5 && ClipFirstRotationJump <= 0.5 && ClipFirstHandStep <= 12
+        && ClipContactError <= 1 && ClipSupportError <= 1 && bClipOtherAttached
+        && ClipMaxGateAngle > 10 && ClipCarryTravel > 5 && ClipMaxGateSeparation > 1 && ClipGateGeometrySamples >= 2
+        && ClipThumbSurfaceSamples >= 2 && ClipMaxThumbGap <= 0.5 && ClipMaxThumbPenetration <= 0.2
+        && (bInterrupted || (ClipPhaseSamples[3] > 0 && Duration <= 0.75 && ClipFinalGateSeparation <= 0.1));
+    TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
+    Check->SetStringField(TEXT("name"), ClipProbeName);
+    Check->SetNumberField(TEXT("clipIndex"), ClipProbeIndex);
+    Check->SetBoolField(TEXT("passed"), bValid);
+    Check->SetBoolField(TEXT("interruptedByRepeatInput"), bInterrupted);
+    Check->SetNumberField(TEXT("firstClipPoseJumpCm"), ClipFirstPoseJump);
+    Check->SetNumberField(TEXT("firstClipRotationJumpDegrees"), ClipFirstRotationJump);
+    Check->SetNumberField(TEXT("firstHandPoseStepCm"), ClipFirstHandStep);
+    Check->SetNumberField(TEXT("maxCarryKnuckleErrorCm"), ClipContactError);
+    Check->SetNumberField(TEXT("maxPlantedOtherHandErrorCm"), ClipSupportError);
+    Check->SetBoolField(TEXT("otherClipStayedAttached"), bClipOtherAttached);
+    Check->SetNumberField(TEXT("carryPoseSamples"), ClipPhaseSamples[2]);
+    Check->SetNumberField(TEXT("maxGateAngleDegrees"), ClipMaxGateAngle);
+    Check->SetNumberField(TEXT("maxGeneratedGateOpeningCm"), ClipMaxGateSeparation);
+    Check->SetNumberField(TEXT("finalGeneratedGateGapCm"), ClipFinalGateSeparation);
+    Check->SetNumberField(TEXT("generatedGatePoseSamples"), ClipGateGeometrySamples);
+    Check->SetNumberField(TEXT("maxThumbPadSurfaceGapCm"), ClipMaxThumbGap);
+    Check->SetNumberField(TEXT("maxSampledThumbPadPenetrationCm"), ClipMaxThumbPenetration);
+    Check->SetNumberField(TEXT("maxClipRelativeThumbVertexStepCm"),ClipMaxThumbLocalStep);
+    Check->SetNumberField(TEXT("maxClipRelativeThumbVertexSpeedCmPerSecond"),ClipMaxThumbLocalSpeed);
+    Check->SetNumberField(TEXT("thumbContinuityIntervals"),ClipThumbContinuitySamples);
+    Check->SetStringField(TEXT("thumbContinuityLimitation"),TEXT("Observed displacement of matching imported skin vertices between carry poses in carabiner coordinates; excludes rigid clip transport. Diagnostic only until a motion bound is calibrated; does not measure reach/return or unsampled frames."));
+    Check->SetNumberField(TEXT("thumbSurfacePoseSamples"), ClipThumbSurfaceSamples);
+    Check->SetNumberField(TEXT("thumbPadTriangleCount"), ClipThumbPatchTriangles);
+    Check->SetArrayField(TEXT("thumbPoseDiagnostics"),ClipThumbPoseDiagnostics);
+    if (ClipWorstThumbPose) Check->SetObjectField(TEXT("thumbWorstGapPose"),ClipWorstThumbPose);
+    Check->SetStringField(TEXT("thumbPatchSelection"), TEXT("Imported LOD0: thumb3 weight >= .5, distal segment fraction .25 to 1.25, reference normal facing the palm; no synthetic contact vertices."));
+    Check->SetNumberField(TEXT("carryTravelCm"), ClipCarryTravel);
+    Check->SetNumberField(TEXT("observedDurationSeconds"), Duration);
+    Check->SetStringField(TEXT("limitation"), TEXT("Knuckle/spine and generated-gate checks plus selective UE CPU-skinned thumb-pad triangles versus generated sleeve triangles. Gap is triangle-to-triangle; penetration samples pad vertices, edge midpoints and triangle centers against the sleeve radius, not a full mesh collision proof. Logical attachment changes immediately."));
+    MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
+    bClipProbeActive = false;
+    if (!bValid)
+    {
+        // Preserve the failed measured result, then replay visually without collecting more quantitative samples.
+        ClipFailureMessage = FString::Printf(TEXT("Clip visual contact/continuity check failed: %s"), *ClipProbeName);
+        Input(TEXT("inspect_gear_for_failed_thumb_visual"),&AFerrataPawn::InspectGear);
+        Input(TEXT("restore_clip_for_failed_thumb_replay"),ClipProbeIndex == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+        NextActionAt = Now+0.7;
+        ClipFailureVisualStep = 1;
+    }
+    return bValid;
+}
+
+void AFerrataPlaytest::DriveMovement()
+{
+    if (ClipFailureVisualStep > 0)
+    {
+        if (ClipFailureVisualStep == 1 && Now >= NextActionAt)
+        {
+            Input(TEXT("reproduce_failed_thumb_transfer_visual_only"),ClipProbeIndex == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+            ClipFailureVisualStarted = Pawn->Simulation().State().elapsed;
+            ClipFailureVisualStep = 2;
+        }
+        else if (ClipFailureVisualStep == 2 && Pawn->GetClipVisualPhase(ClipProbeIndex) == 2
+            && Pawn->Simulation().State().elapsed-ClipFailureVisualStarted >= 0.29)
+        {
+            Capture(TEXT("04_thumb_contact_failure_carry"));
+            ClipFailureVisualStep = 3;
+        }
+        else if ((ClipFailureVisualStep == 3 || ClipFailureVisualStep == 2) && Now >= NextActionAt)
+            Finish(false,ClipFailureMessage);
+        return;
+    }
+    if (!bMovementInitialized)
+    {
+        if (Now < NextActionAt || !CheckSettledHands(TEXT("initial_staple_grip"))) return;
+        bMovementInitialized = true;
+    }
+    if (MovementStep == 3 && bMovementProbeActive && MovementIntermediateSamples[0] > 0)
+    {
+        if (!CompleteMovementProbe(true)) return;
+        Input(TEXT("release_during_hand_reach"), &AFerrataPawn::ReleaseHold);
+        MovementStep = 4;
+        return;
+    }
+    if (MovementStep == 9 && MovementRapidCount < EarlyVisibilityRow
+        && Pawn->Simulation().State().elapsed - MovementCommandElapsed >= 0.25)
+    {
+        if (bMovementProbeActive && !CompleteMovementProbe(true)) return;
+        const FString Name = FString::Printf(TEXT("sustained_up_%d"), MovementRapidCount+1);
+        BeginMovementProbe(*Name, &AFerrataPawn::MoveUp);
+        ++MovementRapidCount;
+        return;
+    }
+    if (MovementStep == 11)
+    {
+        if (!CaptureMovementVisual(TEXT("04_movement"), bMovementLeadCaptured, bMovementFollowerCaptured)) return;
+        MovementStep = 12;
+    }
+    if (MovementStep == 18)
+    {
+        if (!CaptureMovementVisual(TEXT("04_neutral_up"), bNeutralUpCaptured[0], bNeutralUpCaptured[1])) return;
+        MovementStep = 19;
+    }
+    if (MovementStep == 21)
+    {
+        if (!CaptureMovementVisual(TEXT("04_neutral_down"), bNeutralDownCaptured[0], bNeutralDownCaptured[1])) return;
+        MovementStep = 35;
+    }
+    if (MovementStep == 13 && Pawn->GetHandReachPhase() > 0
+        && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.07)
+    {
+        Input(TEXT("detach_left_during_reach"), &AFerrataPawn::ToggleLeftClip);
+        if (Pawn->Simulation().AttachedCount() != 1)
+        { Finish(false,TEXT("Clip-during-reach check did not preserve the other attachment.")); return; }
+        NextActionAt = Now + 0.08;
+        MovementStep = 14;
+        return;
+    }
+    if (MovementStep == 24 && bClipProbeActive && Pawn->GetClipVisualPhase(0) == 2
+        && ClipPhaseSamples[2] >= 2 && ClipMaxGateAngle >= 20)
+    {
+        if (!CompleteClipProbe(true)) return;
+        BeginClipProbe(TEXT("clip_repeat_retarget_continuity"));
+        MovementStep = 25;
+        return;
+    }
+    if (MovementStep == 27 && Pawn->GetClipVisualPhase(0) == 2
+        && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.29)
+    {
+        Capture(TEXT("04_clip_carry_contact"));
+        MovementStep = 28;
+        return;
+    }
+    if (MovementStep == 32 && Pawn->GetClipVisualPhase(1) == 2
+        && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.29)
+    {
+        Capture(TEXT("04_clip_right_carry_contact"));
+        MovementStep = 33;
+        return;
+    }
+    if (bMovementProbeActive || bClipProbeActive || Now < NextActionAt) return;
+    if (MovementStep == 0)
+    {
+        const TCHAR* Names[] = {TEXT("measure_up"), TEXT("measure_second_up"), TEXT("measure_down"), TEXT("measure_up_after_reversal")};
+        void (AFerrataPawn::*Commands[])() = {&AFerrataPawn::MoveUp, &AFerrataPawn::MoveUp, &AFerrataPawn::MoveDown, &AFerrataPawn::MoveUp};
+        if (MovementMove < 4)
+        {
+            BeginMovementProbe(Names[MovementMove], Commands[MovementMove]);
+            ++MovementMove;
+        }
+        else
+        {
+            BeginMovementProbe(TEXT("fall_interrupt_prefix_up"), &AFerrataPawn::MoveUp);
+            MovementStep = 3;
+        }
+    }
+    else if (MovementStep == 3)
+        Finish(false, TEXT("No intermediate pose observed before the fall-interruption check."));
+    else if (MovementStep == 4)
+    {
+        const auto& State = Pawn->Simulation().State();
+        if (State.phase == vf::ClimbPhase::Falling) return;
+        if (State.phase != vf::ClimbPhase::Arrested || Pawn->GetHandReachPhase() != 0 || State.falls != 1)
+        { Finish(false, TEXT("Fall did not cancel the staged reach and arrest safely.")); return; }
+        Input(TEXT("recover_after_interrupted_reach"), &AFerrataPawn::Recover);
+        MovementStep = 5;
+    }
+    else if (MovementStep == 5)
+    {
+        if (!CheckSettledHands(TEXT("recovery_resets_targets"))) return;
+        Input(TEXT("pause_before_restart"), &AFerrataPawn::Back);
+        MovementStep = 6;
+    }
+    else if (MovementStep == 6)
+    {
+        if (Pawn->Screen != EFerrataScreen::Paused) { Finish(false,TEXT("Expected pause before restart.")); return; }
+        Input(TEXT("return_to_courses"), &AFerrataPawn::Back);
+        MovementStep = 7;
+    }
+    else if (MovementStep == 7)
+    {
+        if (Pawn->Screen != EFerrataScreen::Courses) { Finish(false,TEXT("Expected courses before restart.")); return; }
+        Input(TEXT("restart_after_interrupted_reach"), &AFerrataPawn::Confirm);
+        MovementStep = 8;
+    }
+    else if (MovementStep == 8)
+    {
+        if (!CheckSettledHands(TEXT("restart_resets_targets"))) return;
+        const auto& State = Pawn->Simulation().State();
+        if (State.row != 0 || State.lean != 0 || State.falls != 0 || Pawn->Simulation().AttachedCount() != 2)
+        { Finish(false,TEXT("Restart did not restore initial simulation state.")); return; }
+        BeginMovementProbe(TEXT("sustained_up_1"), &AFerrataPawn::MoveUp);
+        MovementRapidCount = 1;
+        MovementStep = 9;
+    }
+    else if (MovementStep == 9)
+    {
+        if (MovementRapidCount != EarlyVisibilityRow)
+        { Finish(false,TEXT("Sustained input stopped before the required rapid advances.")); return; }
+        if (!CheckSettledHands(TEXT("sustained_inputs_settle_latest_hold"))) return;
+        const auto& State = Pawn->Simulation().State();
+        if (State.row != EarlyVisibilityRow || State.lean != 0 || State.falls != 0 || Pawn->Simulation().AttachedCount() != 2
+            || !bObservedSplitGrip)
+        { Finish(false,TEXT("Sustained-input checks ended at an unexpected simulation state.")); return; }
+        // Restart left the ordinary gameplay camera neutral; do not invoke gear inspection yet.
+        if (!CheckNeutralRungVisibility(TEXT("movement_early_neutral_rungs"))) return;
+        Capture(TEXT("04_neutral_settled_early"));
+        MovementStep = 17;
+    }
+    else if (MovementStep == 10)
+    {
+        if (const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>())
+        {
+            MovementInspectionView = Camera->GetComponentRotation();
+            bMovementInspectionViewObserved = FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Yaw-6)) <= 0.25
+                && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Pitch+22)) <= 0.5;
+        }
+        Input(TEXT("visual_reach_down"), &AFerrataPawn::MoveDown);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 11;
+    }
+    else if (MovementStep == 12)
+    {
+        const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>();
+        const FRotator View = Camera ? Camera->GetComponentRotation() : FRotator::ZeroRotator;
+        const FRotator Focus=Pawn->RouteView();
+        const bool bCameraReturned = Camera && bMovementInspectionViewObserved
+            && FMath::Abs(FRotator::NormalizeAxis(View.Yaw-Focus.Yaw)) <= 0.25
+            && FMath::Abs(FRotator::NormalizeAxis(View.Pitch-Focus.Pitch)) <= 0.5;
+        TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
+        Check->SetStringField(TEXT("name"), TEXT("movement_exits_inspection_camera"));
+        Check->SetBoolField(TEXT("passed"), bCameraReturned);
+        Check->SetNumberField(TEXT("inspectionYawDegrees"), MovementInspectionView.Yaw);
+        Check->SetNumberField(TEXT("inspectionPitchDegrees"), MovementInspectionView.Pitch);
+        Check->SetNumberField(TEXT("settledYawDegrees"), View.Yaw);
+        Check->SetNumberField(TEXT("settledPitchDegrees"), View.Pitch);
+        MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
+        if (!bCameraReturned)
+        { Finish(false,TEXT("Accepted movement did not return the actual camera from gear inspection to normal gameplay framing.")); return; }
+        Input(TEXT("start_reach_for_repeated_clip_input"), &AFerrataPawn::MoveDown);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 13;
+    }
+    else if (MovementStep == 13)
+        Finish(false,TEXT("Clip-during-reach check did not observe an active reach."));
+    else if (MovementStep == 14)
+    {
+        Input(TEXT("reattach_left_repeated_input"), &AFerrataPawn::ToggleLeftClip);
+        if (Pawn->Simulation().AttachedCount() != 2)
+        { Finish(false,TEXT("Repeated clip input did not restore both attachments.")); return; }
+        NextActionAt = Now + 0.7;
+        MovementStep = 15;
+    }
+    else if (MovementStep == 15)
+    {
+        if (!CheckSettledHands(TEXT("repeated_clip_during_reach_resets_targets"))) return;
+        Input(TEXT("return_to_visual_finish_hold"), &AFerrataPawn::MoveUp);
+        NextActionAt = Now + 0.7;
+        MovementStep = 16;
+    }
+    else if (MovementStep == 16)
+    {
+        if (!CheckSettledHands(TEXT("final_visual_hold_settled"))) return;
+        BeginClipProbe(TEXT("clip_detach_carry_contact"));
+        MovementStep = 22;
+    }
+    else if (MovementStep == 17)
+    {
+        Input(TEXT("neutral_visual_up"), &AFerrataPawn::MoveUp);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 18;
+    }
+    else if (MovementStep == 19)
+    {
+        Input(TEXT("neutral_visual_reversal"), &AFerrataPawn::MoveDown);
+        MovementStep = 20;
+    }
+    else if (MovementStep == 20)
+    {
+        Input(TEXT("neutral_visual_down"), &AFerrataPawn::MoveDown);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 21;
+    }
+    else if (MovementStep == 35)
+    {
+        if ((!bNeutralDownCaptured[0] && !bNeutralDownCaptured[1]) || (!bNeutralUpCaptured[0] && !bNeutralUpCaptured[1]))
+            Record(TEXT("neutral_visual_motion_frame_missing; measured_reach_checks_separate"));
+        Input(TEXT("return_to_inspection_start"),&AFerrataPawn::MoveUp);
+        MovementStep=36;
+    }
+    else if (MovementStep == 36)
+    {
+        Input(TEXT("inspect_gear_for_movement_visuals"), &AFerrataPawn::InspectGear);
+        MovementStep = 10;
+    }
+    else if (MovementStep == 22)
+    {
+        BeginClipProbe(TEXT("clip_attach_carry_contact"));
+        MovementStep = 23;
+    }
+    else if (MovementStep == 23)
+    {
+        BeginClipProbe(TEXT("clip_repeat_prefix_contact"));
+        MovementStep = 24;
+    }
+    else if (MovementStep == 24)
+        Finish(false, TEXT("Repeated clipping did not observe a carry pose before completion."));
+    else if (MovementStep == 25)
+    {
+        if (!CheckSettledHands(TEXT("clip_contact_checks_return_to_rung"))) return;
+        BeginClipProbe(TEXT("clip_right_detach_carry_contact"), 1);
+        MovementStep = 30;
+    }
+    else if (MovementStep == 30)
+    {
+        BeginClipProbe(TEXT("clip_right_attach_carry_contact"), 1);
+        MovementStep = 31;
+    }
+    else if (MovementStep == 31)
+    {
+        if (!CheckSettledHands(TEXT("clip_right_checks_return_to_rung"))) return;
+        Input(TEXT("inspect_gear_for_clip_visual"), &AFerrataPawn::InspectGear);
+        MovementStep = 26;
+    }
+    else if (MovementStep == 26)
+    {
+        Input(TEXT("visual_only_clip_detach"), &AFerrataPawn::ToggleLeftClip);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 27;
+    }
+    else if (MovementStep == 27)
+        Finish(false, TEXT("No carry pose observed for the separate clipping visual capture."));
+    else if (MovementStep == 28)
+    {
+        Input(TEXT("restore_clip_after_visual_capture"), &AFerrataPawn::ToggleLeftClip);
+        NextActionAt = Now + 0.7;
+        MovementStep = 29;
+    }
+    else if (MovementStep == 29)
+    {
+        if (!CheckSettledHands(TEXT("clip_visual_pass_return_to_rung"))) return;
+        Input(TEXT("visual_only_right_clip_detach"), &AFerrataPawn::ToggleRightClip);
+        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        MovementStep = 32;
+    }
+    else if (MovementStep == 32)
+        Finish(false, TEXT("No carry pose observed for the separate right clipping visual capture."));
+    else if (MovementStep == 33)
+    {
+        Input(TEXT("restore_right_clip_after_visual_capture"), &AFerrataPawn::ToggleRightClip);
+        NextActionAt = Now + 0.7;
+        MovementStep = 34;
+    }
+    else if (MovementStep == 34)
+    {
+        if (!CheckSettledHands(TEXT("clip_right_visual_pass_return_to_rung"))) return;
+        const auto& State = Pawn->Simulation().State();
+        Finish(State.row == EarlyVisibilityRow-1 && State.lean == 0 && State.falls == 0 && Pawn->Simulation().AttachedCount() == 2,
+            TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, clipping during movement and repeat-clip carry contact."));
+    }
+}
+
+bool AFerrataPlaytest::CheckInsectVisual(bool bActive)
+{
+    const auto* Environment = Cast<AFerrataEnvironment>(UGameplayStatics::GetActorOfClass(this, AFerrataEnvironment::StaticClass()));
+    if (!Environment) { Finish(false, TEXT("Missing environment during insect visual check.")); return false; }
+    TArray<UInstancedStaticMeshComponent*> Components;
+    Environment->GetComponents(Components);
+    int32 Checked = 0;
+    for (const auto* Component : Components)
+    {
+        const bool bBody = Component->GetFName() == TEXT("InsectBodies");
+        if (!bBody && Component->GetFName() != TEXT("InsectWings")) continue;
+        if (Component->GetInstanceCount() != (bActive ? (bBody ? 8 : 16) : 0)
+            || Component->IsVisible() != bActive)
+        { Finish(false, TEXT("Insect instances were missing during the warning or remained after it ended.")); return false; }
+        ++Checked;
+    }
+    if (Checked != 2) { Finish(false, TEXT("Missing insect body/wing components.")); return false; }
+    Record(bActive ? TEXT("insect_instances_visible") : TEXT("insect_instances_cleared"));
+    return true;
+}
+
+void AFerrataPlaytest::DriveClimb()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    if (Scenario == TEXT("ascent") && InsectDefenseStep == 2 && State.hazard == vf::HazardKind::None)
+    {
+        if (!CheckInsectVisual(false)) return;
+        if (State.phase != vf::ClimbPhase::Climbing || State.stamina < 99 || State.falls != 0
+            || State.message.rfind("INSECTS PASSED /", 0) != 0)
+        { Finish(false, TEXT("Tucking the face did not preserve grip through the insect encounter.")); return; }
+        Record(TEXT("insect_defense_preserved_grip"));
+        InsectDefenseStep = 3;
+    }
+    if (Scenario == TEXT("insects") && bHazardObserved && State.hazard == vf::HazardKind::None)
+    {
+        if (!CheckInsectVisual(false)) return;
+        Finish(State.phase == vf::ClimbPhase::Climbing && State.row == vf::ClimbSimulation::InsectRow
+            && State.falls == 0 && Sim.AttachedCount() == 2 && State.stamina >= 85 && State.stamina < 90
+            && State.message.rfind("INSECTS PASSED /", 0) == 0,
+            TEXT("Ignored the visible four-second insect warning: grip reduced, no arbitrary fall, both clips still attached."));
+        return;
+    }
+    if (Scenario == TEXT("ascent") && State.phase == vf::ClimbPhase::Climbing
+        && State.row == EarlyVisibilityRow && !bEarlyNeutralCaptured)
+    {
+        if (!CheckNeutralRungVisibility(TEXT("ascent_early_neutral_rungs"))) return;
+        Capture(TEXT("04_neutral_settled_early"));
+        bEarlyNeutralCaptured = true;
+        return;
+    }
+    if (Scenario == TEXT("fatal") && State.phase == vf::ClimbPhase::Dead)
+    {
+        const bool bExpected = ScenarioStep == 7 && bHazardObserved && Sim.AttachedCount() == 0
+            && State.falls == 1 && State.row == vf::ClimbSimulation::FirstMissingRow - 1
+            && State.message.find("FATAL IMPACT") != std::string::npos && State.fallDistance < 1000;
+        Finish(bExpected, bExpected
+            ? TEXT("Stood and climbed two staples with both clips detached. A later missing-rung misstep caused fatal terrain impact.")
+            : TEXT("Fatal-misstep result did not match the expected missing-rung fall with both clips detached."));
+        return;
+    }
+    if (Scenario == TEXT("ascent") && State.phase == vf::ClimbPhase::Complete)
+    {
+        Finish(bEarlyNeutralCaptured && State.condition==vf::AttemptCondition::Calm && State.falls==0
+            && Sim.AttachedCount()==2 && State.row==vf::ClimbSimulation::LastRow,
+            TEXT("Completed Camaleño with the leftward rock traverse, long reaches, five cable transfers and no falls."));
+        return;
+    }
+    if (State.phase == vf::ClimbPhase::Dead || State.phase == vf::ClimbPhase::Complete)
+    {
+        Finish(false, TEXT("Reached an unexpected terminal gameplay state."));
+        return;
+    }
+    if (State.phase == vf::ClimbPhase::Arrested)
+    {
+        if (Scenario==TEXT("wet"))
+        {
+            Finish(ScenarioStep==3 && bHazardObserved && State.falls==1 && Sim.AttachedCount()==2,
+                TEXT("A rested long reach crossed the wet gap. A fatigued reach back slipped and the cable caught the fall."));
+            return;
+        }
+        if (Scenario == TEXT("misstep"))
+        {
+            const bool bExpected = ScenarioStep == 2 && bHazardObserved && Sim.AttachedCount() == 2
+                && State.falls == 1 && State.row == vf::ClimbSimulation::FirstMissingRow - 1;
+            Finish(bExpected, bExpected
+                ? TEXT("A protected reach for the missing rung caused a fall that the lanyard arrested; no move to the missing hold succeeded.")
+                : TEXT("Protected misstep did not preserve the expected attachment, row and missing-rung failure evidence."));
+            return;
+        }
+        if (Scenario == TEXT("protected") && ScenarioStep == 1 && Sim.AttachedCount() > 0
+            && State.falls == 1 && State.row == ProtectedReleaseRow)
+        {
+            Capture(TEXT("04_fall_arrested"));
+            ScenarioStep = 2;
+            return;
+        }
+        if (Scenario == TEXT("protected") && ScenarioStep == 2)
+        {
+            Input(TEXT("recover_from_lanyard"), &AFerrataPawn::Recover);
+            ScenarioStep = 3;
+            return;
+        }
+        if ((Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall")) && bHazardObserved)
+        {
+            Finish(Sim.AttachedCount() > 0 && State.falls == 1, TEXT("Observed the warned hazard cause a fall and the attached lanyard arrest it."));
+            return;
+        }
+        Finish(false, TEXT("Unexpected fall arrest while navigating the intended safe route."));
+        return;
+    }
+    if (State.phase == vf::ClimbPhase::Falling)
+    {
+        if (Scenario == TEXT("ascent") || (ScenarioStep == 0 && !bHazardObserved))
+            Finish(false, TEXT("Unexpected fall before the scripted scenario trigger."));
+        else NextActionAt = Now + 0.1;
+        return;
+    }
+    if (Scenario == TEXT("protected") && ScenarioStep == 3)
+    {
+        Finish(State.phase == vf::ClimbPhase::Climbing && State.row == ProtectedReleaseRow && State.falls == 1,
+               TEXT("Protected fall arrested; recovery returned the climber to the sound hold."));
+        return;
+    }
+    if (Scenario == TEXT("protected") && State.row == ProtectedReleaseRow && ScenarioStep == 0)
+    {
+        Input(TEXT("release_protected_hold"), &AFerrataPawn::ReleaseHold);
+        ScenarioStep = 1;
+        return;
+    }
+    if (Scenario==TEXT("fatal") && (State.row>=vf::ClimbSimulation::FirstMissingRow-3 || ScenarioStep>0))
+    {
+        if (ScenarioStep==0)
+        {
+            Input(TEXT("detach_left_clip"),&AFerrataPawn::ToggleLeftClip);
+        }
+        else if (ScenarioStep==1)
+        {
+            Input(TEXT("detach_right_clip"),&AFerrataPawn::ToggleRightClip);
+            NextActionAt=Now+1.5;
+        }
+        else
+        {
+            if (Sim.AttachedCount()!=0 || State.falls!=0 || State.phase!=vf::ClimbPhase::Climbing)
+            { Finish(false,TEXT("The climber could not stay on the wall with both clips detached.")); return; }
+            if (ScenarioStep==2)
+                Input(TEXT("inspect_free_hanging_hooks"),&AFerrataPawn::InspectGear);
+            else if (ScenarioStep==3)
+                Capture(TEXT("04_standing_unclipped"));
+            else if (ScenarioStep<=5)
+            {
+                const int32 Previous=State.row;
+                MoveAlongRoute(TEXT("climb_sound_staple_unclipped"));
+                if (State.row!=Previous+1 || State.falls!=0 || State.phase!=vf::ClimbPhase::Climbing)
+                { Finish(false,TEXT("A sound move incorrectly failed solely because the clips were off.")); return; }
+            }
+            else if (ScenarioStep==6)
+            {
+                MoveAlongRoute(TEXT("reach_missing_rung_unprotected"));
+                bHazardObserved=State.phase==vf::ClimbPhase::Falling && State.row==vf::ClimbSimulation::FirstMissingRow-1
+                    && State.message.find("MISSING RUNG")!=std::string::npos;
+                if (!bHazardObserved) Finish(false,TEXT("The unprotected move did not trigger the expected missing-rung fall."));
+            }
+        }
+        ++ScenarioStep;
+        return;
+    }
+    if (Scenario==TEXT("wet") && (State.row>=vf::ClimbSimulation::FirstMissingRow-1 || ScenarioStep>0))
+    {
+        const int32 Gap=vf::ClimbSimulation::FirstMissingRow;
+        if (ScenarioStep==0)
+        {
+            if (State.condition!=vf::AttemptCondition::Wet || State.stamina<vf::ClimbSimulation::WetReachMinGrip)
+            { Finish(false,TEXT("Wet scenario did not start the long reach with rested grip.")); return; }
+            Capture(TEXT("04_wet_rock_warning"));
+            ScenarioStep=1;
+        }
+        else if (ScenarioStep==1)
+        {
+            const int32 Direction=Sim.GapLeanDirection(1);
+            if (State.lean!=Direction)
+                Input(TEXT("lean_before_wet_reach"),Direction<0?&AFerrataPawn::MoveLeft:&AFerrataPawn::MoveRight);
+            else
+            {
+                MoveAlongRoute(TEXT("rested_wet_reach_succeeds"));
+                if (State.phase!=vf::ClimbPhase::Climbing || State.row!=Gap+1)
+                { Finish(false,TEXT("Rested wet reach failed to cross the gap.")); return; }
+                ScenarioStep=2;
+            }
+        }
+        else if (ScenarioStep==2)
+        {
+            const bool bTired=State.stamina<vf::ClimbSimulation::WetReachMinGrip-1;
+            if (State.row==Gap+2)
+                MoveAlongRoute(TEXT("controlled_descent_to_test_grip"),-1);
+            else if (!bTired)
+                MoveAlongRoute(TEXT("repeat_move_without_rest"));
+            else if (State.lean!=Sim.GapLeanDirection(-1))
+                Input(TEXT("lean_back_for_tired_wet_reach"),Sim.GapLeanDirection(-1)<0?&AFerrataPawn::MoveLeft:&AFerrataPawn::MoveRight);
+            else
+            {
+                MoveAlongRoute(TEXT("low_grip_wet_reach_slips"),-1);
+                bHazardObserved=State.phase==vf::ClimbPhase::Falling && State.row==Gap+1
+                    && State.message.rfind("WET REACH /",0)==0;
+                if (!bHazardObserved) Finish(false,TEXT("Expected a wet-rock slip during the tired long reach."));
+                ScenarioStep=3;
+            }
+            NextActionAt=Now+0.255;
+        }
+        return;
+    }
+    if (Scenario == TEXT("misstep") && State.row == vf::ClimbSimulation::FirstMissingRow - 1)
+    {
+        if (State.clips[0] != 1 || State.clips[1] != 1)
+        {
+            Navigate(); // Complete the anchor transfer before testing the missing hold.
+            return;
+        }
+        if (ScenarioStep == 0)
+        {
+            Capture(TEXT("04_missing_rung_ahead"));
+            ScenarioStep = 1;
+        }
+        else if (ScenarioStep == 1)
+        {
+            MoveAlongRoute(TEXT("reach_missing_rung_protected"));
+            ScenarioStep = 2;
+            bHazardObserved = State.phase == vf::ClimbPhase::Falling && State.row == vf::ClimbSimulation::FirstMissingRow - 1
+                && State.message.find("MISSING RUNG") != std::string::npos;
+            if (!bHazardObserved) Finish(false, TEXT("The protected move did not trigger the expected missing-rung fall."));
+        }
+        return;
+    }
+    if (Scenario == TEXT("ascent") && State.row == vf::ClimbSimulation::AnchorPoints[1] && GearCaptureStep < 5)
+    {
+        if (GearCaptureStep == 0)
+        {
+            Input(TEXT("inspect_gear_at_anchor"), &AFerrataPawn::InspectGear);
+            GearCaptureStep = 1;
+        }
+        else if (GearCaptureStep == 1)
+        {
+            Capture(TEXT("04_gear_closed"));
+            GearCaptureStep = 2;
+        }
+        else if (GearCaptureStep == 2)
+        {
+            Input(TEXT("detach_left_for_visual_check"), &AFerrataPawn::ToggleLeftClip);
+            NextActionAt = Now + 0.25;
+            GearCaptureStep = 3;
+        }
+        else if (GearCaptureStep == 3)
+        {
+            if (State.clips[0] >= 0 || State.clips[1] < 0)
+            {
+                Finish(false, TEXT("Visual transfer check expected an open left clip and protected right clip."));
+                return;
+            }
+            Capture(TEXT("04_gear_left_open"));
+            GearCaptureStep = 4;
+        }
+        else if (State.clips[0] == 1 && State.clips[1] == 1)
+        {
+            Input(TEXT("finish_gear_inspection"), &AFerrataPawn::InspectGear);
+            GearCaptureStep = 5;
+        }
+        else Navigate();
+        return;
+    }
+    if (Scenario==TEXT("ascent") && State.row==vf::ClimbSimulation::AnchorPoints[2]+2 && !bTraverseCaptured)
+    {
+        if (!CheckSettledHands(TEXT("natural_rock_contacts_in_left_traverse"))) return;
+        Capture(TEXT("04_left_traverse_rock_grips"));
+        bTraverseCaptured=true;
+        return;
+    }
+    if (Scenario == TEXT("loose") && State.row == vf::ClimbSimulation::LooseRow)
+    {
+        if (!bHazardObserved)
+        {
+            if (State.looseSeconds <= 0) { Finish(false, TEXT("Expected the loose-rung warning before failure.")); return; }
+            bHazardObserved = true;
+            Capture(TEXT("04_loose_rung_warning"));
+        }
+        else NextActionAt = Now + 0.1;
+        return;
+    }
+    if (State.hazard != vf::HazardKind::None)
+    {
+        if (State.hazard == vf::HazardKind::Insects)
+        {
+            if (Scenario == TEXT("insects"))
+            {
+                if (!bHazardObserved)
+                {
+                    if (State.row != vf::ClimbSimulation::InsectRow || State.hazardSeconds <= 3.0)
+                    { Finish(false, TEXT("Insect warning was missing or too late at its route checkpoint.")); return; }
+                    if (!CheckInsectVisual(true)) return;
+                    bHazardObserved = true;
+                    Capture(TEXT("04_insect_warning"));
+                }
+                else NextActionAt = Now + 0.1;
+            }
+            else if (!State.braced)
+            {
+                Input(TEXT("tuck_face_for_insects"), &AFerrataPawn::Brace);
+                InsectDefenseStep = 1;
+            }
+            else if (Scenario == TEXT("ascent") && InsectDefenseStep == 1)
+            {
+                if (!CheckInsectVisual(true)) return;
+                Capture(TEXT("04_insect_face_tucked"));
+                InsectDefenseStep = 2;
+            }
+            else NextActionAt = Now + 0.1;
+            return;
+        }
+        const bool bDeliberateHit = (Scenario == TEXT("wind") && State.hazard == vf::HazardKind::Wind)
+            || (Scenario == TEXT("rockfall") && State.hazard == vf::HazardKind::Rockfall);
+        if (bDeliberateHit)
+        {
+            const int32 ExpectedRow = State.hazard == vf::HazardKind::Wind
+                ? vf::ClimbSimulation::WindRow : vf::ClimbSimulation::RockfallRow;
+            if (State.row != ExpectedRow)
+            { Finish(false, TEXT("Hazard warning appeared at an unexpected physical route checkpoint.")); return; }
+            if (!bHazardObserved)
+            {
+                bHazardObserved = true;
+                Capture(TEXT("04_hazard_warning"));
+            }
+            else NextActionAt = Now + 0.1;
+            return;
+        }
+        if (State.hazard == vf::HazardKind::Wind)
+        {
+            if (!State.braced) Input(TEXT("brace_for_wind"), &AFerrataPawn::Brace);
+            else NextActionAt = Now + 0.1;
+            return;
+        }
+        if (Sim.IsInRockfallPath())
+        {
+            const auto* Hold=Sim.GetHold(State.row);
+            const bool bLeanLeft=Hold && Hold->position.y<=State.rockfallCenterY;
+            Input(bLeanLeft?TEXT("lean_left_out_of_rockfall"):TEXT("lean_right_out_of_rockfall"),
+                bLeanLeft?&AFerrataPawn::MoveLeft:&AFerrataPawn::MoveRight);
+            return;
+        }
+        NextActionAt = Now + 0.1;
+        return;
+    }
+    if (!bMidpointCaptured && State.row >= vf::ClimbSimulation::LastRow / 2)
+    {
+        if (Scenario == TEXT("ascent") && !CheckNeutralRungVisibility(TEXT("ascent_midpoint_neutral_rungs"))) return;
+        bMidpointCaptured = true;
+        Capture(TEXT("04_mid_cliff"));
+        return;
+    }
+    if (Scenario == TEXT("ascent") && State.row >= vf::ClimbSimulation::LastRow / 2 && VistaCaptureStep < 5)
+    {
+        if (VistaCaptureStep == 0)
+        {
+            Input(TEXT("look_out_over_valley"), &AFerrataPawn::ViewVista);
+            VistaCaptureStep = 1;
+        }
+        else if (VistaCaptureStep == 1)
+        {
+            Capture(TEXT("04_valley_panorama"));
+            VistaCaptureStep = 2;
+        }
+        else if (VistaCaptureStep == 2)
+        {
+            APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+            const UCameraComponent* PlayerCamera = Pawn->FindComponentByClass<UCameraComponent>();
+            if (!Controller || !PlayerCamera)
+            { Finish(false, TEXT("Meadow visual review requires the current player camera.")); return; }
+            FActorSpawnParameters Params;
+            Params.Owner = this;
+            Params.ObjectFlags |= RF_Transient;
+            Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+            VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(PlayerCamera->GetComponentLocation(), FRotator(-30,-110,0), Params);
+            if (!VisualReviewCamera)
+            { Finish(false, TEXT("Could not create the temporary meadow visual-review camera.")); return; }
+            UCameraComponent* ReviewCamera = VisualReviewCamera->GetCameraComponent();
+            ReviewCamera->SetFieldOfView(PlayerCamera->FieldOfView);
+            ReviewCamera->SetAspectRatio(PlayerCamera->AspectRatio);
+            ReviewCamera->bConstrainAspectRatio = PlayerCamera->bConstrainAspectRatio;
+            ReviewCamera->PostProcessSettings = PlayerCamera->PostProcessSettings;
+            ReviewCamera->PostProcessBlendWeight = PlayerCamera->PostProcessBlendWeight;
+            Controller->SetViewTarget(VisualReviewCamera);
+            Record(TEXT("visual_review_camera_at_player_location_not_input_test"));
+            const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+            const FVector Location = PlayerCamera->GetComponentLocation();
+            Entry->SetNumberField(TEXT("cameraXcm"), Location.X);
+            Entry->SetNumberField(TEXT("cameraYcm"), Location.Y);
+            Entry->SetNumberField(TEXT("cameraZcm"), Location.Z);
+            Entry->SetNumberField(TEXT("yawDegrees"), -110);
+            Entry->SetNumberField(TEXT("pitchDegrees"), -30);
+            Entry->SetNumberField(TEXT("fieldOfViewDegrees"), PlayerCamera->FieldOfView);
+            NextActionAt = Now + 0.65;
+            VistaCaptureStep = 3;
+        }
+        else if (VistaCaptureStep == 3)
+        {
+            if (GEngine)
+            {
+                GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_CamalenoPNOA_Near"));
+                GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_ForestGround_BaseColor"));
+            }
+            Capture(TEXT("04_meadow_lookdown"));
+            if (bCanopyBenchmarkRequested) CanopyBenchmarkStage = 1;
+            VistaCaptureStep = 4;
+        }
+        else
+        {
+            if (bCanopyInspectRequested && CanopyInspectStep == 0)
+            {
+                const AFerrataEnvironment* Environment = Cast<AFerrataEnvironment>(UGameplayStatics::GetActorOfClass(this,AFerrataEnvironment::StaticClass()));
+                TArray<UInstancedStaticMeshComponent*> Instances;
+                if (Environment) Environment->GetComponents(Instances);
+                UInstancedStaticMeshComponent* Canopy = nullptr;
+                for (UInstancedStaticMeshComponent* Component : Instances)
+                    if (Component->GetFName() == TEXT("BroadCanopyTrial")) Canopy = Component;
+                FTransform Instance;
+                if (!IsValid(VisualReviewCamera) || !Canopy || !Canopy->GetStaticMesh()
+                    || Canopy->GetInstanceCount() == 0 || !Canopy->GetInstanceTransform(0,Instance,true))
+                { Finish(false,TEXT("Canopy inspection requires the meadow camera and a BroadCanopyTrial mesh instance.")); return; }
+                const FVector Target = Instance.TransformPosition(Canopy->GetStaticMesh()->GetBounds().Origin);
+                const FVector Eye = VisualReviewCamera->GetActorLocation();
+                const FRotator Rotation = (Target-Eye).Rotation();
+                VisualReviewCamera->SetActorRotation(Rotation);
+                VisualReviewCamera->GetCameraComponent()->SetFieldOfView(35.0f);
+                Record(TEXT("zoomed_canopy_visual_inspection_from_player_eye_not_input_test"));
+                const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+                Entry->SetNumberField(TEXT("cameraXcm"),Eye.X);
+                Entry->SetNumberField(TEXT("cameraYcm"),Eye.Y);
+                Entry->SetNumberField(TEXT("cameraZcm"),Eye.Z);
+                Entry->SetNumberField(TEXT("targetXcm"),Target.X);
+                Entry->SetNumberField(TEXT("targetYcm"),Target.Y);
+                Entry->SetNumberField(TEXT("targetZcm"),Target.Z);
+                Entry->SetNumberField(TEXT("yawDegrees"),Rotation.Yaw);
+                Entry->SetNumberField(TEXT("pitchDegrees"),Rotation.Pitch);
+                Entry->SetNumberField(TEXT("fieldOfViewDegrees"),35.0);
+                Entry->SetStringField(TEXT("limitation"),TEXT("Visual-only zoom to first BroadCanopyTrial instance's transformed source-mesh bounds center, approximating crown center. Camera stays at the player eye; 35-degree FOV differs from ordinary gameplay. Occlusion is retained. Excluded from canopy benchmark sampling."));
+                NextActionAt = Now+0.65;
+                CanopyInspectStep = 1;
+                return;
+            }
+            if (bCanopyInspectRequested && CanopyInspectStep == 1)
+            {
+                Capture(TEXT("04_canopy_inspection"));
+                CanopyInspectStep = 2;
+                return;
+            }
+            RestorePlayerView();
+            Record(TEXT("restore_player_view_after_visual_review"));
+            Input(TEXT("return_to_cliff"), &AFerrataPawn::ViewVista);
+            VistaCaptureStep = 5;
+        }
+        return;
+    }
+    Navigate();
+}
+
+void AFerrataPlaytest::Navigate()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    if (State.stamina < 35)
+    {
+        Record(TEXT("rest_on_sound_hold"));
+        NextActionAt = Now + 2;
+        return;
+    }
+    if (Sim.AtAnchor())
+    {
+        const int32 Target=vf::ClimbSimulation::SegmentForPoint(State.row);
+        for (int32 Clip = 0; Clip < 2; ++Clip)
+        {
+            if (State.clips[Clip] == Target) continue;
+            if (Sim.AttachedCount() == 0) { Finish(false, TEXT("Safe ascent driver unexpectedly lost both clip attachments.")); return; }
+            Input(Clip == 0 ? TEXT("transfer_left_clip") : TEXT("transfer_right_clip"),
+                  Clip == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+            return;
+        }
+    }
+    const int32 GapLean=Sim.GapLeanDirection(1);
+    if (GapLean!=0 && State.lean!=GapLean)
+    {
+        Input(GapLean<0?TEXT("lean_left_for_long_reach"):TEXT("lean_right_for_long_reach"),
+            GapLean<0?&AFerrataPawn::MoveLeft:&AFerrataPawn::MoveRight);
+        return;
+    }
+    const vf::MoveDirection Direction=Sim.NextDirection(1);
+    MoveAlongRoute(GapLean!=0?TEXT("reach_past_missing_staple"):
+        Direction.lateral<0?TEXT("traverse_left"):Direction.lateral>0?TEXT("traverse_right"):TEXT("follow_course"));
+
+}
+
+void AFerrataPlaytest::SampleLanyards()
+{
+    if (LanyardPoseVersion==Pawn->GetGearPoseVersion()) return;
+    LanyardPoseVersion=Pawn->GetGearPoseVersion();
+    const auto& State=Pawn->Simulation().State();
+    double CableDistances[2]={0,0};
+    bool bSeated[2]={false,false};
+    for (int32 Side=0; Side<2; ++Side)
+    {
+        UProceduralMeshComponent* Mesh=Pawn->Tethers[Side].Get();
+        const FProcMeshSection* Rope=Mesh->GetProcMeshSection(0);
+        constexpr int32 RingSize=10;
+        if (!Rope || Rope->ProcVertexBuffer.Num()!=FFerrataLanyard::RopePointCount*RingSize)
+        { LanyardSamples.bFinite=false; continue; }
+        FVector Points[FFerrataLanyard::RopePointCount];
+        double Length=0;
+        for (int32 Ring=0; Ring<FFerrataLanyard::RopePointCount; ++Ring)
+        {
+            FVector Center=FVector::ZeroVector;
+            for (int32 V=0; V<RingSize; ++V)
+                Center+=FVector(Rope->ProcVertexBuffer[Ring*RingSize+V].Position);
+            Points[Ring]=Mesh->GetComponentTransform().TransformPosition(Center/RingSize);
+            LanyardSamples.bFinite &= !Points[Ring].ContainsNaN();
+            if (Ring>0) Length+=FVector::Distance(Points[Ring-1],Points[Ring]);
+        }
+        const FTransform Hook=Pawn->GetClipWorldPose(Side);
+        const FVector Eye=Hook.TransformPosition(FFerrataLanyard::HookEye());
+        const FVector Harness=Pawn->GetHarnessPin(Side);
+        const double Chord=FVector::Distance(Harness,Eye);
+        const auto& Solver=Pawn->Lanyards[Side];
+        LanyardSamples.bFinite &= !Hook.ContainsNaN() && FMath::IsFinite(Length);
+        LanyardSamples.MaxEndpointError=FMath::Max3(LanyardSamples.MaxEndpointError,FVector::Distance(Harness,Points[0]),
+            FVector::Distance(Eye,Points[FFerrataLanyard::RopePointCount-1]));
+        const double ArcError=Length-Solver.GetRopeTargetLength();
+        LanyardSamples.MaxRopeLengthError=FMath::Max(LanyardSamples.MaxRopeLengthError,FMath::Abs(ArcError));
+        LanyardSamples.MaxRopeOverstretch=FMath::Max(LanyardSamples.MaxRopeOverstretch,ArcError);
+        if (Pawn->GetClipVisualPhase(Side)!=0) continue;
+        const auto* Span=Pawn->Environment?Pawn->Environment->GetCableSpan(State.clips[Side]):nullptr;
+        if (Span)
+        {
+            ++LanyardSamples.Attached;
+            const FVector Pivot=Span->Sample(Solver.GetCableAlpha());
+            CableDistances[Side]=Solver.GetCableDistance();
+            bSeated[Side]=true;
+            LanyardSamples.MaxCableError=FMath::Max(LanyardSamples.MaxCableError,
+                FVector::Distance(Pivot,Hook.TransformPosition(Solver.GetLocalCablePoint())));
+            const FVector Axis=Span->End-Span->Start;
+            if (FMath::Abs(Axis.Y)>2*FMath::Abs(Axis.Z))
+            {
+                LanyardSamples.MinTraverseDistance=FMath::Min(LanyardSamples.MinTraverseDistance,CableDistances[Side]);
+                LanyardSamples.MaxTraverseDistance=FMath::Max(LanyardSamples.MaxTraverseDistance,CableDistances[Side]);
+            }
+            if (State.phase==vf::ClimbPhase::Arrested)
+            {
+                ++LanyardSamples.Loaded;
+                LanyardSamples.MaxLoadedChord=FMath::Max(LanyardSamples.MaxLoadedChord,Chord);
+                LanyardSamples.MinLoadedSlack=FMath::Min(LanyardSamples.MinLoadedSlack,Length-Chord);
+            }
+        }
+        else if (State.clips[Side]<0)
+        {
+            ++LanyardSamples.Free;
+            LanyardSamples.MaxFreeDrop=FMath::Max(LanyardSamples.MaxFreeDrop,Harness.Z-Eye.Z);
+            if (Hook.GetUnitAxis(EAxis::Z).Z<-.6 && Chord<=FFerrataLanyard::FreeLengthCm+1)
+                ++LanyardSamples.HangingFree;
+        }
+    }
+    if (bSeated[0] && bSeated[1] && State.clips[0]==State.clips[1])
+        LanyardSamples.MinSameCableSpacing=FMath::Min(LanyardSamples.MinSameCableSpacing,
+            CableDistances[1]-CableDistances[0]);
+}
+
+void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
+{
+    if (bFinished) return;
+    RestorePlayerView();
+    bFinished = true;
+    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent");
+    const bool bExpectLoaded=Scenario==TEXT("protected");
+    const bool bExpectTraverse=Scenario==TEXT("ascent");
+    const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
+        && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9
+        && LanyardSamples.MaxRopeOverstretch<0.11
+        && (!bExpectTraverse || (bTraverseCaptured && LanyardSamples.MaxTraverseDistance-LanyardSamples.MinTraverseDistance>100))
+        && (!bExpectFree || (LanyardSamples.HangingFree>0 && LanyardSamples.MaxFreeDrop>30))
+        && (!bExpectLoaded || (LanyardSamples.Loaded>0 && LanyardSamples.MinLoadedSlack<3));
+    bPassed = bSuccess && bLanyardPass;
+    ResultMessage = bSuccess && !bLanyardPass ? TEXT("Rendered lanyard geometry did not meet its cable, end connection, free-hang or loaded checks.") : Message;
+    FinishedAt = Now;
+    Record(bPassed ? TEXT("scenario_passed") : TEXT("scenario_failed"));
+    Capture(TEXT("05_result"));
+}
+
+void AFerrataPlaytest::WriteResultAndExit()
+{
+    TSharedRef<FJsonObject> Report = MakeShared<FJsonObject>();
+    Report->SetStringField(TEXT("scenario"), Scenario);
+    Report->SetBoolField(TEXT("passed"), bPassed);
+    Report->SetStringField(TEXT("status"), bPassed ? TEXT("passed") : TEXT("failed"));
+    Report->SetStringField(TEXT("summary"), ResultMessage);
+    Report->SetStringField(TEXT("method"), TEXT("Native Unreal rendered playback through public Pawn input actions; ascent includes an explicitly recorded temporary visual-review camera at the player eye position for 04_meadow_lookdown, not an input test. Not a human playability assessment."));
+    Report->SetNumberField(TEXT("elapsedSeconds"), Now);
+    Report->SetArrayField(TEXT("actions"), Actions);
+    Report->SetArrayField(TEXT("rungViewportChecks"), RungViewportChecks);
+    TSharedRef<FJsonObject> Lanyard=MakeShared<FJsonObject>();
+    Lanyard->SetNumberField(TEXT("attachedPoseSamples"),LanyardSamples.Attached);
+    Lanyard->SetNumberField(TEXT("freePoseSamples"),LanyardSamples.Free);
+    Lanyard->SetNumberField(TEXT("freeHangingPoseSamples"),LanyardSamples.HangingFree);
+    Lanyard->SetNumberField(TEXT("arrestedPoseSamples"),LanyardSamples.Loaded);
+    Lanyard->SetNumberField(TEXT("maxRenderedEndpointGapCm"),LanyardSamples.MaxEndpointError);
+    Lanyard->SetNumberField(TEXT("maxCableSeatErrorCm"),LanyardSamples.MaxCableError);
+    Lanyard->SetNumberField(TEXT("maxDetachedDropBelowHarnessCm"),LanyardSamples.MaxFreeDrop);
+    Lanyard->SetNumberField(TEXT("maxRopeArcVsTargetErrorCm"),LanyardSamples.MaxRopeLengthError);
+    Lanyard->SetNumberField(TEXT("maxRopeOvershootCm"),LanyardSamples.MaxRopeOverstretch);
+    Lanyard->SetNumberField(TEXT("maxArrestedChordCm"),LanyardSamples.MaxLoadedChord);
+    if (LanyardSamples.Attached>0 && LanyardSamples.MinSameCableSpacing<TNumericLimits<double>::Max())
+        Lanyard->SetNumberField(TEXT("minSameSpanClipSpacingCm"),LanyardSamples.MinSameCableSpacing);
+    if (LanyardSamples.MinTraverseDistance<TNumericLimits<double>::Max())
+        Lanyard->SetNumberField(TEXT("traverseCableTravelCm"),LanyardSamples.MaxTraverseDistance-LanyardSamples.MinTraverseDistance);
+    if (LanyardSamples.Loaded>0)
+        Lanyard->SetNumberField(TEXT("minArrestedSlackCm"),LanyardSamples.MinLoadedSlack);
+    Lanyard->SetBoolField(TEXT("allSamplesFinite"),LanyardSamples.bFinite);
+    Report->SetObjectField(TEXT("lanyardChecks"),Lanyard);
+    if (TransitionCheck) Report->SetObjectField(TEXT("transitionCheck"),TransitionCheck);
+    if (bInputBindingCheckDone)
+    {
+        Report->SetArrayField(TEXT("inputBindingChecks"),InputBindingChecks);
+        Report->SetStringField(TEXT("inputBindingMethod"),TEXT("Opt-in transient UPlayerInput dispatches raw key/axis events through the Pawn's actual configured legacy input bindings and deadzone processing, followed by controlled Pawn ticks at 30/120 Hz. Uses actual camera rotations; mouse smoothing remains configured off. Real controller input state and save suppression remain isolated. This is a software integration replay, not physical-controller feel or hardware-latency evidence."));
+    }
+    if (Scenario == TEXT("movement"))
+    {
+        Report->SetStringField(TEXT("movementMethod"), TEXT("Rendered L_middle1/R_middle1 positions checked against real staple bars and planned landings. Ordinary steps may leave a split stance, and reversal may reuse an existing grip. Measured reaches require planted support and intermediate poses; contact tolerance 1 cm."));
+        Report->SetArrayField(TEXT("movementChecks"), MovementChecks);
+        Report->SetBoolField(TEXT("movementLeadVisualCaptured"), bMovementLeadCaptured);
+        Report->SetBoolField(TEXT("movementFollowerVisualCaptured"), bMovementFollowerCaptured);
+        Report->SetBoolField(TEXT("neutralDownLeadVisualCaptured"), bNeutralDownCaptured[0]);
+        Report->SetBoolField(TEXT("neutralDownFollowerVisualCaptured"), bNeutralDownCaptured[1]);
+        Report->SetBoolField(TEXT("neutralUpLeadVisualCaptured"), bNeutralUpCaptured[0]);
+        Report->SetBoolField(TEXT("neutralUpFollowerVisualCaptured"), bNeutralUpCaptured[1]);
+        Report->SetStringField(TEXT("movementVisualCameraPolicy"), TEXT("Neutral ascent/descent use ordinary gameplay framing after restart, without test camera overrides. The later gear-inspection descent follows the Pawn's normal transition back to gameplay framing when a move is accepted."));
+    }
+    else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
+    TSharedRef<FJsonObject> Performance = IntervalStatistics(FrameIntervalsMs);
+    Performance->SetStringField(TEXT("method"), TEXT("Raw wall-clock intervals between actor ticks while the climbing screen is active, after 3 seconds of gameplay warm-up and before scenario completion. These are not GPU render timings."));
+    Performance->SetStringField(TEXT("limitation"), TEXT("Scripted screenshot capture, asset streaming, shader compilation, frame caps and other system activity can stall these intervals. No outliers or screenshot stalls are removed; this is playback evidence, not an isolated benchmark."));
+    Performance->SetNumberField(TEXT("warmupSeconds"), 3.0);
+    Report->SetObjectField(TEXT("performance"), Performance);
+    if (bCanopyBenchmarkRequested)
+    {
+        TSharedRef<FJsonObject> Canopy = IntervalStatistics(CanopyFrameIntervalsMs);
+        Canopy->SetBoolField(TEXT("completed"),CanopyBenchmarkStage == 4);
+        Canopy->SetNumberField(TEXT("warmupAfterScreenshotSeconds"),CanopyWarmupSeconds);
+        Canopy->SetNumberField(TEXT("requestedSamplingSeconds"),CanopySamplingSeconds);
+        Canopy->SetStringField(TEXT("method"),TEXT("Opt-in -VFCanopyBenchmark: raw wall-clock actor-tick intervals in the fixed midpoint meadow review camera, beginning after the lookdown screenshot is written and a two-second warm-up. No scripted inputs, screenshots or scene changes during the eight-second sample. These are not GPU timings."));
+        Canopy->SetStringField(TEXT("limitation"),TEXT("Normal simulation, foliage animation, streaming, exposure, frame caps and system activity continue. No outliers removed. Compare the same camera, resolution and rendering settings with only the intended canopy variant changed."));
+        Canopy->SetNumberField(TEXT("cameraXcm"),CanopyCameraLocation.X);
+        Canopy->SetNumberField(TEXT("cameraYcm"),CanopyCameraLocation.Y);
+        Canopy->SetNumberField(TEXT("cameraZcm"),CanopyCameraLocation.Z);
+        Canopy->SetNumberField(TEXT("yawDegrees"),CanopyCameraRotation.Yaw);
+        Canopy->SetNumberField(TEXT("pitchDegrees"),CanopyCameraRotation.Pitch);
+        Canopy->SetNumberField(TEXT("fieldOfViewDegrees"),CanopyCameraFov);
+        Report->SetObjectField(TEXT("canopyBenchmark"),Canopy);
+    }
+    TArray<TSharedPtr<FJsonValue>> Frames;
+    for (const FString& File : Screenshots)
+    {
+        TSharedPtr<FJsonObject> Frame = MakeShared<FJsonObject>();
+        Frame->SetStringField(TEXT("path"), File);
+        Frame->SetNumberField(TEXT("bytes"), static_cast<double>(IFileManager::Get().FileSize(*File)));
+        Frame->SetBoolField(TEXT("written"), IFileManager::Get().FileSize(*File) > 0);
+        Frames.Add(MakeShared<FJsonValueObject>(Frame));
+    }
+    Report->SetArrayField(TEXT("screenshots"), Frames);
+    FString JSON;
+    const TSharedRef<TJsonWriter<>> Writer = TJsonWriterFactory<>::Create(&JSON);
+    FJsonSerializer::Serialize(Report, Writer);
+    const FString Path = FPaths::Combine(OutputDirectory, TEXT("result.json"));
+    if (!FFileHelper::SaveStringToFile(JSON, *Path, FFileHelper::EEncodingOptions::ForceUTF8WithoutBOM)) UE_LOG(LogTemp, Error, TEXT("VF PLAYTEST could not write %s"), *Path);
+    UE_LOG(LogTemp, Display, TEXT("VF PLAYTEST %s: %s"), bPassed ? TEXT("PASSED") : TEXT("FAILED"), *ResultMessage);
+    SetActorTickEnabled(false);
+    FPlatformMisc::RequestExit(false);
+}

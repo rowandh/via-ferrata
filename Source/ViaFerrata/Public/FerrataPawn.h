@@ -1,0 +1,158 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "GameFramework/Pawn.h"
+#include "ClimbSimulation.h"
+#include "FerrataLanyard.h"
+#include "FerrataPawn.generated.h"
+
+class UCameraComponent;
+class UFerrataClimberArms;
+class UProceduralMeshComponent;
+class UAudioComponent;
+class USoundWaveProcedural;
+class AFerrataEnvironment;
+class AFerrataScannedCliff;
+class UMaterialInterface;
+
+UENUM(BlueprintType)
+enum class EFerrataScreen : uint8 { Region, Courses, Climbing, Paused, Result };
+
+UCLASS(Blueprintable)
+class VIAFERRATA_API AFerrataPawn : public APawn
+{
+    GENERATED_BODY()
+public:
+    AFerrataPawn();
+    virtual void BeginPlay() override;
+    virtual void Tick(float DeltaSeconds) override;
+    virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
+    const vf::ClimbSimulation& Simulation() const { return Climb; }
+    int32 GetHandReachPhase() const { return HandReachPhase; }
+    int32 GetHandReachLead() const { return HandReachLead; }
+    float GetHandReachDuration() const { return HandReaches[0].Duration + HandReaches[1].Duration; }
+    int32 GetHandSupportRow(int32 Index) const;
+    int32 GetHandReachGoalRow(int32 Index) const { return HandReaches[FMath::Clamp(Index, 0, 1)].Row; }
+    FVector GetHandReachGoal(int32 Index) const { return HandReaches[FMath::Clamp(Index, 0, 1)].Goal; }
+    FVector GetHandGripContact(int32 Index) const { return HandContacts[FMath::Clamp(Index, 0, 1)]; }
+    FVector GetHandPoseTarget(int32 Index) const { return HandPoseTargets[FMath::Clamp(Index, 0, 1)]; }
+    int32 GetClipVisualPhase(int32 Index) const { return ClipVisualPhase[FMath::Clamp(Index, 0, 1)]; }
+    uint32 GetGearPoseVersion() const { return GearPoseVersion; }
+    float GetClipGateAngle(int32 Index) const { return ClipGateAngles[FMath::Clamp(Index, 0, 1)]; }
+    FTransform GetClipWorldPose(int32 Index) const;
+
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") EFerrataScreen Screen = EFerrataScreen::Region;
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") int32 SelectedCourse = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") bool bCamalenoCompleted = false;
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") float BestSeconds = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") float ClimbSeconds = 0;
+    UPROPERTY(BlueprintReadOnly, Category="Climbing") FString MenuMessage;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera", meta=(ClampMin="0.1",ClampMax="3")) float LookSensitivity = 0.65f;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Camera") bool bCameraSway = true;
+    UPROPERTY(EditAnywhere, BlueprintReadWrite, Category="Environment") TSubclassOf<AFerrataEnvironment> EnvironmentClass;
+
+    UFUNCTION(BlueprintCallable, Category="Climbing") void MoveUp();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void MoveDown();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void MoveLeft();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void MoveRight();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void ToggleLeftClip();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void ToggleRightClip();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void Brace();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void Recover();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void ReleaseHold();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void Confirm();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void Back();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void InspectGear();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void ViewVista();
+    UFUNCTION(BlueprintImplementableEvent, Category="Climbing") void OnClipChanged(int32 ClipIndex, bool bAttached);
+    UFUNCTION(BlueprintImplementableEvent, Category="Climbing") void OnClimbPhaseChanged(int32 Phase);
+
+private:
+    friend class AFerrataPlaytest; // Scoped synthetic input replay; never enables saves or ordinary playback input.
+    bool bReplayLookInput = false;
+    FVector2D PendingStickLook = FVector2D::ZeroVector;
+    static constexpr float StickLookUnitsPerSecond = 60.0f; // Preserves the previous 60 Hz default angular speed.
+    vf::ClimbSimulation Climb;
+    UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+    UPROPERTY() TObjectPtr<AFerrataEnvironment> Environment;
+    UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Gear;
+    UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Tethers;
+    UPROPERTY() TObjectPtr<UFerrataClimberArms> ClimberArms;
+    UPROPERTY() TObjectPtr<UAudioComponent> WindAudio;
+    UPROPERTY() TObjectPtr<USoundWaveProcedural> WindWave;
+    UPROPERTY() TObjectPtr<UMaterialInterface> RopeMaterial;
+    FFerrataLanyard Lanyards[2];
+    bool bFreeHookReleased[2] = {true,true};
+    FVector ClipReleaseContact[2];
+    float LookYaw = 6;
+    float LookPitch = -8;
+    float RouteFov = 78;
+    float StepAnimation = 0;
+    float FaceTuck = 0;
+    float ClipAnimation[2] = {0,0};
+    FTransform ClipStartPoses[2];
+    float ClipGateAngles[2] = {0,0};
+    float ClipStartGateAngles[2] = {0,0};
+    float ClipGripBlend[2] = {0,0};
+    float ClipStartGripBlend[2] = {0,0};
+    int32 ClipVisualPhase[2] = {0,0}; // 0 idle, 1 reach, 2 carry, 3 return; last rendered pose.
+    uint32 GearPoseVersion = 0;
+    struct FHandReach
+    {
+        FVector Start = FVector::ZeroVector;
+        FVector Goal = FVector::ZeroVector;
+        FVector Arc = FVector::ZeroVector;
+        float StartRelease = 0;
+        float StartRockBlend = 0;
+        float GoalRockBlend = 0;
+        float Duration = 0;
+        int32 Row = INDEX_NONE;
+    };
+    FHandReach HandReaches[2];
+    FVector HandContacts[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    int32 HandSupportRows[2] = {INDEX_NONE, INDEX_NONE};
+    FVector HandPoseTargets[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    FVector ClipHandStarts[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    float HandRelease[2] = {0, 0};
+    float HandRockBlend[2] = {0, 0};
+    float HandReachElapsed = 0;
+    int32 HandReachPhase = 0; // 0 planted, 1 reach, 2 optional match.
+    int32 HandReachLead = 0;
+    int32 HandBodyRow = 0;
+    bool bHandsInitialized = false;
+    vf::ClimbPhase HandAnimationPhase = vf::ClimbPhase::Climbing;
+    float GearUpdate = 0;
+    double AudioPhase = 0;
+    uint32 NoiseSeed = 1234567;
+    FVector CameraPosition;
+    vf::ClimbPhase PreviousPhase = vf::ClimbPhase::Climbing;
+    bool bRecordedCompletion = false;
+    bool bPlaytest = false;
+    bool bRockfallVisualTriggered = false;
+    bool bInspectGear = false;
+    bool bViewVista = false;
+    bool bFollowRouteView = true;
+    bool bBlendLookPreset = false;
+    void Move(int Vertical, int Lateral);
+    void Clip(int Index);
+    void StartClimb();
+    void LookHorizontal(float Value);
+    void LookVertical(float Value);
+    void LookStickHorizontal(float Value);
+    void LookStickVertical(float Value);
+    void SetLookPreset(float Yaw, float Pitch);
+    FRotator RouteView(float* RequiredFov = nullptr) const;
+    void FocusRoute(bool bBlend = true);
+    FVector GripContactForHold(const vf::Hold& Hold, int32 Side, double StapleOffset) const;
+    TArray<TStaticArray<FVector,2>> RockGripContacts;
+    FVector GetHarnessPin(int32 Side) const;
+    void UpdateGear(float DeltaSeconds);
+    void ResetHandReach(const vf::Hold& Hold);
+    void BeginHandReach(const vf::Hold& Hold);
+    void PlanHandReach(int32 Index, const vf::Hold& Hold, float MaxDuration);
+    void AdvanceHandReach(float DeltaSeconds);
+    void CreateGear();
+    void TickSound();
+    void PlayClick(bool bAttached);
+};

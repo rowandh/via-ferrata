@@ -1,0 +1,172 @@
+{
+  "status": "acquired",
+  "acquired_date": "2026-11-07",
+  "name": "First Person arms",
+  "author": "DJMaesen (@bumstrum)",
+  "source_url": "https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987",
+  "metadata_url": "https://api.sketchfab.com/v3/models/e3c42c05b22944e5839deb8e003f0987",
+  "license": "CC-BY-4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "license_verified_from": "Official public Sketchfab API license.url and requirements, archived in source folder",
+  "commercial_reuse": true,
+  "attribution_required": true,
+  "attribution": "First Person arms by DJMaesen (bumstrum), CC BY 4.0. https://sketchfab.com/3d-models/first-person-arms-e3c42c05b22944e5839deb8e003f0987 . Modified: Unreal material conversion and procedural skeletal climbing poses.",
+  "acquisition": "Original ZIP downloaded through Sketchfab. Staged and extracted without changes.",
+  "source_triangles": 7240,
+  "source_vertices": 3624,
+  "texture_resolution": "2048x2048",
+  "source_format": "FBX 7.4 binary, authored Y-up, centimetres",
+  "bones": [
+    "chest",
+    "L_arm",
+    "L_elbow",
+    "L_wrist",
+    "L_thumb1",
+    "L_thumb2",
+    "L_thumb3",
+    "L_thumb4",
+    "L_point1",
+    "L_point2",
+    "L_point3",
+    "L_point4",
+    "L_middle1",
+    "L_middle2",
+    "L_middle3",
+    "L_middle4",
+    "L_palm",
+    "L_ring1",
+    "L_ring2",
+    "L_ring3",
+    "L_ring4",
+    "L_pink1",
+    "L_pink2",
+    "L_pink3",
+    "L_pink4",
+    "R_arm",
+    "R_elbow",
+    "R_wrist",
+    "R_thumb1",
+    "R_thumb2",
+    "R_thumb3",
+    "R_thumb4",
+    "R_point1",
+    "R_point2",
+    "R_point3",
+    "R_point4",
+    "R_middle1",
+    "R_middle2",
+    "R_middle3",
+    "R_middle4",
+    "R_palm",
+    "R_ring1",
+    "R_ring2",
+    "R_ring3",
+    "R_ring4",
+    "R_pink1",
+    "R_pink2",
+    "R_pink3",
+    "R_pink4"
+  ],
+  "deform_bone_count": 49,
+  "source_animations": "Animation stack and layer exist, but no animation curves. Climbing pose driven from original skeleton at runtime.",
+  "files": [
+    {
+      "path": "Assets/Source/arms/first-person-arms.zip",
+      "bytes": 17070736,
+      "sha256": "b27681a14df5e3b4628029c5a4b128e669cc2159022619008a6ffc1fa7680f8e"
+    },
+    {
+      "path": "Assets/Source/arms/source/fpsarms.fbx",
+      "bytes": 476960,
+      "sha256": "03cabd1797a90993f630544d1c7794e842ea074c221ccc8ee89511fb6dd61a76"
+    },
+    {
+      "path": "Assets/Source/arms/textures/armAO.png",
+      "bytes": 5935284,
+      "sha256": "903a8a48e1d426327ec05889d6238e62dd445edea30340b79da00e60eae42c95"
+    },
+    {
+      "path": "Assets/Source/arms/textures/armColor.png",
+      "bytes": 3503653,
+      "sha256": "3bfc47a0fbf19e5f2279a944a56423e2e82b6b4a80347613120256a326a73a8c"
+    },
+    {
+      "path": "Assets/Source/arms/textures/armRoughness.png",
+      "bytes": 2413198,
+      "sha256": "c108a2f16583ec86da9b48658dde275e5d5fd5e33574fd3c04d4a54f70bcf037"
+    },
+    {
+      "path": "Assets/Source/arms/textures/armnormal.png",
+      "bytes": 4741031,
+      "sha256": "5153c5e562ed5ddf683c7e1bd8ddb8c042fffb444b19f066c00d6e28f6d08aa5"
+    }
+  ],
+  "unreal_mesh": "/Game/Scans/Arms/SK_ClimberArms",
+  "unreal_material": "/Game/Scans/Arms/M_ClimberArms",
+  "importer": "Scripts/import_arms.py",
+  "pose_driver": "UFerrataClimberArms",
+  "changes": [
+    "Original mesh topology, skin weights and UVs preserved.",
+    "Source base color, normal, roughness and AO maps connected to Unreal skeletal material.",
+    "Two-bone reach with preserved authored lengths and individual articulated finger curl for rung/clip contact.",
+    "Uniform1.15 runtime scale; modest shoulder lean when target exceeds reach.",
+    "0.60-second clip reach/carry/return with displayed-pose retargeting and grip aligned to the carabiner; immediate logical attachment retained.",
+    "Clip-only palm orientation calibrated about the unchanged middle-knuckle anchor: left 35 degrees, right 42.5 degrees; existing clip blend preserves rung poses and timing.",
+    "Thumb fit starts from authored rest rotations with local opposition/abduction and distal hinge axes. CMC bounds are +/-70 degrees per axis within a combined 75-degree radius; MCP/IP extension 15 degrees and flexion 65 degrees. Bone lengths preserved.",
+    "Imported thumb-pad vertices, triangle edges and centers fit the actual generated gate sleeve with 0.12 cm clearance; no synthetic contact points substitute for skin geometry.",
+    "Importer requests retained skeletal CPU data through SkeletalMeshEditorSubsystem.set_allow_cpu_access; native cache independently verifies retained LOD0 buffers."
+  ],
+  "verification": [
+    "ZIP entries inspected for path traversal before extraction.",
+    "All source files SHA256 recorded.",
+    "Python importer syntax passed.",
+    "Native Unreal import verified in Saved/arms-import-result.json.",
+    "Native movement and clipping checks in Saved/PackagedPlaytests/Review6/native-movement/result.json measure actual left/right knuckles and generated gate geometry.",
+    "Calibrated native movement passed all six left/right detach, attach and repeated-input clip probes, retaining first-pose continuity, knuckle anchoring, planted support hand and generated gate checks; archived in Saved/ArtComparisons/ThumbContact/calibrated-native/result.json."
+  ],
+  "limitations": [
+    "Authored source normal handedness not documented; initial green retained, inspect native lighting.",
+    "No bespoke artist-authored climbing animations exist in source. Procedural anatomical contact must be tuned against native screenshots.",
+    "Thumb measurements cover the selected imported pad and sampled carry poses, not full-hand collision, unsampled frames, or all possible views. Zero sampled penetration is not a proof of zero whole-mesh intersection.",
+    "Clip-relative skin displacement is diagnostic only; no calibrated continuity bound is asserted for reach/return or between sampled frames.",
+    "Right palm obscures the sleeve in the successful gear-view capture. Packaged CPU-buffer retention and contact checks remain pending."
+  ],
+  "thumb_contact_validation": {
+    "native_report": "Saved/ArtComparisons/ThumbContact/calibrated-native/result.json",
+    "source_calibration": "Saved/ArtComparisons/ThumbContact/source-calibration",
+    "source_calibration_scope": "Source FBX bind geometry/weights, gate 0-40 degrees and back, cold and warm initial angles. Source patch has 27 unique vertices/34 triangles; imported runtime patch has 31 vertices/35 triangles per hand. Source estimates guided calibration; native measurements are authoritative.",
+    "measurement": "Independent UE CPU-skinned imported pad triangles against generated sleeve triangles; sampled penetration checks vertices, edge midpoints and triangle centers against finite sleeve radius. No render-thread flush.",
+    "passed_probes": [
+      "clip_detach_carry_contact",
+      "clip_attach_carry_contact",
+      "clip_repeat_prefix_contact",
+      "clip_repeat_retarget_continuity",
+      "clip_right_detach_carry_contact",
+      "clip_right_attach_carry_contact"
+    ],
+    "max_surface_gap_cm": 0.12279443367157031,
+    "max_sampled_penetration_cm": 0,
+    "max_clip_relative_skin_vertex_step_cm": 1.7481321758483903,
+    "unchanged_limits_cm": {
+      "surface_gap": 0.5,
+      "sampled_penetration": 0.2
+    },
+    "visual_evidence": [
+      "Saved/ArtComparisons/ThumbContact/calibrated-native/04_clip_carry_contact.png",
+      "Saved/ArtComparisons/ThumbContact/calibrated-native/04_clip_right_carry_contact.png"
+    ],
+    "visual_findings": "Left thumb visibly contacts the sleeve. Right grip reaches, but the palm obscures the gate in the gear-inspection view; fully unobstructed right-hand presentation is not established.",
+    "packaged_cpu_buffers_and_contact": "Pending packaged-build verification."
+  },
+  "packaged_contact_validation": {
+    "build": "Builds/Mac-Review8/ViaFerrata.app",
+    "report": "Saved/PackagedPlaytests/Review8/movement/result.json",
+    "passed": true,
+    "clean_exit": true,
+    "probes": 6,
+    "max_surface_gap_cm": 0.12594220377315646,
+    "max_sampled_penetration_cm": 0,
+    "cpu_pad_triangle_count": 35,
+    "limits": "Distal pad during sampled carry poses only; right palm occludes gate; continuity remains diagnostic."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "name": "Press Start 2P",
+  "author": "CodeMan38",
+  "source": "https://github.com/google/fonts/tree/main/ofl/pressstart2p",
+  "license": "SIL Open Font License 1.1",
+  "licenseFile": "Content/Fonts/OFL.txt",
+  "usage": "Unmodified bundled arcade font for menu and victory headings. Body text uses engine default font.",
+  "files": [
+    {
+      "path": "Content/Fonts/PressStart2P-Regular.ttf",
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/pressstart2p/PressStart2P-Regular.ttf",
+      "bytes": 118204,
+      "sha256": "034c77f1f05ec89421e4a63f0e3a4ca1ecf852cc6d2bf611f126f275728e017d"
+    },
+    {
+      "path": "Content/Fonts/OFL.txt",
+      "source": "https://raw.githubusercontent.com/google/fonts/main/ofl/pressstart2p/OFL.txt",
+      "bytes": 4413,
+      "sha256": "705960c3281a5765ecc0b59bd4ed7ca59eed165748076bc2fc3e8fdbfeb944b0"
+    }
+  ]
+}

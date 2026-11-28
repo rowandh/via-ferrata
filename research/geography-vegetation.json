@@ -1,0 +1,135 @@
+{
+  "output": "Content/Geography/camaleno_trees.json",
+  "sha256": "d5bbed1bb8b5cc50421fd9f0ef616deece9ba657dd09fc2235ed22109d8a8141",
+  "tree_count": 6940,
+  "local_tree_count": 3940,
+  "local_trees_sha256": "333db247b9f56ffe11f3261e343615e1dcbb9a6e9114b52a07d6a6f18ffb16f4",
+  "outer_ring": {
+    "tree_count": 3000,
+    "source_image": {
+      "name": "camaleno_pnoa_region_12km_4k",
+      "path": "Assets/Geography/camaleno_pnoa_region_12km_4k.jpg",
+      "worldFile": "Assets/Geography/camaleno_pnoa_region_12km_4k.jgw",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-4.785511%2C43.084471%2C-4.637911%2C43.22&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+      "crs": "CRS:84",
+      "bboxWestSouthEastNorth": [
+        -4.785511,
+        43.084471,
+        -4.637911,
+        43.22
+      ],
+      "pixels": [
+        4096,
+        4096
+      ],
+      "orientation": "north-up; image row0 is north; U increases east and V increases south",
+      "bytes": 3894183,
+      "sha256": "10d1c4f89704b07b767c5d5357169ab817b718dcc45b8268b15c83256a4061fc",
+      "approximateWidthMeters": 12008.384908112977,
+      "approximateHeightMeters": 15056.653149493815,
+      "coverageNote": "North extended to43.22 to include the visible ridge near43.1997; legacy12km filename retained. Actual footprint about12km east-west by15km north-south."
+    },
+    "seed": 87144,
+    "inner_radius_m": 700,
+    "outer_radius_m": 1800,
+    "taper_start_m": 1500,
+    "density_probability": "(10 / (11+13*clamp((radius_m-700)/450,0,1)))^2 * clamp((1800-radius_m)/300,0,1)",
+    "candidate_spacing_m": 10,
+    "candidate_jitter_m": 1.5,
+    "maximum_instances": 3000,
+    "equivalent_spacing_before_cap_m": {
+      "at700m": 11,
+      "at1150m_and_beyond": 24
+    },
+    "uncapped_tree_count": 8473,
+    "budget_selection": "Deterministic weighted sampling without replacement: smallest -log(uniformRandom)/(1+7*(1-smoothstep(clamp((radius-700)/450,0,1)))) priorities. Smooth weight8 at700m to1 at1150m protects the seam while retaining distant woodland; the cap reduces achieved density below the uncapped spacing profile.",
+    "regional_pixel_size_m": [
+      2.93173459670727,
+      3.6759407103256385
+    ],
+    "classification_window_pixels": 7,
+    "classification_window_m": [
+      20.52214217695089,
+      25.73158497227947
+    ],
+    "classification": "Same green/dark/texture thresholds as local woodland, plus qualifying center pixel; native regional pixels in a 3.8km crop.",
+    "minimum_cross_ring_spacing_m": 7,
+    "seam_rejections": 4,
+    "radial_counts": {
+      "700-800": 1096,
+      "800-900": 696,
+      "900-1000": 425,
+      "1000-1150": 239,
+      "1150-1500": 347,
+      "1500-1650": 147,
+      "1650-1800": 50
+    },
+    "preview": "Assets/Geography/camaleno_vegetation_outer_mask_preview.png",
+    "preview_key": "Left: original regional imagery crop. Right: qualifying mask green; unchanged local trees yellow; new outer trees cyan."
+  },
+  "source_image": {
+    "name": "camaleno_pnoa_local_2km_4k",
+    "path": "Assets/Geography/camaleno_pnoa_local_2km_4k.jpg",
+    "worldFile": "Assets/Geography/camaleno_pnoa_local_2km_4k.jgw",
+    "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&BBOX=-4.724011%2C43.129471%2C-4.699411%2C43.147471&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE",
+    "crs": "CRS:84",
+    "bboxWestSouthEastNorth": [
+      -4.724011,
+      43.129471,
+      -4.699411,
+      43.147471
+    ],
+    "pixels": [
+      4096,
+      4096
+    ],
+    "orientation": "north-up; image row0 is north; U increases east and V increases south",
+    "bytes": 4658286,
+    "sha256": "21fecb02dab0f47eba3bc391f6f06ba51365235a28e85552f27d2f22d8b8f73c",
+    "approximateWidthMeters": 1998.2629850694254,
+    "approximateHeightMeters": 2003.750820000076
+  },
+  "source_dem": "Content/Geography/camaleno_terrain.json",
+  "source_dem_provenance": "research/geography-dem.json",
+  "seed": 87143,
+  "radius_m": 1800,
+  "local_radius_m": 700,
+  "route_exclusion_radius_m": 15,
+  "local_candidate_spacing_m": 10,
+  "local_candidate_jitter_m": 1.5,
+  "maximum_instances": 7000,
+  "local_maximum_instances": 4000,
+  "minimum_instance_spacing_m": 7.0963018115071685,
+  "classification": "1024px mean-resampled PNOA RGB: G-R>=8, G>1.12R, G>=0.97B, 35<G<135, meanRGB<120. A 9x9 neighborhood requires >=72% qualifying pixels, brightness standard deviation >=6, neighborhood brightness <110.",
+  "placement": "PNOA-derived approximate woodland; not surveyed individual trees",
+  "source_terrain_sha256": "b3b9bc71cb6aedc3b0135558e47f53898e9e0efbc09343f9b56578295da5397d",
+  "height_formula_cm": "(rendered_terrain_triangle_m - origin_elevation_m - route_elevation_offset_m)*100",
+  "height_sampling": "Piecewise-linear interpolation of variable longitude/latitude axes and the NW-to-SE triangle diagonal, matching FerrataEnvironment Terrain.Quad.",
+  "canopy_height_correction_m": 0,
+  "checks": [
+    "Triangle interpolation checked on both sides of NW-SE diagonal",
+    "Variable-spacing axis lookup checked",
+    "All tree roots match rendered terrain height within 0.0051 cm encoding tolerance",
+    "Minimum spacing, radius and finite coordinates validated",
+    "Local layout hash unchanged after extension",
+    "Outer ring independently seeded, capped at 3000 and tapered from 1500 to 1800 m",
+    "All outer tree center pixels and surrounding neighborhoods pass woodland classification",
+    "Rounded placement preserves at least 7m spacing across ring seam"
+  ],
+  "route_elevation_offset_m": 1.5,
+  "tree_height_range_m": [
+    9.2,
+    16.1
+  ],
+  "preview": "Assets/Geography/camaleno_vegetation_mask_preview.png",
+  "preview_key": "Local 700m layout: left source aerial image, right green woodland mask and yellow centers. Outer ring preview is recorded separately.",
+  "limitations": [
+    "Color/texture classification is approximate and can confuse shrubs, orchard foliage, shaded fields or forest edges; it does not identify species or individual trees.",
+    "Roots sit on the visible near MDT05 ground-terrain triangles, with no canopy subtraction. Tree positions/sizes are inferred from imagery, not surveyed; source terrain is 5 m with integer-metre elevations and does not resolve roots or microrelief.",
+    "The outer ring extends onto regional Copernicus DSM terrain, which can include existing canopy height. Roots match the rendered surface but cannot be claimed to match surveyed ground beneath trees.",
+    "Tree species/size and yaw are illustrative; this is sparse woodland infill over real imagery, not a forest inventory.",
+    "Roads, light rocks and dry fields are largely rejected by color; no surveyed road, water or building exclusion polygons are available. Very dark blue-shadowed woodland is deliberately omitted to reduce river/shadow false positives."
+  ],
+  "attribution": "Obra derivada de PNOA 2023 CC-BY 4.0 scne.es",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/"
+}

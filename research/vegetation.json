@@ -1,0 +1,519 @@
+{
+  "name": "Tree Small 02",
+  "asset_id": "tree_small_02",
+  "author": "Rico Cilliers",
+  "source_url": "https://polyhaven.com/a/tree_small_02",
+  "manifest_url": "https://api.polyhaven.com/files/tree_small_02",
+  "license": "CC0-1.0",
+  "license_url": "https://polyhaven.com/license",
+  "license_deed": "https://creativecommons.org/publicdomain/zero/1.0/",
+  "commercial_reuse": true,
+  "attribution_required": false,
+  "acquired_date": "2026-11-07",
+  "source_format": "FBX 7.4 binary with full official 2K texture dependencies",
+  "fbx_axes": {
+    "up_axis": "Y",
+    "unit": "centimetres"
+  },
+  "measured_gltf_height_m": 4.556740965694189,
+  "measured_gltf_triangles": 2062487,
+  "source_material_slots": [
+    "tree_small_02_branches",
+    "tree_small_02_leaves",
+    "tree_small_02_trunk"
+  ],
+  "files": [
+    {
+      "path": "Assets/Source/tree_small_02/tree_small_02_2k.fbx",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/fbx/2k/tree_small_02/tree_small_02_2k.fbx",
+      "bytes": 75487180,
+      "source_md5": "f034912ea38c6f1e91a9bab740f86a29",
+      "sha256": "14d6d0754b79a442254795663c4e5ffa1f679e54562f48b21ab0bbc78858724d"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_branch_diff_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_branch_diff_2k.png",
+      "bytes": 2714537,
+      "source_md5": "d2ef708e997a1c7fe0cb200f071f12dc",
+      "sha256": "553d0cdbc12b63be3bd85756713f95bec5cdf8cc57dae74d3f19d8df13ac126c"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_branch_nor_gl_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_branch_nor_gl_2k.png",
+      "bytes": 15596069,
+      "source_md5": "6f35092dfd9b83419cd5e315b6715e87",
+      "sha256": "a8aa5f945a5977d82111f1f397a525acb8103d108d86bf09087be4d7d1f976d6"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_branch_rough_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_branch_rough_2k.png",
+      "bytes": 835917,
+      "source_md5": "9850c2d4ac13de854135e854dbd89b75",
+      "sha256": "2acfc7ebd7269e65917d0535c463bcf4adf44627b3c34f528e2b1623cb2a5b9c"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_diff_2k.jpg",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/jpg/2k/tree_small_02/tree_small_02_diff_2k.jpg",
+      "bytes": 3170612,
+      "source_md5": "ff4d82640b7e0daaec0b71bfc1cef76c",
+      "sha256": "4ab3210b6ec6bb1181145500bca71d1c1f81ead6baaa8600f5979c2cec50c6a4"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_leaves_alpha_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_leaves_alpha_2k.png",
+      "bytes": 636661,
+      "source_md5": "4d94de8e4677e92ce6d812871f9cf541",
+      "sha256": "566484c7047ce67af5a4435c1e4da2b773578d73f83ae45dfad0fd442df7b9d5"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_leaves_diff_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_leaves_diff_2k.png",
+      "bytes": 7729923,
+      "source_md5": "02180efde7be35883f91d5b1dccd42a8",
+      "sha256": "da46f05805bbc3b608051b66ee9e2b3705108de3c897ea998ab98e0360dc2b72"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_leaves_nor_gl_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_leaves_nor_gl_2k.png",
+      "bytes": 18978122,
+      "source_md5": "a885502e1381a3aee02fdaebf71d71f1",
+      "sha256": "01c79158aa9287cc5db2d1c660a578de9d0a1a522877f9ca40c5be6b36bdc7bf"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_leaves_rough_2k.png",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/tree_small_02/tree_small_02_leaves_rough_2k.png",
+      "bytes": 2953248,
+      "source_md5": "1b06e94155066c11a720f339e1934173",
+      "sha256": "5e7fee2eb56afa1265178bb2bf9267dba12c95149d9e2068adfc1ebf2d44d082"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_nor_gl_2k.exr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/tree_small_02/tree_small_02_nor_gl_2k.exr",
+      "bytes": 9058409,
+      "source_md5": "fe8712ad5e02029d09c17c32daff6a03",
+      "sha256": "2cba0db5ecc512414822d21f508a7d9df05716e28cec3e185c694ff6e36fd6ce"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/textures/tree_small_02_rough_2k.exr",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/exr/2k/tree_small_02/tree_small_02_rough_2k.exr",
+      "bytes": 3573742,
+      "source_md5": "904fcc1121dcccf4fac98687c5fe6d3d",
+      "sha256": "486cda88e05f1fa0d63a49122b016287d61683921cf60fa465dd0bd53114b092"
+    },
+    {
+      "path": "Assets/Source/tree_small_02/tree_small_02_2k.gltf.metadata.json",
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/tree_small_02/tree_small_02_2k.gltf",
+      "bytes": 9075,
+      "source_md5": "7b77f2ca02edf5d7964ca3514e66c6b7",
+      "sha256": "a1a7c8a145c811392457c111bff8192146f655a75b5de163ec659cd32af17726"
+    }
+  ],
+  "gltf_note": "Small glTF scene downloaded only as metadata to verify UV mappings, bounds and triangle counts; renamed .metadata.json because its binary and JPG dependencies were not downloaded. Import the complete FBX bundle.",
+  "blender": "Not found at /Applications/Blender.app; not required for FBX import.",
+  "unreal_importer": "Scripts/import_vegetation.py",
+  "unreal_mesh": "/Game/Scans/Vegetation/SM_TreeSmall02",
+  "unreal_materials": [
+    "/Game/Scans/Vegetation/M_TreeSmall02_Branches",
+    "/Game/Scans/Vegetation/M_TreeSmall02_Leaves",
+    "/Game/Scans/Vegetation/M_TreeSmall02_Trunk"
+  ],
+  "integration_notes": [
+    "Enable Nanite with PreserveArea for foliage; source is high detail.",
+    "Leaves masked and two-sided foliage; all material Nanite/instancing usage explicitly saved.",
+    "Branch texture coordinates use UV1 U*3 V*0.6, derived from authored glTF with inverted-V compensation.",
+    "All included normal maps are OpenGL; importer flips green for Unreal.",
+    "No tree species identity or Camaleno botanical match verified; broadleaf visual proxy.",
+    "Unreal importer not executed by asset worker; runtime visual and performance verification pending."
+  ],
+  "next_candidate": {
+    "name": "Megascans Trees: European Beech",
+    "listing": "https://www.fab.com/listings/d11cc01d-9422-41b7-950f-416c9ce79caf",
+    "verified_date": "2026-11-07",
+    "public_listing": "Free; Unreal Engine format; 17 unique trees including 8 forest variants, 1 field, 4 saplings, 4 seedlings; seasonal/health controls and simple/Pivot Painter wind",
+    "not_yet_verified": [
+      "UE5.8 compatibility",
+      "macOS support",
+      "download file variants and size",
+      "asset-specific license field (blank in public text)"
+    ],
+    "acquired": false
+  },
+  "public_download_alternative": {
+    "name": "Jacaranda Tree",
+    "author": "Rico Cilliers; Rob Tuytel (guidance)",
+    "asset_id": "jacaranda_tree",
+    "source_url": "https://polyhaven.com/a/jacaranda_tree",
+    "manifest_url": "https://api.polyhaven.com/files/jacaranda_tree",
+    "verified_date": "2026-11-07",
+    "license": "CC0-1.0",
+    "license_url": "https://polyhaven.com/license",
+    "commercial_reuse": true,
+    "login_required": false,
+    "payment_required": false,
+    "availability_verification": "Complete official 2K FBX plus all ten manifest texture dependencies acquired without credentials, payment or click-through agreement. Every file size and MD5 matched official manifest; local SHA256 recorded. Small glTF metadata also archived; its buffer and alternate JPEG textures were not downloaded.",
+    "fbx_2k": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/fbx/2k/jacaranda_tree/jacaranda_tree_2k.fbx",
+      "geometry_bytes": 132437628,
+      "texture_count": 10,
+      "complete_manifest_bytes": 252252209,
+      "textures": "Branches, trunk and leaves: diffuse, OpenGL normal, roughness; additional leaf alpha. PNG."
+    },
+    "gltf_2k": {
+      "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/jacaranda_tree/jacaranda_tree_2k.gltf",
+      "complete_manifest_bytes": 229608704,
+      "metadata_bytes": 9526,
+      "buffer_bytes": 208307808,
+      "node": "jacaranda_tree_LOD0",
+      "mesh_nodes": 1,
+      "material_slots": [
+        "jacaranda_tree_branches",
+        "jacaranda_tree_trunk",
+        "jacaranda_tree_leaves"
+      ],
+      "actual_index_triangle_count": 3863832,
+      "catalog_polycount_note": "Catalog says 312356; exported glTF index accessor counts total 3863832 triangles. Budget using export counts until actual import is measured.",
+      "bounds_metres_y_up": {
+        "min": [
+          -12.92025089263916,
+          -0.146615132689476,
+          -9.953813552856445
+        ],
+        "max": [
+          11.496798515319824,
+          19.3222599029541,
+          9.200760841369629
+        ]
+      },
+      "height_m": 19.468875035643578,
+      "width_m": 24.417049407958984,
+      "leaf_material_note": "glTF leaves use BLEND; FBX bundle provides explicit alpha map suitable for masked foliage. Import handling has not been tested."
+    },
+    "suitability": "Real mature full-canopy broadleaf geometry and textured trunk; technically available without login. Species is jacaranda, not Cantabrian beech/oak, so any use as distant canopy mass is an artistic approximation, not botanical fidelity. European Beech remains the better regional candidate.",
+    "acquired": true,
+    "imported": false,
+    "native_visual_verification": "Pending separate import and bounded A/B; no Unreal job during acquisition.",
+    "integration_decision": "Authorized local source acquisition for an explicitly approximate canopy experiment. Not imported and no accepted scene trees replaced. Not a claim of Cantabrian species.",
+    "acquired_date": "2026-11-07",
+    "source_directory": "Assets/Source/jacaranda_tree",
+    "files": [
+      {
+        "path": "Assets/Source/jacaranda_tree/jacaranda_tree_2k.fbx",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/fbx/2k/jacaranda_tree/jacaranda_tree_2k.fbx",
+        "bytes": 132437628,
+        "md5": "9a51fd6cb3881c3486b9b1499d3e036e",
+        "sha256": "a0694b550201469fd39a05322695c6da973ee78188b7857e562557442744f69e",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_diff_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_branches_diff_2k.png",
+        "bytes": 19551560,
+        "md5": "53819fe367b7ebc67cc51fbf2a235a69",
+        "sha256": "87cb4640ad59c9a88479f54acd45e25fc01cd2266684089ee9edf2701ef10b5c",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_nor_gl_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_branches_nor_gl_2k.png",
+        "bytes": 20594936,
+        "md5": "98af2803beca2055fde16a4ca8f2151a",
+        "sha256": "2ee3ff83fdf8f01cd9d26d5c4665b866bf69f2557e02582577f23d6d007f9c78",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_rough_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_branches_rough_2k.png",
+        "bytes": 4730461,
+        "md5": "f2c70d75834aa97f7ef173c119f92f8d",
+        "sha256": "e6d3c688b07dea15344672516433d7ba681727f5149c8be446dc1a5bbed9afdc",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_alpha_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_leaves_alpha_2k.png",
+        "bytes": 1252539,
+        "md5": "9f8afd60299fd936ef95a4c3235102cf",
+        "sha256": "48b37ef95590d96c39d43af51b4d7683ad1ab7db8dae474f29d3b8c3e726f352",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_diff_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_leaves_diff_2k.png",
+        "bytes": 8173693,
+        "md5": "b1afbff2fe1f085547dedd19eff1c842",
+        "sha256": "13bba586af8b8aeeb0af6b350d4f1113bbe2cbfb4353240e97cd3fa0128e961b",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_nor_gl_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_leaves_nor_gl_2k.png",
+        "bytes": 14968102,
+        "md5": "0774f9d98b568b50371f00c69c5e0a7d",
+        "sha256": "d82b0aad0e18017a82118a64aa66d448d6423b855cd9061c18bd1517b8d4b96e",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_rough_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_leaves_rough_2k.png",
+        "bytes": 3221437,
+        "md5": "724d23832f99eeb6b2447f0a404e28aa",
+        "sha256": "fbc19af009dad0f63648999d231029bfde4f410956e15efdc00a2d52af26c155",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_diff_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_trunk_diff_2k.png",
+        "bytes": 20442412,
+        "md5": "54c203d836580c841bb5ac2e5cc6caba",
+        "sha256": "2a612693886089e72dd1332c5d4464d41a5ab70f0250cb152ef11e1351aac43b",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_nor_gl_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_trunk_nor_gl_2k.png",
+        "bytes": 20503957,
+        "md5": "d594c65dc554b88081689346d00ea751",
+        "sha256": "63681d575ee4905aa76335469e604cf081fec58f6b0a9372d0fadd414787d4cd",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_rough_2k.png",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/png/2k/jacaranda_tree/jacaranda_tree_trunk_rough_2k.png",
+        "bytes": 6375484,
+        "md5": "df7d8846780826e8686f2b1b7a36f0c9",
+        "sha256": "95111e570ec2f84f88f4650db22d7ac8f1759af2483774f23b350d5d44df25ff",
+        "manifest_md5_verified": true
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/jacaranda_tree_2k.gltf",
+        "url": "https://dl.polyhaven.org/file/ph-assets/Models/gltf/2k/jacaranda_tree/jacaranda_tree_2k.gltf",
+        "bytes": 9526,
+        "md5": "b204f429a52213e7bdc110a674738c95",
+        "sha256": "5c98732eae5a139f3883eca22766c7a523f37c2629cea1d74fd16e43cbf8a472",
+        "manifest_md5_verified": true
+      }
+    ],
+    "texture_dimensions": [
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_diff_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 3
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_nor_gl_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 3
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_branches_rough_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 1
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_alpha_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 4
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_diff_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 4
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_nor_gl_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 3
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_leaves_rough_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 1
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_diff_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 3
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_nor_gl_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 3
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/textures/jacaranda_tree_trunk_rough_2k.png",
+        "width": 2048,
+        "height": 2048,
+        "bands": 1
+      }
+    ],
+    "acquisition_record": "Assets/Source/jacaranda_tree/acquisition.json",
+    "authors": {
+      "Rob Tuytel": "guidance",
+      "Rico Cilliers": "All"
+    },
+    "cc0_deed": "https://creativecommons.org/publicdomain/zero/1.0/",
+    "attribution_required": false,
+    "metadata_files": [
+      {
+        "path": "Assets/Source/jacaranda_tree/files.json",
+        "sha256": "1c30ebc67d9db03cd4b919f6402f02fac1e1a9eacd137512e23d5fc437dcd335"
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/info.json",
+        "sha256": "01335fa0d65e23e2889158b8434dd566161ad6957ad003576a57a7541c750b2f"
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/jacaranda_tree_2k.gltf",
+        "sha256": "5c98732eae5a139f3883eca22766c7a523f37c2629cea1d74fd16e43cbf8a472"
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/LICENSE.txt",
+        "sha256": "1afe766d42aa00d10d9a096076c48bbe681a9f21ea5fc42dea3f90101f325631"
+      },
+      {
+        "path": "Assets/Source/jacaranda_tree/acquisition.json",
+        "sha256": "0085a5be3fa6b2a35eb43d3f062f90045f5bffd2bccb71ee98739e5b3ab3d76a"
+      }
+    ],
+    "lod_verification": {
+      "fbx_version": 7400,
+      "fbx_lod_name_tokens": [
+        "jacaranda_tree_LOD0"
+      ],
+      "gltf_nodes": [
+        "jacaranda_tree_LOD0"
+      ],
+      "note": "Official export examined advertises only LOD0 in FBX names and one glTF node. Do not assume catalog LOD tag provides usable lower LOD meshes. FBX triangle count still requires importer verification; glTF index count is3863832."
+    },
+    "local_tooling": {
+      "blender": "not installed in PATH or /Applications/Blender.app",
+      "assimp": "not in PATH",
+      "gltf_transform": "not in PATH",
+      "available": "Existing Unreal5.8 importer, native Nanite support already used by current tree; no engine jobs run."
+    },
+    "bounded_trial_plan": {
+      "purpose": "Test fuller mature crown silhouette at near/mid distance, explicitly a nonlocal species approximation.",
+      "import_proposal": "Separate SM_JacarandaTrial and materials; correct Y-up centimetre FBX conversion, validate ~19.47m height and24.42m width. Nanite enabled with PreserveArea; mark Nanite and instanced-static-mesh material usage. Opaque trunk/branches, masked two-sided foliage with supplied alpha and OpenGL normal green flip; no automatic translucent glTF leaf material.",
+      "instances": "Implemented opt-in1 or8 replacements on existing rooted placements, always scale.8. No24-tree stage implemented; any expansion requires subsequent measured decision.",
+      "lod_and_culling": "Only verified LOD0; let Nanite handle geometric reduction and inspect crown thinning atdistance. Set trial endcull around350m, inspect boundarypopping; do not assume HISM startfade works forNanite. If backend shows only fallbackmesh orbrokenleafcoverage, stop rather than deploy3.86M conventionaltriangles perinstance.",
+      "initial_render_scope": "No wind/WPO/collision. Share one mesh and three materials acrossinstances; keep 2Ktextures. Maskedfoliage overlap/shadow cost remains relevant despiteNanite.",
+      "performance_measurement": "Match native camera/path, weather andresolution against current~53fps baseline (~18.9ms), after shader/streamingwarmup. Compare frametime and worst-view canopyoverdraw; proposal limit median frametimeincrease to~1ms (~5%) and avoid new visible hitches. This is a proposed acceptancebudget, not measuredperformance.",
+      "memory_note": "132.44MB sourceFBX and252.25MB completebundle are disk figures, not runtimeVRAM. Ten2K maps bounded at~53.3MiB if each8bpp withfullmips (actual compression/streaming differs); share acrossinstances. Nanite mesh residency must be measured afterimport.",
+      "acceptance": "Visibly fuller, less juvenile crown silhouette without obvious repetitions, billboard thinning, whiteleaf artifacts or lost road/fieldclearings. If visualgain is weak orcost exceedsbudget, remove trial andretain acceptedtrees.",
+      "status": "source_ready_only; first native import and single-tree inspection pending"
+    },
+    "importer": "Scripts/import_jacaranda.py",
+    "unreal_asset_proposal": "/Game/Scans/CanopyTrial/SM_JacarandaTrial",
+    "implementation": {
+      "status": "source_ready_native_import_and_compile_pending",
+      "normal_bootstrap": "Unchanged; importer is explicit and separate. No accepted tree/material asset edited.",
+      "import_verification": "Checks all acquired SHA256 values, imported Z height1800\u20132100cm, crown width2200\u20132700cm, exactly branches/trunk/leaves slots; writes Saved/jacaranda-import-result.json. Nanite with PreserveArea; three independent materials, authored UV0; masked foliage alpha uses R because alphaPNG A is nearly opaque. GL normal green flipped. NoWPO.",
+      "runtime_source": "Source/ViaFerrata/Private/FerrataEnvironment.cpp::BuildWoodland",
+      "inspection_flag": "-VFBroadCanopy",
+      "eight_tree_trial_flags": "-VFBroadCanopy -VFBroadCanopyCount=8",
+      "default_behavior": "No flag: all6940 original transforms and meshes remain, candidate notloaded.",
+      "failure_behavior": "Missing mesh, unexpected height/materialcount or insufficientsites retains all acceptedtrees; logserror/warning.",
+      "selection": "Existing root sites transformed into active section coordinates, horizontalrange60\u2013250m, within35degrees of panorama yaw\u2212110; ascendingdistance then sourceindex. Greedy minimum20m spacing; firstsite matches one-tree/eight-tree stages. Exact selectedacceptedinstances omitted, no duplicate underneath.",
+      "scale": 0.8,
+      "approximate_height_m": 15.5751,
+      "approximate_width_m": 19.5336,
+      "end_cull_cm": 35000,
+      "start_cull_cm": 30000,
+      "fade_note": "No assumption of smoothNaniteculling; inspect boundary native.",
+      "checks": {
+        "script_syntax": "passed",
+        "eight_sites_default_and_upper": "passed offline using currentplacementdata",
+        "source_instance_count": 6940,
+        "default_site_indices": [
+          1613,
+          1562,
+          1508,
+          1410,
+          1488,
+          1361,
+          1409,
+          1342
+        ],
+        "upper_site_indices": [
+          1411,
+          1398,
+          1381,
+          1342,
+          1316,
+          1343,
+          1288,
+          1289
+        ],
+        "default_distances_m": [
+          91.4,
+          111.5,
+          130.5,
+          183.2,
+          204,
+          212.1,
+          221.3,
+          225.2
+        ],
+        "upper_distances_m": [
+          122.9,
+          126.4,
+          146.6,
+          159.2,
+          166.1,
+          166.7,
+          178.1,
+          180.3
+        ],
+        "cpp_compile": "pending_root",
+        "native_import": "not_run",
+        "native_visual_and_performance": "pending"
+      },
+      "inspection_camera_note": "Use existing downward meadow view as well as panorama. Atupperplacement firstroot is~88m belowsection and123m away; crown is belowforwardvista, so panoramaalone cannotverify it. Defaultfirstroot~17m belowsection and91m away.",
+      "packaging_note": "No candidate content imported yet. Existing default packages remainunchanged. Trialassets need explicit cooking inclusion when a packagedcanopytrial is requested."
+    }
+  },
+  "leaf_transmission_experiment": {
+    "status": "retained_after_native_comparison",
+    "parameter": "LeafTransmissionScale",
+    "default": 0.35,
+    "baseline": 1.0,
+    "scope": "Multiply the currently connected leaf subsurface-color input only. All other inputs, textures, geometry and placements unchanged.",
+    "reason": "Original importer copied full diffuse color directly into subsurface color without measured leaf transmission. UE two-sided foliage adds opposite-normal sky illumination through this channel. Reducing it may improve pale canopy depth; it is not a confirmed rendering bug.",
+    "migration": "Existing connected parameter or artist nodes upstream of it preserved, including tuning. A disconnected existing parameter is reused. Original input and output pin are wrapped without rebuilding the material.",
+    "validation": "Migration checks passed, native importer ran successfully, unrelated inputs verified unchanged, and the full native ascent passed. See leaf_transmission_validation below.",
+    "native_review": "Compared 1.0 versus 0.35 with unchanged fog/terrain/exposure. Retained darker crown interiors; sparse juvenile canopy silhouette remains unresolved."
+  },
+  "leaf_transmission_validation": {
+    "active": true,
+    "scale": 0.35,
+    "native_import_report": "Saved/ArtComparisons/LeafTransmission/import-result.json",
+    "comparison": "Saved/ArtComparisons/LeafTransmission/comparison.json",
+    "native_result": "Saved/ArtComparisons/LeafTransmission/candidate_result.json",
+    "visual_decision": "Retain darker crown interiors and reduced pale backlighting; no claim of mature canopy geometry or cinematic milestone.",
+    "other_material_inputs_verified_unchanged": true,
+    "native_ascent_passed": true
+  },
+  "jacaranda_native_validation": {
+    "status": "experiment_retained_for_further_work_not_promoted",
+    "comparison": "Saved/ArtComparisons/CanopyTrial/comparison.json",
+    "import": "Saved/jacaranda-import-result.json",
+    "source_asset_rendering": "No obvious import/material/alpha defects in inspected frame; partially occluded by existing trees.",
+    "native_scenarios_passed": [
+      "one",
+      "baseline",
+      "eight"
+    ],
+    "default_changed": false,
+    "eight_median_delta_ms": 1.1404156684875488,
+    "remaining": "Better placement/art direction and cost justification before rollout; nonlocal species remains approximate."
+  }
+}

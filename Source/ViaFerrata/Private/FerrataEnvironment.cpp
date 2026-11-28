@@ -1,0 +1,960 @@
+#include "FerrataEnvironment.h"
+#include "ClimbSimulation.h"
+#include "FerrataScannedCliff.h"
+#include "TerrainCut.h"
+#include "EngineUtils.h"
+#include "Dom/JsonObject.h"
+#include "Misc/FileHelper.h"
+#include "Misc/CommandLine.h"
+#include "Misc/Parse.h"
+#include "Misc/Paths.h"
+#include "Misc/SecureHash.h"
+#include "Serialization/JsonReader.h"
+#include "Serialization/JsonSerializer.h"
+
+#include "Camera/PlayerCameraManager.h"
+#include "Components/DirectionalLightComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
+#include "Components/InstancedStaticMeshComponent.h"
+#include "Components/PostProcessComponent.h"
+#include "Components/SceneComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
+#include "Components/SkyLightComponent.h"
+#include "Components/VolumetricCloudComponent.h"
+#include "Components/HierarchicalInstancedStaticMeshComponent.h"
+#include "Engine/StaticMesh.h"
+#include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
+#include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
+#include "UObject/ConstructorHelpers.h"
+
+namespace
+{
+    float Noise(float X, float Y, int32 Seed)
+    {
+        return FMath::PerlinNoise2D(FVector2D(X + Seed * 0.017, Y - Seed * 0.023));
+    }
+
+    bool ReadTransitionCut(const FString& TerrainPath, const FTransform& GeographyToSection, vf::CutRectangle& Rect)
+    {
+        FString Source;
+        TSharedPtr<FJsonObject> Data;
+        if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir()/TEXT("Geography/upper_section_rock_footprint.json"))) ||
+            !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source),Data) || !Data.IsValid()) return false;
+        double Schema=0, TerrainSchema=0, Yaw=0;
+        FString ExpectedHash;
+        const TArray<TSharedPtr<FJsonValue>> *Bounds=nullptr, *Translation=nullptr;
+        if (!Data->TryGetNumberField(TEXT("schema_version"),Schema) || Schema!=1 ||
+            !Data->TryGetNumberField(TEXT("source_terrain_schema_version"),TerrainSchema) || TerrainSchema!=2 ||
+            !Data->TryGetStringField(TEXT("source_terrain_sha1"),ExpectedHash) ||
+            !Data->TryGetArrayField(TEXT("rectangle_xy_cm"),Bounds) || Bounds->Num()!=4 ||
+            !Data->TryGetArrayField(TEXT("section_to_geography_translation_cm"),Translation) || Translation->Num()!=3 ||
+            !Data->TryGetNumberField(TEXT("section_to_geography_yaw_degrees"),Yaw) || !FMath::IsFinite(Yaw)) return false;
+        double B[4], P[3];
+        for (int32 I=0; I<4; ++I)
+            if (!(*Bounds)[I]->TryGetNumber(B[I]) || !FMath::IsFinite(B[I]) || FMath::Abs(B[I])>10000) return false;
+        for (int32 I=0; I<3; ++I)
+            if (!(*Translation)[I]->TryGetNumber(P[I]) || !FMath::IsFinite(P[I])) return false;
+        if (!(B[0]<B[2] && B[1]<B[3])) return false;
+        const FTransform Recorded(FRotator(0,Yaw,0),FVector(P[0],P[1],P[2]));
+        if (!Recorded.Inverse().Equals(GeographyToSection,1.e-5)) return false;
+        TArray<uint8> Bytes;
+        if (!FFileHelper::LoadFileToArray(Bytes,*TerrainPath)) return false;
+        FSHAHash ActualHash;
+        FSHA1::HashBuffer(Bytes.GetData(),Bytes.Num(),ActualHash.Hash);
+        if (!ActualHash.ToString().Equals(ExpectedHash,ESearchCase::IgnoreCase)) return false;
+        Rect={B[0],B[1],B[2],B[3]};
+        return true;
+    }
+
+    struct FSurface
+    {
+        TArray<FVector> Vertices;
+        TArray<int32> Triangles;
+        TArray<FVector2D> UV;
+        TArray<FVector2D> LocalUV;
+        TArray<FVector2D> NearUV;
+        TArray<FLinearColor> Colors;
+        TArray<FVector> PreservedNormals;
+        TArray<FProcMeshTangent> PreservedTangents;
+
+        void BuildBasis(TArray<FVector>& Normals, TArray<FProcMeshTangent>& Tangents) const
+        {
+            // The generated grids already share vertices; avoid the library's quadratic overlap search.
+            TArray<FVector> TangentX, TangentY;
+            Normals.Init(FVector::ZeroVector, Vertices.Num());
+            TangentX.Init(FVector::ZeroVector, Vertices.Num());
+            TangentY.Init(FVector::ZeroVector, Vertices.Num());
+            for (int32 I = 0; I < Triangles.Num(); I += 3)
+            {
+                const int32 A = Triangles[I], B = Triangles[I+1], C = Triangles[I+2];
+                const FVector AB = Vertices[B] - Vertices[A], AC = Vertices[C] - Vertices[A];
+                const FVector N = FVector::CrossProduct(AC, AB);
+                const FVector2D U = UV[B] - UV[A], V = UV[C] - UV[A];
+                const double Determinant = U.X * V.Y - V.X * U.Y;
+                const FVector TX = FMath::Abs(Determinant) > 1.e-10 ? (AB * V.Y - AC * U.Y) / Determinant : AB;
+                const FVector TY = FMath::Abs(Determinant) > 1.e-10 ? (AC * U.X - AB * V.X) / Determinant : AC;
+                for (int32 Index : {A, B, C})
+                {
+                    Normals[Index] += N;
+                    TangentX[Index] += TX;
+                    TangentY[Index] += TY;
+                }
+            }
+            Tangents.Reset();
+            Tangents.Reserve(Vertices.Num());
+            for (int32 I = 0; I < Vertices.Num(); ++I)
+            {
+                Normals[I] = Normals[I].GetSafeNormal();
+                const FVector TX = (TangentX[I] - Normals[I] * FVector::DotProduct(Normals[I], TangentX[I])).GetSafeNormal();
+                Tangents.Add(FProcMeshTangent(TX, FVector::DotProduct(FVector::CrossProduct(Normals[I], TX), TangentY[I]) < 0));
+            }
+        }
+
+        void Finish(UProceduralMeshComponent* Mesh, bool bCollision)
+        {
+            for (const FVector& Vertex : Vertices)
+                if (!ensureMsgf(!Vertex.ContainsNaN(), TEXT("Non-finite vertex in %s"), *Mesh->GetName())) return;
+            TArray<FVector> Normals;
+            TArray<FProcMeshTangent> Tangents;
+            if (PreservedNormals.Num() == Vertices.Num() && PreservedTangents.Num() == Vertices.Num())
+            {
+                Normals=MoveTemp(PreservedNormals);
+                Tangents=MoveTemp(PreservedTangents);
+            }
+            else BuildBasis(Normals,Tangents);
+            Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, LocalUV, NearUV, {}, Colors, Tangents, bCollision);
+        }
+
+        void CutRectangle(const vf::CutRectangle& Rect)
+        {
+            // Preserve the original shading outside the hole, including at new clipped vertices.
+            BuildBasis(PreservedNormals,PreservedTangents);
+            TArray<int32> Retained;
+            Retained.Reserve(Triangles.Num());
+            int32 Affected=0, AddedVertices=0;
+            double RemovedArea=0;
+            for (int32 T=0; T<Triangles.Num(); T+=3)
+            {
+                const int32 Ids[]={Triangles[T],Triangles[T+1],Triangles[T+2]};
+                const FVector P[]={Vertices[Ids[0]],Vertices[Ids[1]],Vertices[Ids[2]]};
+                if (FMath::Max3(P[0].X,P[1].X,P[2].X)<=Rect.minX || FMath::Min3(P[0].X,P[1].X,P[2].X)>=Rect.maxX ||
+                    FMath::Max3(P[0].Y,P[1].Y,P[2].Y)<=Rect.minY || FMath::Min3(P[0].Y,P[1].Y,P[2].Y)>=Rect.maxY)
+                { Retained.Append({Ids[0],Ids[1],Ids[2]}); continue; }
+                vf::CutTriangle Input;
+                for (int32 I=0; I<3; ++I)
+                { Input[I].x=P[I].X; Input[I].y=P[I].Y; Input[I].bary[I]=1; }
+                const auto Fragments=vf::SubtractRectangle(Input,Rect);
+                RemovedArea+=FMath::Abs(vf::CutAreaTwice(Input))*0.5;
+                ++Affected;
+                for (const auto& Triangle:Fragments)
+                {
+                    RemovedArea-=FMath::Abs(vf::CutAreaTwice(Triangle))*0.5;
+                    for (const auto& Point:Triangle)
+                    {
+                        FVector Position=FVector::ZeroVector, Normal=FVector::ZeroVector, Tangent=FVector::ZeroVector;
+                        FVector2D Tex=FVector2D::ZeroVector, Local=FVector2D::ZeroVector, Near=FVector2D::ZeroVector;
+                        for (int32 I=0; I<3; ++I)
+                        {
+                            const double W=Point.bary[I]; const int32 Index=Ids[I];
+                            Position+=P[I]*W; Normal+=PreservedNormals[Index]*W;
+                            Tangent+=PreservedTangents[Index].TangentX*W;
+                            Tex+=UV[Index]*W; Local+=LocalUV[Index]*W; Near+=NearUV[Index]*W;
+                        }
+                        Normal.Normalize();
+                        Tangent=(Tangent-Normal*FVector::DotProduct(Normal,Tangent)).GetSafeNormal();
+                        Retained.Add(Vertices.Add(Position));
+                        UV.Add(Tex); LocalUV.Add(Local); NearUV.Add(Near);
+                        PreservedNormals.Add(Normal);
+                        PreservedTangents.Add(FProcMeshTangent(Tangent,PreservedTangents[Ids[0]].bFlipTangentY));
+                        ++AddedVertices;
+                    }
+                }
+            }
+            Triangles=MoveTemp(Retained);
+            UE_LOG(LogTemp,Display,TEXT("Upper rock terrain cut: %d intersecting triangles, %d boundary vertices, %.3fm2 removed"),Affected,AddedVertices,RemovedArea/10000);
+            ensureMsgf(FMath::Abs(RemovedArea-(Rect.maxX-Rect.minX)*(Rect.maxY-Rect.minY))<0.1,TEXT("Terrain cut area differs from covered rock footprint"));
+        }
+
+        void Quad(int32 A, int32 B, int32 C, int32 D)
+        {
+            // UE's clockwise front faces and tangent builder use the reverse of the usual edge cross product.
+            Triangles.Append({A, C, B, A, D, C});
+        }
+    };
+
+    FVector CableVertex(const FFerrataCableSpan& Span, int32 Index)
+    {
+        const double T = static_cast<double>(Index) / FFerrataCableSpan::Pieces;
+        FVector Point = FMath::Lerp(Span.Start, Span.End, T);
+        Point.X -= FMath::Sin(T * UE_PI) * 2.0;
+        return Point;
+    }
+
+    void AddStaple(FSurface& Surface, const TArray<FVector>& Path)
+    {
+        constexpr int32 Sides = 12;
+        const int32 Base = Surface.Vertices.Num();
+        double Distance = 0;
+        for (int32 Ring = 0; Ring < Path.Num(); ++Ring)
+        {
+            const FVector Along = (Path[FMath::Min(Ring + 1, Path.Num() - 1)] - Path[FMath::Max(Ring - 1, 0)]).GetSafeNormal();
+            const FVector Across = FVector::CrossProduct(Along, FVector::UpVector);
+            if (Ring > 0) Distance += FVector::Distance(Path[Ring], Path[Ring - 1]);
+            for (int32 Side = 0; Side <= Sides; ++Side)
+            {
+                const double U = static_cast<double>(Side) / Sides;
+                const double Angle = 2 * UE_PI * U;
+                const FVector Radial = FVector::UpVector * FMath::Cos(Angle) + Across * FMath::Sin(Angle);
+                Surface.Vertices.Add(Path[Ring] + Radial);
+                Surface.UV.Add(FVector2D(U, Distance * 0.16));
+                Surface.PreservedNormals.Add(Radial);
+                Surface.PreservedTangents.Add(FProcMeshTangent(
+                    Across * FMath::Cos(Angle) - FVector::UpVector * FMath::Sin(Angle), false));
+                if (Ring > 0 && Side < Sides)
+                {
+                    const int32 Previous = Base + (Ring - 1) * (Sides + 1) + Side;
+                    const int32 Current = Previous + Sides + 1;
+                    Surface.Quad(Previous, Previous + 1, Current + 1, Current);
+                }
+            }
+        }
+    }
+}
+
+FVector FFerrataCableSpan::Sample(double T) const
+{
+    const double Piece = FMath::Clamp(T, 0.0, 1.0) * Pieces;
+    const int32 Index = FMath::Min(FMath::FloorToInt32(Piece), Pieces - 1);
+    return FMath::Lerp(CableVertex(*this, Index), CableVertex(*this, Index + 1), Piece - Index);
+}
+
+FVector FFerrataCableSpan::Tangent(double T) const
+{
+    const int32 Index = FMath::Min(FMath::FloorToInt32(FMath::Clamp(T, 0.0, 1.0) * Pieces), Pieces - 1);
+    return (CableVertex(*this, Index + 1) - CableVertex(*this, Index)).GetSafeNormal();
+}
+
+AFerrataEnvironment::AFerrataEnvironment()
+{
+    PrimaryActorTick.bCanEverTick = true;
+    SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("EnvironmentRoot")));
+    Hardware = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GalvanizedRouteHardware"));
+    Staples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("GalvanizedStaples"));
+    LooseStaples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("LooseStaples"));
+    Rain = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("RainStreaks"));
+    FallingRocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Rockfall"));
+    InsectBodies = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InsectBodies"));
+    InsectWings = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InsectWings"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+    static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
+    for (UInstancedStaticMeshComponent* Mesh : {Hardware.Get(), Rain.Get()})
+    {
+        Mesh->SetupAttachment(RootComponent);
+        Mesh->SetStaticMesh(Cylinder.Object);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    for (UProceduralMeshComponent* Mesh : {Staples.Get(), LooseStaples.Get()})
+    {
+        Mesh->SetupAttachment(RootComponent);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }
+    FallingRocks->SetupAttachment(RootComponent);
+    FallingRocks->SetStaticMesh(Sphere.Object);
+    FallingRocks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Rain->SetCastShadow(false);
+    for (UInstancedStaticMeshComponent* Mesh : {InsectBodies.Get(), InsectWings.Get()})
+    {
+        Mesh->SetupAttachment(RootComponent);
+        Mesh->SetStaticMesh(Sphere.Object);
+        Mesh->SetMobility(EComponentMobility::Movable);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Mesh->SetCastShadow(false);
+        Mesh->SetVisibility(false);
+    }
+
+    Sun = CreateDefaultSubobject<UDirectionalLightComponent>(TEXT("LateAfternoonSun"));
+    Sun->SetupAttachment(RootComponent);
+    Sun->SetRelativeRotation(FRotator(-42, -55, 0));
+    Sun->SetIntensity(65000.0f);
+    Sun->SetLightColor(FLinearColor(1.0f, 0.92f, 0.78f));
+    Sun->bAtmosphereSunLight = true;
+    Sun->bCastCloudShadows = true;
+    Sun->CloudShadowStrength = 0.65f;
+    Sun->CloudShadowExtent = 12.0f;
+    Sun->LightSourceAngle = 0.65f;
+    Sun->DynamicShadowDistanceMovableLight = 16000.0f;
+    Sun->SetMobility(EComponentMobility::Movable);
+
+    USkyAtmosphereComponent* Atmosphere = CreateDefaultSubobject<USkyAtmosphereComponent>(TEXT("MountainAtmosphere"));
+    Atmosphere->SetupAttachment(RootComponent);
+    Atmosphere->TransformMode = ESkyAtmosphereTransformMode::PlanetTopAtComponentTransform;
+    Atmosphere->SetRelativeLocation(FVector(0, 0, -22000));
+    SkyLight = CreateDefaultSubobject<USkyLightComponent>(TEXT("SkyIllumination"));
+    SkyLight->SetupAttachment(RootComponent);
+    SkyLight->SetMobility(EComponentMobility::Movable);
+    SkyLight->SetRealTimeCaptureEnabled(true);
+    SkyLight->SetIntensity(1.0f);
+    Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("PicosClouds"));
+    Clouds->SetupAttachment(RootComponent);
+    Clouds->SetLayerBottomAltitude(1.1f);
+    Clouds->SetLayerHeight(1.6f);
+    Clouds->SetViewSampleCountScale(1.0f);
+    Clouds->SetShadowViewSampleCountScale(0.5f);
+
+
+    Fog = CreateDefaultSubobject<UExponentialHeightFogComponent>(TEXT("ValleyMist"));
+    Fog->SetupAttachment(RootComponent);
+    Fog->SetRelativeLocation(FVector(0, 0, -21000));
+    Fog->SetFogDensity(0.002f);
+    Fog->SetFogHeightFalloff(0.22f);
+    // Thin mountain haze: a 1000 m density half-height, independent of the valley mist.
+    Fog->SetSecondFogDensity(0.0015f);
+    Fog->SetSecondFogHeightFalloff(0.01f);
+    Fog->SetSecondFogHeightOffset(-Fog->GetRelativeLocation().Z);
+    Fog->FogInscatteringLuminance = FLinearColor(0.57f, 0.67f, 0.72f);
+    Fog->bEnableVolumetricFog = true;
+
+    UPostProcessComponent* Grade = CreateDefaultSubobject<UPostProcessComponent>(TEXT("CinematicGrade"));
+    Grade->SetupAttachment(RootComponent);
+    Grade->bUnbound = true;
+    Grade->Settings.bOverride_AutoExposureBias = true;
+    Grade->Settings.AutoExposureBias = -0.5f;
+    Grade->Settings.bOverride_BloomIntensity = true;
+    Grade->Settings.BloomIntensity = 0.18f;
+    Grade->Settings.bOverride_VignetteIntensity = true;
+    Grade->Settings.VignetteIntensity = 0.22f;
+    Grade->Settings.bOverride_ColorSaturation = true;
+    Grade->Settings.ColorSaturation = FVector4(0.94f, 0.94f, 0.94f, 1.0f);
+    Grade->Settings.bOverride_MotionBlurAmount = true;
+    Grade->Settings.MotionBlurAmount = 0.0f;
+}
+
+void AFerrataEnvironment::BeginPlay()
+{
+    Super::BeginPlay();
+    if (FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection")))
+    {
+        // Authored trial on the real hillside, not a surveyed cable/anchor location.
+        GeographyToSection = FTransform(FRotator(0, 17.4, 0), FVector(8500, -6500, 5370)).Inverse();
+        UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: VFUpperSection trial; geographic offset (8500,-6500,5370) cm, inward yaw 17.4 deg; native fit unaccepted"));
+    }
+    // Bootstrap creates these after the native class default object has loaded.
+    if (!LimestoneMaterial) LimestoneMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Limestone.M_Limestone"));
+    if (!TerrainMaterial) TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Terrain.M_Terrain"));
+    if (!SteelMaterial) SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Steel.M_Steel"));
+    if (!RustMaterial) RustMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rust.M_Rust"));
+    Hardware->SetMaterial(0, SteelMaterial);
+    Staples->SetMaterial(0, SteelMaterial);
+    LooseStaples->SetMaterial(0, RustMaterial);
+    FallingRocks->SetMaterial(0, LimestoneMaterial);
+    if (UMaterialInterface* InsectMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Glove.M_Glove")))
+    {
+        InsectBodies->SetMaterial(0, InsectMaterial);
+        InsectWings->SetMaterial(0, InsectMaterial);
+    }
+    if (UMaterialInterface* RainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rain.M_Rain")))
+        Rain->SetMaterial(0, RainMaterial);
+    Clouds->SetMaterial(LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")));
+    BuildEnvironment();
+    FRandomStream Random(LandscapeSeed);
+    for (int32 I = 0; I < 440; ++I)
+    {
+        RainOffsets.Add(FVector(Random.FRandRange(-380, 75), Random.FRandRange(-360, 360), Random.FRandRange(0, 700)));
+        Rain->AddInstance(FTransform(FQuat::Identity, FVector::ZeroVector, FVector(0.001, 0.001, 0.2)));
+    }
+    Rain->SetVisibility(false);
+}
+
+UProceduralMeshComponent* AFerrataEnvironment::NewSurface(FName Name, UMaterialInterface* Material)
+{
+    UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this, Name);
+    Mesh->SetupAttachment(RootComponent);
+    Mesh->bUseAsyncCooking = true;
+    Mesh->RegisterComponent();
+    AddInstanceComponent(Mesh);
+    if (Material)
+    {
+        UMaterialInstanceDynamic* Wet = UMaterialInstanceDynamic::Create(Material, this);
+        Mesh->SetMaterial(0, Wet);
+        WetMaterials.Add(Wet);
+    }
+    return Mesh;
+}
+
+void AFerrataEnvironment::BuildEnvironment()
+{
+    if (bEnvironmentBuilt) return;
+    bEnvironmentBuilt = true;
+
+    for (TActorIterator<AFerrataScannedCliff> It(GetWorld()); It; ++It)
+    {
+        if (It->IsAvailable()) { ScannedCliff = *It; break; }
+    }
+    if (!ScannedCliff)
+    {
+    // A dense near wall resolves strata and fractures in silhouette, while scan maps supply surface detail.
+    FSurface Wall;
+    constexpr int32 Across = 180;
+    constexpr int32 Up = 180;
+    for (int32 ZI = 0; ZI <= Up; ++ZI)
+    {
+        const float Z = FMath::Lerp(-22000.0f, 7200.0f, ZI / float(Up));
+        for (int32 YI = 0; YI <= Across; ++YI)
+        {
+            const float Y = FMath::Lerp(-8500.0f, 8500.0f, YI / float(Across));
+            const float Broad = Noise(Y / 1900, Z / 2100, LandscapeSeed);
+            const float Fractures = FMath::Abs(Noise(Y / 290, Z / 410, LandscapeSeed + 6));
+            const float Strata = FMath::Sin(Z / 175 + Y / 560) * 0.5f + 0.5f;
+            const float DistanceFromRoute = FMath::Clamp((FMath::Abs(Y) - 360.0f) / 1100.0f, 0.0f, 1.0f);
+            const float X = 54.0f + Fractures * 30.0f + Strata * 9.0f + DistanceFromRoute * (280.0f + Broad * 420.0f);
+            Wall.Vertices.Add(FVector(X, Y, Z));
+            Wall.UV.Add(FVector2D(Y / 180, Z / 180));
+            const float Shade = 0.82f + 0.18f * Noise(Y / 650, Z / 440, LandscapeSeed + 12);
+            Wall.Colors.Add(FLinearColor(Shade, Shade * 0.98f, Shade * 0.94f));
+            if (ZI < Up && YI < Across)
+            {
+                const int32 A = ZI * (Across + 1) + YI;
+                Wall.Quad(A, A + Across + 1, A + Across + 2, A + 1); // Face toward the climber (-X).
+            }
+        }
+    }
+    Wall.Finish(NewSurface(TEXT("LimestoneEscarpment"), LimestoneMaterial), true);
+
+    // Separate close-up patch avoids spending distant-cliff triangles on features smaller than a hand.
+    FSurface Close;
+    constexpr int32 PatchAcross = 100;
+    constexpr int32 PatchUp = 230;
+    for (int32 ZI = 0; ZI <= PatchUp; ++ZI)
+    {
+        const float Z = -150.0f + ZI * 9.0f;
+        for (int32 YI = 0; YI <= PatchAcross; ++YI)
+        {
+            const float Y = -450.0f + YI * 9.0f;
+            const float N = Noise(Y / 75, Z / 110, LandscapeSeed);
+            const float Layer = FMath::Abs(FMath::Sin(Z / 33 + Y / 160));
+            const float X = 48.0f + (N + 1.0f) * 3.5f + Layer * 2.0f;
+            Close.Vertices.Add(FVector(X, Y, Z));
+            Close.UV.Add(FVector2D(Y / 180, Z / 180));
+            Close.Colors.Add(FLinearColor(0.88f + N * 0.06f, 0.87f + N * 0.06f, 0.84f + N * 0.05f));
+            if (ZI < PatchUp && YI < PatchAcross)
+            {
+                const int32 A = ZI * (PatchAcross + 1) + YI;
+                Close.Quad(A, A + PatchAcross + 1, A + PatchAcross + 2, A + 1);
+            }
+        }
+    }
+    Close.Finish(NewSurface(TEXT("HandScaleLimestone"), LimestoneMaterial), false);
+
+    }
+    BuildGeography();
+    BuildWoodland();
+    BuildGrass();
+    UMaterialInterface* Vegetation = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Vegetation.M_Vegetation"));
+
+    FSurface Ledge;
+    Ledge.Vertices = {FVector(-220,-220,-150), FVector(70,-220,-150), FVector(70,220,-150), FVector(-220,220,-150)};
+    Ledge.UV = {FVector2D(0,0), FVector2D(2,0), FVector2D(2,2), FVector2D(0,2)};
+    Ledge.Colors.Init(FLinearColor::White, 4);
+    Ledge.Quad(0, 1, 2, 3);
+    Ledge.Finish(NewSurface(TEXT("StartingLedge"), LimestoneMaterial), true);
+
+    // Small close vegetation grows from cracks; the valley remains inexpensive textured terrain.
+    FSurface Grass;
+    FRandomStream Random(LandscapeSeed + 7);
+    for (int32 Tuft = 0; Tuft < 70; ++Tuft)
+    {
+        const FVector Root(-200 + Random.FRand() * 200, -215 + Random.FRand() * 430, -149);
+        for (int32 Blade = 0; Blade < 5; ++Blade)
+        {
+            const float Angle = Random.FRand() * 2 * PI;
+            const FVector AcrossBlade(2 * FMath::Cos(Angle), 2 * FMath::Sin(Angle), 0);
+            const FVector Tip = Root + FVector(Random.FRandRange(-8,8), Random.FRandRange(-8,8), Random.FRandRange(12,32));
+            const int32 Base = Grass.Vertices.Num();
+            Grass.Vertices.Append({Root - AcrossBlade, Root + AcrossBlade, Tip});
+            Grass.UV.Append({FVector2D(0,0), FVector2D(1,0), FVector2D(0.5,1)});
+            Grass.Colors.Append({FLinearColor(0.12,0.22,0.07), FLinearColor(0.12,0.22,0.07), FLinearColor(0.28,0.36,0.10)});
+            Grass.Triangles.Append({Base, Base+1, Base+2});
+        }
+    }
+    Grass.Finish(NewSurface(TEXT("LedgeGrasses"), Vegetation), false);
+}
+
+void AFerrataEnvironment::BuildGeography()
+{
+    FString Source;
+    TSharedPtr<FJsonObject> Data;
+    const FString Path = FPaths::ProjectContentDir() / TEXT("Geography/camaleno_terrain.json");
+    if (!FFileHelper::LoadFileToString(Source, *Path) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data) || !Data.IsValid())
+    {
+        UE_LOG(LogTemp, Error, TEXT("Real Camaleno terrain missing: %s"), *Path);
+        return;
+    }
+    const int32 Width = Data->GetIntegerField(TEXT("width"));
+    const int32 Height = Data->GetIntegerField(TEXT("height"));
+    const TArray<TSharedPtr<FJsonValue>>& Elevation = Data->GetArrayField(TEXT("heights_m"));
+    const TArray<TSharedPtr<FJsonValue>>& Bounds = Data->GetArrayField(TEXT("bounds_crs84"));
+    const TArray<TSharedPtr<FJsonValue>>* Longitudes = nullptr;
+    const TArray<TSharedPtr<FJsonValue>>* Latitudes = nullptr;
+    if (Data->GetIntegerField(TEXT("schema_version")) != 2 ||
+        !Data->TryGetArrayField(TEXT("longitude_samples"), Longitudes) ||
+        !Data->TryGetArrayField(TEXT("latitude_samples"), Latitudes) ||
+        Width < 2 || Height < 2 || Width > 1024 || Height > 1024 ||
+        Longitudes->Num() != Width || Latitudes->Num() != Height ||
+        Elevation.Num() != Width * Height || Bounds.Num() != 4)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Invalid real terrain dimensions"));
+        return;
+    }
+    const TSharedPtr<FJsonObject> Origin = Data->GetObjectField(TEXT("origin"));
+    const TSharedPtr<FJsonObject> Scale = Data->GetObjectField(TEXT("meters_per_degree"));
+    const double West = Bounds[0]->AsNumber(), South = Bounds[1]->AsNumber();
+    const double East = Bounds[2]->AsNumber(), North = Bounds[3]->AsNumber();
+    for (int32 Col = 0; Col < Width; ++Col)
+    {
+        const double Value = (*Longitudes)[Col]->AsNumber();
+        if (!FMath::IsFinite(Value) || (Col > 0 && Value <= (*Longitudes)[Col-1]->AsNumber()))
+        {
+            UE_LOG(LogTemp, Error, TEXT("Invalid terrain longitude samples"));
+            return;
+        }
+    }
+    for (int32 Row = 0; Row < Height; ++Row)
+    {
+        const double Value = (*Latitudes)[Row]->AsNumber();
+        if (!FMath::IsFinite(Value) || (Row > 0 && Value >= (*Latitudes)[Row-1]->AsNumber()))
+        {
+            UE_LOG(LogTemp, Error, TEXT("Invalid terrain latitude samples"));
+            return;
+        }
+    }
+    if (!(West < East && South < North) ||
+        !FMath::IsNearlyEqual((*Longitudes)[0]->AsNumber(), West, 1e-9) ||
+        !FMath::IsNearlyEqual(Longitudes->Last()->AsNumber(), East, 1e-9) ||
+        !FMath::IsNearlyEqual((*Latitudes)[0]->AsNumber(), North, 1e-9) ||
+        !FMath::IsNearlyEqual(Latitudes->Last()->AsNumber(), South, 1e-9))
+    {
+        UE_LOG(LogTemp, Error, TEXT("Terrain sample axes do not match imagery bounds"));
+        return;
+    }
+    const double Lat = Origin->GetNumberField(TEXT("latitude"));
+    const double Lon = Origin->GetNumberField(TEXT("longitude"));
+    // The playable scan base is registered near the operator's route-location marker.
+    // The DEM supplies geography, not surveyed placement of individual anchors.
+    const double BaseHeight = Origin->GetNumberField(TEXT("elevation_m")) + Data->GetNumberField(TEXT("route_elevation_offset_m"));
+    FSurface Terrain;
+    Terrain.Vertices.Reserve(Width * Height);
+    Terrain.UV.Reserve(Width * Height);
+    Terrain.LocalUV.Reserve(Width * Height);
+    Terrain.NearUV.Reserve(Width * Height);
+    for (int32 Row = 0; Row < Height; ++Row)
+    {
+        const double Latitude = (*Latitudes)[Row]->AsNumber();
+        const double V = (North - Latitude) / (North - South);
+        for (int32 Col = 0; Col < Width; ++Col)
+        {
+            const double Longitude = (*Longitudes)[Col]->AsNumber();
+            const double U = (Longitude - West) / (East - West);
+            const double Z = Elevation[Row * Width + Col]->AsNumber();
+            if (!FMath::IsFinite(Z))
+            {
+                UE_LOG(LogTemp, Error, TEXT("Invalid terrain elevation"));
+                return;
+            }
+            Terrain.Vertices.Add(GeographyToSection.TransformPosition(FVector(
+                (Longitude - Lon) * Scale->GetNumberField(TEXT("longitude")) * 100,
+                (Lat - Latitude) * Scale->GetNumberField(TEXT("latitude")) * 100, (Z - BaseHeight) * 100)));
+            Terrain.UV.Add(FVector2D(U, V));
+            Terrain.LocalUV.Add(FVector2D((Longitude + 4.724011) / 0.0246, (43.147471 - Latitude) / 0.018));
+            Terrain.NearUV.Add(FVector2D((Longitude + 4.714786) / 0.00615, (43.140721 - Latitude) / 0.0045));
+            if (Row < Height - 1 && Col < Width - 1)
+            {
+                const int32 A = Row * Width + Col;
+                Terrain.Quad(A, A + 1, A + Width + 1, A + Width);
+            }
+        }
+    }
+    UMaterialInterface* Material = nullptr;
+    const bool bUpperSection = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
+    bool bJoinedTransition=false;
+    if (bUpperSection && ScannedCliff && ScannedCliff->HasTransition())
+    {
+        vf::CutRectangle Rect;
+        if (ReadTransitionCut(Path,GeographyToSection,Rect))
+        {
+            Terrain.CutRectangle(Rect);
+            bJoinedTransition=true;
+        }
+        else UE_LOG(LogTemp,Warning,TEXT("Upper rock footprint does not match current terrain/transform; retaining complete terrain"));
+    }
+    if (bUpperSection && !bJoinedTransition)
+        Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoUpperRockTrial.M_CamalenoUpperRockTrial"));
+    if (!Material)
+        Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoGeographyDetail.M_CamalenoGeographyDetail"));
+    UProceduralMeshComponent* Surface = NewSurface(TEXT("RealCamalenoGeography"), Material);
+    if (bUpperSection && !bJoinedTransition)
+        if (UMaterialInstanceDynamic* Trial = Cast<UMaterialInstanceDynamic>(Surface->GetMaterial(0)))
+            Trial->SetScalarParameterValue(TEXT("SectionRockStrength"), 1.f);
+    // Finish derives normals AND UV-aligned tangents from the transformed geometry.
+    Terrain.Finish(Surface, true);
+    UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
+}
+
+void AFerrataEnvironment::BuildWoodland()
+{
+    UStaticMesh* Tree = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Scans/Vegetation/SM_TreeSmall02.SM_TreeSmall02"));
+    if (!Tree) return;
+    FString Source;
+    TSharedPtr<FJsonObject> Data;
+    if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir() / TEXT("Geography/camaleno_trees.json"))) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data)) return;
+    auto* Woodland = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, TEXT("PNOAWoodland"));
+    Woodland->SetupAttachment(RootComponent);
+    Woodland->SetMobility(EComponentMobility::Static);
+    Woodland->SetStaticMesh(Tree);
+    Woodland->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Woodland->SetCastShadow(true);
+    Woodland->RegisterComponent();
+    AddInstanceComponent(Woodland);
+    TArray<FTransform> Instances;
+    for (const TSharedPtr<FJsonValue>& Value : Data->GetArrayField(TEXT("trees")))
+    {
+        const TSharedPtr<FJsonObject> Entry = Value->AsObject();
+        const FVector Position(Entry->GetNumberField(TEXT("x")), Entry->GetNumberField(TEXT("y")), Entry->GetNumberField(TEXT("z")));
+        const double Scale = Entry->GetNumberField(TEXT("scale"));
+        Instances.Add(FTransform(
+            GeographyToSection.TransformRotation(FRotator(0, Entry->GetNumberField(TEXT("yaw")), 0).Quaternion()),
+            GeographyToSection.TransformPosition(Position), FVector(Scale)));
+    }
+    // Local experiment only: one inspection tree first; eight requires an explicit second flag.
+    if (FParse::Param(FCommandLine::Get(), TEXT("VFBroadCanopy")))
+    {
+        int32 TrialCount = 1;
+        FParse::Value(FCommandLine::Get(), TEXT("VFBroadCanopyCount="), TrialCount);
+        if (TrialCount != 1 && TrialCount != 8)
+        {
+            UE_LOG(LogTemp, Warning, TEXT("VFBroadCanopyCount supports only 1 or 8; using single-tree inspection."));
+            TrialCount = 1;
+        }
+        UStaticMesh* Canopy = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Scans/CanopyTrial/SM_JacarandaTrial.SM_JacarandaTrial"));
+        const double Height = Canopy ? Canopy->GetBounds().BoxExtent.Z * 2 : 0;
+        if (!Canopy || Height < 1800 || Height > 2100 || Canopy->GetStaticMaterials().Num() != 3)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Broad canopy trial unavailable: run import_jacaranda.py and inspect its metadata. Keeping accepted woodland."));
+        }
+        else
+        {
+            const FVector Vista = FRotator(0, -110, 0).Vector();
+            TArray<int32> Candidates, Selected;
+            for (int32 Index = 0; Index < Instances.Num(); ++Index)
+            {
+                const FVector Position = Instances[Index].GetLocation();
+                const double Distance = Position.Size2D();
+                if (Distance >= 6000 && Distance <= 25000 &&
+                    FVector::DotProduct(Position.GetSafeNormal2D(), Vista) >= FMath::Cos(FMath::DegreesToRadians(35.f)))
+                    Candidates.Add(Index);
+            }
+            Candidates.Sort([&Instances](int32 A, int32 B) {
+                const double DA = Instances[A].GetLocation().SizeSquared2D();
+                const double DB = Instances[B].GetLocation().SizeSquared2D();
+                return DA == DB ? A < B : DA < DB;
+            });
+            for (int32 Index : Candidates)
+            {
+                bool bSeparated = true;
+                for (int32 Other : Selected)
+                    bSeparated &= FVector::DistSquared2D(Instances[Index].GetLocation(), Instances[Other].GetLocation()) >= FMath::Square(2000.0);
+                if (bSeparated) Selected.Add(Index);
+                if (Selected.Num() == TrialCount) break;
+            }
+            if (Selected.Num() == TrialCount)
+            {
+                auto* Trial = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, TEXT("BroadCanopyTrial"));
+                Trial->SetupAttachment(RootComponent);
+                Trial->SetMobility(EComponentMobility::Static);
+                Trial->SetStaticMesh(Canopy);
+                Trial->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Trial->SetCastShadow(true);
+                Trial->SetCullDistances(30000, 35000);
+                Trial->RegisterComponent();
+                AddInstanceComponent(Trial);
+                TArray<FTransform> CanopyInstances, Retained;
+                for (int32 Index = 0; Index < Instances.Num(); ++Index)
+                {
+                    if (!Selected.Contains(Index)) { Retained.Add(Instances[Index]); continue; }
+                    FTransform Placement = Instances[Index];
+                    Placement.SetScale3D(FVector(0.8)); // Authored mature tree: about15.6m high,19.5m wide.
+                    CanopyInstances.Add(Placement);
+                    UE_LOG(LogTemp, Display, TEXT("Broad canopy source index %d: root %s, horizontal distance %.1fm"),
+                        Index, *Placement.GetLocation().ToString(), Placement.GetLocation().Size2D()/100);
+                }
+                Trial->AddInstances(CanopyInstances, false, false, false);
+                Instances = MoveTemp(Retained);
+                UE_LOG(LogTemp, Display, TEXT("VFBroadCanopy: %d Jacaranda replacements; approximate nonlocal species, no accepted placement file changed."), TrialCount);
+            }
+            else UE_LOG(LogTemp, Warning, TEXT("Broad canopy trial found only %d separated sites; keeping accepted woodland."), Selected.Num());
+        }
+    }
+    Woodland->AddInstances(Instances, false, false, false);
+    UE_LOG(LogTemp, Display, TEXT("PNOA woodland: %d authored tree instances"), Instances.Num());
+}
+
+void AFerrataEnvironment::BuildGrass()
+{
+    FString Source;
+    TSharedPtr<FJsonObject> Data;
+    if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir() / TEXT("Geography/grass.json"))) ||
+        !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data)) return;
+    const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
+    if (!Data->TryGetArrayField(TEXT("instances"), Entries) || Entries->Num() > 3000)
+    {
+        UE_LOG(LogTemp, Error, TEXT("Invalid near-field grass placement data"));
+        return;
+    }
+    TArray<FTransform> Instances[3];
+    for (const TSharedPtr<FJsonValue>& Value : *Entries)
+    {
+        const TSharedPtr<FJsonObject> Entry = Value->AsObject();
+        double X, Y, Z, Yaw, Scale, Variant;
+        if (!Entry.IsValid() || !Entry->TryGetNumberField(TEXT("x"), X) || !Entry->TryGetNumberField(TEXT("y"), Y) ||
+            !Entry->TryGetNumberField(TEXT("z"), Z) || !Entry->TryGetNumberField(TEXT("yaw"), Yaw) ||
+            !Entry->TryGetNumberField(TEXT("scale"), Scale) || !Entry->TryGetNumberField(TEXT("variant"), Variant) ||
+            !FMath::IsFinite(X) || !FMath::IsFinite(Y) || !FMath::IsFinite(Z) || !FMath::IsFinite(Yaw) ||
+            !FMath::IsFinite(Scale) || !FMath::IsFinite(Variant) || Scale < 0.5 || Scale > 1.5 ||
+            Variant < 0 || Variant > 2 || Variant != FMath::FloorToDouble(Variant) || X*X+Y*Y > 8001.0*8001.0)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Invalid near-field grass instance"));
+            return;
+        }
+        Instances[static_cast<int32>(Variant)].Add(FTransform(
+            GeographyToSection.TransformRotation(FRotator(0, Yaw, 0).Quaternion()),
+            GeographyToSection.TransformPosition(FVector(X,Y,Z)), FVector(Scale)));
+    }
+    for (int32 Variant = 0; Variant < 3; ++Variant)
+    {
+        const FString Name = FString::Printf(TEXT("SM_GrassMedium01_%c"), TEXT('A') + Variant);
+        UStaticMesh* Mesh = LoadObject<UStaticMesh>(nullptr, *(TEXT("/Game/Scans/Grass/") + Name + TEXT(".") + Name));
+        if (!Mesh) return;
+        auto* Grass = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, FName(*FString::Printf(TEXT("MeadowGrass%d"), Variant)));
+        Grass->SetupAttachment(RootComponent);
+        Grass->SetMobility(EComponentMobility::Static);
+        Grass->SetStaticMesh(Mesh);
+        Grass->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        Grass->SetCastShadow(true);
+        Grass->SetCullDistances(4500, 8000);
+        Grass->RegisterComponent();
+        AddInstanceComponent(Grass);
+        Grass->AddInstances(Instances[Variant], false, false, false);
+    }
+    UE_LOG(LogTemp, Display, TEXT("PNOA meadow: %d grass tufts within 80m of the source marker"), Entries->Num());
+}
+
+void AFerrataEnvironment::AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius)
+{
+    const FVector Direction = B - A;
+    if (Direction.SizeSquared() < 0.001) return;
+    const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Direction.GetSafeNormal());
+    Mesh->AddInstance(FTransform(Rotation, (A + B) * 0.5, FVector(Radius / 50, Radius / 50, Direction.Size() / 100)));
+}
+
+void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors)
+{
+    Hardware->ClearInstances();
+    Staples->ClearAllMeshSections();
+    LooseStaples->ClearAllMeshSections();
+    CableSpans.Reset();
+    FSurface Sound, Loose;
+    for (int32 I = 0; I < Holds.Num(); ++I)
+    {
+        const vf::HoldKind Kind = Kinds.IsValidIndex(I) ? static_cast<vf::HoldKind>(Kinds[I]) : vf::HoldKind::Safe;
+        if (Kind == vf::HoldKind::Missing || Kind == vf::HoldKind::Rock) continue;
+        const FVector P = Holds[I];
+        // The 32 cm straight grip and both bends are one continuous 20 mm bar.
+        TArray<FVector> Points;
+        float LeftRockX = P.X + 57, RightRockX = P.X + 57;
+        if (ScannedCliff)
+        {
+            ScannedCliff->SampleRockX(P.Y - 23, P.Z, LeftRockX);
+            ScannedCliff->SampleRockX(P.Y + 23, P.Z, RightRockX);
+        }
+        Points.Add(FVector(LeftRockX + 8, P.Y - 23, P.Z));
+        Points.Add(P + FVector(7,-23,0));
+        for (int32 J = 1; J <= 5; ++J)
+        {
+            const float A = -HALF_PI - J * HALF_PI / 5;
+            Points.Add(P + FVector(7 + 7 * FMath::Cos(A), -16 + 7 * FMath::Sin(A), 0));
+        }
+        Points.Add(P + FVector(0,16,0));
+        for (int32 J = 1; J <= 5; ++J)
+        {
+            const float A = PI - J * HALF_PI / 5;
+            Points.Add(P + FVector(7 + 7 * FMath::Cos(A), 16 + 7 * FMath::Sin(A), 0));
+        }
+        Points.Add(FVector(RightRockX + 8, P.Y + 23, P.Z));
+        AddStaple(Kind == vf::HoldKind::Loose ? Loose : Sound, Points);
+    }
+    if (!Sound.Triangles.IsEmpty()) Sound.Finish(Staples, false);
+    if (!Loose.Triangles.IsEmpty()) Loose.Finish(LooseStaples, false);
+
+    FVector Previous;
+    bool bHasPrevious = false;
+    for (int32 Index : Anchors)
+    {
+        if (!Holds.IsValidIndex(Index)) continue;
+        const FVector CablePoint = Holds[Index] + CableOffset();
+        float RockX = CablePoint.X + 49;
+        if (ScannedCliff) ScannedCliff->SampleRockX(CablePoint.Y, CablePoint.Z, RockX);
+        const FVector Embed(RockX + 6, CablePoint.Y, CablePoint.Z);
+        AddTube(Hardware, CablePoint, Embed, 1.5f);
+        AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
+        if (bHasPrevious)
+        {
+            const FFerrataCableSpan& Span = CableSpans.Add_GetRef({Previous, CablePoint});
+            FVector From = Previous;
+            for (int32 Segment = 1; Segment <= FFerrataCableSpan::Pieces; ++Segment)
+            {
+                const FVector To = Span.Sample(static_cast<double>(Segment) / FFerrataCableSpan::Pieces);
+                AddTube(Hardware, From, To, 0.6f);
+                From = To;
+            }
+        }
+        Previous = CablePoint;
+        bHasPrevious = true;
+    }
+}
+
+void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
+{
+    Storm = FMath::Clamp(StormAmount, 0.0f, 1.0f);
+    if (ScannedCliff) ScannedCliff->SetWetness(Storm);
+    Wind = FMath::Clamp(WindStrength, -1.0f, 1.0f);
+    Sun->SetIntensity(FMath::Lerp(65000.0f, 13000.0f, Storm));
+    Sun->SetLightColor(FMath::Lerp(FLinearColor(1.0f,0.92f,0.78f), FLinearColor(0.76f,0.84f,1.0f), Storm));
+    Sun->SetLightSourceAngle(Storm>0.08f?6.5f:0.65f);
+    Fog->SetFogDensity(FMath::Lerp(0.002f, 0.009f, Storm));
+    Fog->SetFogHeightFalloff(0.22f);
+    Fog->SetRelativeLocation(FVector(0, 0, FMath::Lerp(-21000.0f, -12500.0f, Storm)));
+    // Secondary height is relative to the moving fog component; retain local Z=0.
+    Fog->SetSecondFogHeightOffset(-Fog->GetRelativeLocation().Z);
+    Rain->SetVisibility(Storm > 0.08f);
+    for (UMaterialInstanceDynamic* Material : WetMaterials) Material->SetScalarParameterValue(TEXT("Wetness"), Storm);
+}
+
+void AFerrataEnvironment::TriggerRockfall(FVector AbovePosition)
+{
+    RockPositions.Reset();
+    RockVelocities.Reset();
+    FallingRocks->ClearInstances();
+    FRandomStream Random(LandscapeSeed + int32(Elapsed * 10));
+    for (int32 I = 0; I < 14; ++I)
+    {
+        FVector P = AbovePosition + FVector(Random.FRandRange(-65,25), Random.FRandRange(-13,13), Random.FRandRange(350,800));
+        RockPositions.Add(P);
+        RockVelocities.Add(FVector(Random.FRandRange(-90,-15),Random.FRandRange(-5,5),Random.FRandRange(-180,-50)));
+        const float Size = Random.FRandRange(0.06,0.19);
+        FallingRocks->AddInstance(FTransform(FQuat::Identity, P, FVector(Size,Size * 0.7,Size * 1.3)));
+    }
+}
+
+void AFerrataEnvironment::SetInsects(bool bActive, FVector EyeLocation, FRotator ViewRotation)
+{
+    if (!bActive)
+    {
+        if (bInsectsActive)
+        {
+            InsectBodies->SetVisibility(false);
+            InsectWings->SetVisibility(false);
+            InsectBodies->ClearInstances();
+            InsectWings->ClearInstances();
+        }
+        bInsectsActive = false;
+        InsectElapsed = 0;
+        return;
+    }
+    if (EyeLocation.ContainsNaN() || ViewRotation.ContainsNaN()) return;
+    // Stay between face and held rung: the eye is only60cm behind the rung.
+    // A farther forward cloud would disappear into the scanned cliff.
+    InsectTargetCenter = EyeLocation + ViewRotation.Vector() * 30.0;
+    if (!bInsectsActive)
+    {
+        bInsectsActive = true;
+        InsectElapsed = 0;
+        InsectCenter = InsectTargetCenter;
+        InsectBasis = ViewRotation.Quaternion();
+        for (int32 I = 0; I < 8; ++I)
+        {
+            InsectBodies->AddInstance(FTransform::Identity);
+            InsectWings->AddInstance(FTransform::Identity);
+            InsectWings->AddInstance(FTransform::Identity);
+        }
+        UpdateInsects(0);
+        InsectBodies->SetVisibility(true);
+        InsectWings->SetVisibility(true);
+    }
+}
+
+void AFerrataEnvironment::UpdateInsects(float DeltaSeconds)
+{
+    if (!bInsectsActive) return;
+    InsectElapsed += DeltaSeconds;
+    // Smooth pursuit and independent paths remain in world space; turning the
+    // head does not rigidly pin eight silhouettes to fixed screen positions.
+    InsectCenter = FMath::VInterpTo(InsectCenter, InsectTargetCenter, DeltaSeconds, 2.0f);
+    for (int32 I = 0; I < 8; ++I)
+    {
+        const float Phase = I * 2.399963f;
+        const float T = InsectElapsed * (2.5f + I * 0.17f);
+        const FVector Offset(8 * FMath::Sin(T * 1.7f + Phase),
+            23 * FMath::Sin(T + Phase) + 2 * FMath::Sin(T * 4.3f),
+            13 * FMath::Cos(T * 1.3f + Phase) + 2 * FMath::Sin(T * 3.7f));
+        const FVector Position = InsectCenter + InsectBasis.RotateVector(Offset);
+        const FQuat BodyRotation = InsectBasis * FRotator(
+            12 * FMath::Sin(T + Phase), FMath::RadiansToDegrees(T * .8f + Phase), 0).Quaternion();
+        // Engine sphere diameter100cm: a4mm long,1.8mm wide fly body.
+        InsectBodies->UpdateInstanceTransform(I,
+            FTransform(BodyRotation, Position, FVector(.004, .0018, .0018)), true, I == 7);
+        const float Flap = FMath::Sin(InsectElapsed * 2 * PI * (24 + I) + Phase) * 0.85f;
+        for (int32 Wing = 0; Wing < 2; ++Wing)
+        {
+            const float Side = Wing == 0 ? -1.0f : 1.0f;
+            const FVector LocalWing(0, Side * .24f * FMath::Cos(Flap), .24f * FMath::Sin(Flap));
+            const FQuat WingRotation = BodyRotation * FQuat(FVector::ForwardVector, Side * Flap);
+            InsectWings->UpdateInstanceTransform(I * 2 + Wing,
+                FTransform(WingRotation, Position + BodyRotation.RotateVector(LocalWing),
+                    FVector(.0045, .0018, .00018)), true, I == 7 && Wing == 1);
+        }
+    }
+}
+
+void AFerrataEnvironment::Tick(float DeltaSeconds)
+{
+    Super::Tick(DeltaSeconds);
+    Elapsed += DeltaSeconds;
+    UpdateInsects(DeltaSeconds);
+    if (Storm > 0.08f)
+    {
+        const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
+        const FVector Origin = Camera ? GetActorTransform().InverseTransformPosition(Camera->GetCameraLocation()) : FVector::ZeroVector;
+        const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector,FVector(Wind*0.18,0,1).GetSafeNormal());
+        for (int32 I = 0; I < RainOffsets.Num(); ++I)
+        {
+            const FVector Seed = RainOffsets[I];
+            const double Height = 520-FMath::Fmod(Seed.Z+Elapsed*1100.0,700.0);
+            const FVector Position = Origin+FVector(Seed.X+Wind*Height*0.18,Seed.Y,Height);
+            Rain->UpdateInstanceTransform(I,FTransform(Tilt,Position,FVector(0.0016,0.0016,0.24)),false,I==RainOffsets.Num()-1);
+        }
+    }
+    for (int32 I = 0; I < RockPositions.Num(); ++I)
+    {
+        RockVelocities[I].Z -= 980 * DeltaSeconds;
+        RockPositions[I] += RockVelocities[I] * DeltaSeconds;
+        FTransform Transform;
+        FallingRocks->GetInstanceTransform(I, Transform);
+        Transform.SetLocation(RockPositions[I]);
+        Transform.SetRotation(FQuat(FVector(0.6,0.2,0.77).GetSafeNormal(), Elapsed * (1 + I * 0.2)));
+        FallingRocks->UpdateInstanceTransform(I, Transform, false, I == RockPositions.Num() - 1);
+    }
+}

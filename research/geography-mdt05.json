@@ -1,0 +1,67 @@
+{
+  "dataset": "IGN MDT05 - primera cobertura",
+  "license": "CC-BY-4.0",
+  "license_url": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+  "cc_license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "archived_license": {
+    "path": "Assets/Geography/IGN_licence_conditions.pdf",
+    "bytes": 145381,
+    "sha256": "48b745c62276e4d5ae8870922b9db89d276e9b339f66e3d1f9eea6379f2957d9"
+  },
+  "attribution": "Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es",
+  "source_files": [
+    {
+      "path": "Assets/Geography/DEM/camaleno_mdt05_2km.tif",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28359750%2C361835%29&SUBSET=y%284776570%2C4778655%29&FORMAT=image%2Ftiff",
+      "bytes": 348610,
+      "sha256": "bdfa8b30169d96efab7fbaab11f0fb320154a6677f412a522f670b5c873e6b9c"
+    },
+    {
+      "path": "Assets/Geography/DEM/MDT05_DescribeCoverage.xml",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=DescribeCoverage&COVERAGEID=Elevacion25830_5",
+      "bytes": 2536,
+      "sha256": "da3b2638ecceb52eeb837fc5d020e6573489fdfb2ce0435872e34e1f5876421a"
+    }
+  ],
+  "source_grid": {
+    "crs": "EPSG:25830",
+    "width": 417,
+    "height": 417,
+    "resolution_m": [
+      5.0,
+      5.0
+    ],
+    "bounds": [
+      359750.0,
+      4776570.0,
+      361835.0,
+      4778655.0
+    ],
+    "dtype": "int16"
+  },
+  "integration": {
+    "bounds_crs84": [
+      -4.724011,
+      43.129471,
+      -4.699411,
+      43.147471
+    ],
+    "source_spacing_m": 5,
+    "edge_blend_m": 150,
+    "attribution": "Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es"
+  },
+  "origin_surface_elevation_m": 573.652,
+  "origin_elevation_m": 573.652,
+  "previous_copernicus_origin_elevation_m": 572.917,
+  "world_reference_update_m": 0.7350000000000136,
+  "processing": "Single continuous variable-spacing mesh: approximately 5 m within the 2 km footprint and 30 m outside. Source pixel-center bilinear sampling, 150 m smoothstep blend inside the detail footprint edge. Rounded to 0.001 m for encoding, not an accuracy claim.",
+  "limitations": [
+    "Regional DSM includes vegetation/structures. The near MDT05 is ground-class LiDAR terrain; neither is a close-up cliff scan or represents overhangs.",
+    "MDT05 WCS response has integer-metre heights at 5 m horizontal spacing; millimetre JSON precision does not increase source accuracy.",
+    "IGN orthometric heights and regional EGM2008 are blended for presentation without a geodetic vertical datum transformation. World Z uses the MDT05 origin surface elevation of 573.652 m; the previous Copernicus reference was 572.917 m. Source heights are unchanged by this reference update.",
+    "Operator origin is a published approximate point, not a surveyed anchor position. The playable section origin is placed 1.5 m above that point's MDT05 elevation to retain the existing cliff, feet and starting ground alignment; this placement is an artistic approximation.",
+    "Horizontal conversion uses WGS84 meters per degree at origin; the approximately 12 km east-west by 15 km north-south footprint uses a local tangent approximation, not regional geodetic surveying.",
+    "AWS holds the 2021 release; newer Copernicus releases exist. The 2023 PNOA aerial imagery is a different acquisition date."
+  ],
+  "output_sha256": "b3b9bc71cb6aedc3b0135558e47f53898e9e0efbc09343f9b56578295da5397d"
+}

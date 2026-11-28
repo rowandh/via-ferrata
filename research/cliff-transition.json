@@ -1,0 +1,40 @@
+{
+  "status": "generated_not_visually_accepted",
+  "source_raw_sha256": "1dc239083579f142c34f9352d659bf9e3063b3505955854c0fedc5e69adea0ce",
+  "source_triangle_count": 3996469,
+  "raw_boundary_vertices": 3527,
+  "transition_vertices": 45851,
+  "transition_triangles": 84648,
+  "rectangle_xy_cm": [
+    -600.0,
+    -800.0,
+    1700.0,
+    1600.0
+  ],
+  "transition_section_bounds_cm": [
+    [
+      -600.0,
+      -800.0,
+      -1502.2555064215749
+    ],
+    [
+      1700.0,
+      1600.0,
+      3434.0955364064866
+    ]
+  ],
+  "source_geometry_changed": false,
+  "seam": "Exact source boundary positions, source face-corner UVs and normals. UV islands remain split.",
+  "texture": "Raw atlas sampled exactly at seam; short inward UV continuation, then separate support PBR blend controlled by UV1. No extrapolation into unrelated atlas islands.",
+  "shape": "Authored monotone straight correspondence from exact scan edge to current DEM rim; source corner shading normals preserved. This is authored supporting geometry, not a recovered real Camaleno cliff scan.",
+  "collision": "New support requires complex query collision; original High remains rung-fitting mesh.",
+  "mesh_path": "Assets/Generated/CliffTransition/QuarryCliffTransition.fbx",
+  "mesh_sha256": "aef5f6606738e0badf1b82e5ffda7010bdf1808232f94e3178de6f2c954ebb24",
+  "validation": {
+    "seam_position_error_cm": 0.0,
+    "rim_height_error_cm": 0.0,
+    "minimum_double_triangle_area_source_cm2": 0.5513055479490698,
+    "native_compile_and_visual_fit": "pending",
+    "self_intersection": "not yet independently verified; native acceptance prohibited until review"
+  }
+}
