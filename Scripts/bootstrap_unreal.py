@@ -75,7 +75,8 @@ def prepare():
         raise RuntimeError("Could not save Camaleno map")
     unreal.EditorAssetLibrary.save_directory("/Game", only_if_is_dirty=True, recursive=True)
     required = [map_path, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain",
-                "/Game/Materials/M_Steel", "/Game/Materials/M_Rope", "/Game/Materials/M_Glove"]
+                "/Game/Materials/M_Steel", "/Game/Materials/M_StapleSteel", "/Game/Materials/M_WireRope",
+                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove"]
     for path in required:
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"Required content missing after bootstrap: {path}")

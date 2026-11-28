@@ -50,6 +50,7 @@ private:
     int32 GearCaptureStep = 0;
     int32 VistaCaptureStep = 0;
     int32 InsectDefenseStep = 0;
+    int32 NaturalGapCaptures = 0;
     bool bMidpointCaptured = false;
     bool bEarlyNeutralCaptured = false;
     bool bTraverseCaptured = false;

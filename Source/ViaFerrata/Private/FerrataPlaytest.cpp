@@ -123,12 +123,12 @@ void AFerrataPlaytest::BeginPlay()
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
-        || Scenario == TEXT("movement") || Scenario == TEXT("wet");
+        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
     IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("result.json")));
-    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement or wet."));
+    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement, wet or hardware."));
 }
 
 void AFerrataPlaytest::Record(const FString& Action)
@@ -1350,6 +1350,62 @@ void AFerrataPlaytest::DriveClimb()
 {
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
+    if (Scenario == TEXT("hardware"))
+    {
+        if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0 || State.row > 2)
+        {
+            Finish(false, TEXT("Expected an uninterrupted climb to the second Camaleno staple."));
+            return;
+        }
+        if (State.row < 2)
+        {
+            Input(TEXT("approach_hardware_view"), &AFerrataPawn::MoveUp);
+            return;
+        }
+        if (ScenarioStep == 0 || ScenarioStep == 2)
+        {
+            const auto* Environment = Cast<AFerrataEnvironment>(UGameplayStatics::GetActorOfClass(this, AFerrataEnvironment::StaticClass()));
+            const auto* Span = Environment ? Environment->GetCableSpan(0) : nullptr;
+            APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+            if (!Span || !Controller)
+            {
+                Finish(false, TEXT("Hardware captures require the first cable span and player camera."));
+                return;
+            }
+            const auto& Grip = Sim.GetHold(1)->position;
+            const FVector Focus = ScenarioStep == 0 ? Span->Sample(0.64) : FVector(Grip.x, Grip.y, Grip.z);
+            const FVector Eye = Focus + FVector(-34, -11, 11);
+            const FRotator Aim = (Focus - Eye).Rotation();
+            if (!VisualReviewCamera)
+            {
+                FActorSpawnParameters Params;
+                Params.Owner = this;
+                Params.ObjectFlags |= RF_Transient;
+                Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+                VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(Eye, Aim, Params);
+            }
+            if (!VisualReviewCamera)
+            {
+                Finish(false, TEXT("Could not create the hardware review camera."));
+                return;
+            }
+            VisualReviewCamera->SetActorLocationAndRotation(Eye, Aim);
+            VisualReviewCamera->GetCameraComponent()->SetFieldOfView(53);
+            Controller->SetViewTarget(VisualReviewCamera);
+            Record(TEXT("temporary_hardware_detail_camera"));
+            NextActionAt = Now + 1.2;
+        }
+        else if (ScenarioStep == 1 || ScenarioStep == 3)
+        {
+            Capture(ScenarioStep == 1 ? TEXT("04_wire_rope_detail") : TEXT("05_staple_detail"));
+        }
+        else
+        {
+            Finish(Sim.AttachedCount() == 2, TEXT("Captured the first wire span and ribbed staple during a protected ascent."));
+        }
+        ++ScenarioStep;
+        return;
+    }
     if (Scenario == TEXT("ascent") && InsectDefenseStep == 2 && State.hazard == vf::HazardKind::None)
     {
         if (!CheckInsectVisual(false)) return;
@@ -1388,7 +1444,7 @@ void AFerrataPlaytest::DriveClimb()
     }
     if (Scenario == TEXT("ascent") && State.phase == vf::ClimbPhase::Complete)
     {
-        Finish(bEarlyNeutralCaptured && State.condition==vf::AttemptCondition::Calm && State.falls==0
+        Finish(bEarlyNeutralCaptured && NaturalGapCaptures==2 && State.condition==vf::AttemptCondition::Calm && State.falls==0
             && Sim.AttachedCount()==2 && State.row==vf::ClimbSimulation::LastRow,
             TEXT("Completed Camaleño with the leftward rock traverse, long reaches, five cable transfers and no falls."));
         return;
@@ -1592,6 +1648,13 @@ void AFerrataPlaytest::DriveClimb()
             GearCaptureStep = 5;
         }
         else Navigate();
+        return;
+    }
+    if (Scenario==TEXT("ascent") && ((State.row==8 && NaturalGapCaptures==0) || (State.row==16 && NaturalGapCaptures==1)))
+    {
+        if (!CheckSettledHands(TEXT("rock_contact_between_spaced_staples"))) return;
+        Capture(State.row==8 ? TEXT("04_lower_rock_contact") : TEXT("04_upper_rock_contact"));
+        ++NaturalGapCaptures;
         return;
     }
     if (Scenario==TEXT("ascent") && State.row==vf::ClimbSimulation::AnchorPoints[2]+2 && !bTraverseCaptured)

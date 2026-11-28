@@ -211,26 +211,93 @@ namespace
         return Point;
     }
 
-    void AddStaple(FSurface& Surface, const TArray<FVector>& Path)
+    void AddStaple(FSurface& Surface, const FVector& GripCenter, double LeftRockX, double RightRockX)
     {
-        constexpr int32 Sides = 12;
+        constexpr double GripHalfWidth = 16.0;
+        constexpr double BendRadius = 7.0;
+        constexpr double BendLength = BendRadius * UE_DOUBLE_HALF_PI;
+        constexpr double ShankOffset = GripHalfWidth + BendRadius;
+        constexpr double Embed = 8.0;
+        constexpr double RibPitch = 1.20;
+        constexpr double RibHeight = 0.10;
+        constexpr double BarRootRadius = 0.90;
+        constexpr int32 Sides = 16;
+
+        const double LeftShank = FMath::Max(0.0, LeftRockX + Embed - GripCenter.X - BendRadius);
+        const double RightShank = FMath::Max(0.0, RightRockX + Embed - GripCenter.X - BendRadius);
+        const double GripStart = LeftShank + BendLength;
+        const double GripEnd = GripStart + 2 * GripHalfWidth;
+        const double RightShankStart = GripEnd + BendLength;
+        const double Length = RightShankStart + RightShank;
+        const int32 Rings = FMath::CeilToInt32(Length / (RibPitch * 0.25));
         const int32 Base = Surface.Vertices.Num();
-        double Distance = 0;
-        for (int32 Ring = 0; Ring < Path.Num(); ++Ring)
+
+        for (int32 Ring = 0; Ring <= Rings; ++Ring)
         {
-            const FVector Along = (Path[FMath::Min(Ring + 1, Path.Num() - 1)] - Path[FMath::Max(Ring - 1, 0)]).GetSafeNormal();
+            const double Distance = Length * Ring / Rings;
+            FVector Center, Along;
+            double Curvature = 0;
+            if (Distance < LeftShank)
+            {
+                Center = FVector(BendRadius + LeftShank - Distance, -ShankOffset, 0);
+                Along = -FVector::ForwardVector;
+            }
+            else if (Distance < GripStart || (Distance > GripEnd && Distance < RightShankStart))
+            {
+                const bool bLeft = Distance < GripStart;
+                const double Angle = bLeft
+                    ? -UE_DOUBLE_HALF_PI - (Distance - LeftShank) / BendRadius
+                    : UE_DOUBLE_PI - (Distance - GripEnd) / BendRadius;
+                const double Sin = FMath::Sin(Angle);
+                const double Cos = FMath::Cos(Angle);
+                Center = FVector(BendRadius * (1 + Cos), (bLeft ? -GripHalfWidth : GripHalfWidth) + BendRadius * Sin, 0);
+                Along = FVector(Sin, -Cos, 0);
+                Curvature = 1.0 / BendRadius;
+            }
+            else if (Distance <= GripEnd)
+            {
+                Center = FVector(0, Distance - GripStart - GripHalfWidth, 0);
+                Along = FVector::RightVector;
+            }
+            else
+            {
+                Center = FVector(BendRadius + Distance - RightShankStart, ShankOffset, 0);
+                Along = FVector::ForwardVector;
+            }
+            Center += GripCenter;
             const FVector Across = FVector::CrossProduct(Along, FVector::UpVector);
-            if (Ring > 0) Distance += FVector::Distance(Path[Ring], Path[Ring - 1]);
             for (int32 Side = 0; Side <= Sides; ++Side)
             {
                 const double U = static_cast<double>(Side) / Sides;
-                const double Angle = 2 * UE_PI * U;
-                const FVector Radial = FVector::UpVector * FMath::Cos(Angle) + Across * FMath::Sin(Angle);
-                Surface.Vertices.Add(Path[Ring] + Radial);
+                const double Angle = Side == Sides ? 0.0 : UE_DOUBLE_TWO_PI * U;
+                const double Sin = FMath::Sin(Angle);
+                const double Cos = FMath::Cos(Angle);
+                const FVector Radial = FVector::UpVector * Cos + Across * Sin;
+                const FVector Around = Across * Cos - FVector::UpVector * Sin;
+
+                // The two rolled faces carry opposite diagonals. Blend their ribs
+                // into the two narrow lengthwise seams around the bends as well.
+                constexpr double RibSkew = 0.30;
+                const double Phase = UE_DOUBLE_TWO_PI * (Distance / RibPitch + RibSkew * Sin);
+                const double Crest = 0.5 + 0.5 * FMath::Cos(Phase);
+                const double Rib = Crest * Crest * Crest;
+                const double Sin2 = Sin * Sin;
+                const double Seam = Sin2 * Sin2 * Sin2;
+                constexpr double SeamHeight = 0.35;
+                const double Radius = BarRootRadius + RibHeight * ((1 - Seam) * Rib + Seam * SeamHeight);
+                const double RibSlope = -1.5 * Crest * Crest * FMath::Sin(Phase);
+                const double RadiusAlong = RibHeight * (1 - Seam) * RibSlope * UE_DOUBLE_TWO_PI / RibPitch;
+                const double SeamSlope = 6 * Sin2 * Sin2 * Sin * Cos;
+                const double RadiusAround = RibHeight * (SeamSlope * (SeamHeight - Rib)
+                    + (1 - Seam) * RibSlope * UE_DOUBLE_TWO_PI * RibSkew * Cos);
+                const double BendStretch = 1 - Curvature * Radius * Sin;
+                const FVector Normal = (Radial - Along * (RadiusAlong / BendStretch)
+                    - Around * (RadiusAround / Radius)).GetSafeNormal();
+
+                Surface.Vertices.Add(Center + Radial * Radius);
                 Surface.UV.Add(FVector2D(U, Distance * 0.16));
-                Surface.PreservedNormals.Add(Radial);
-                Surface.PreservedTangents.Add(FProcMeshTangent(
-                    Across * FMath::Cos(Angle) - FVector::UpVector * FMath::Sin(Angle), false));
+                Surface.PreservedNormals.Add(Normal);
+                Surface.PreservedTangents.Add(FProcMeshTangent((Around * Radius + Radial * RadiusAround).GetSafeNormal(), false));
                 if (Ring > 0 && Side < Sides)
                 {
                     const int32 Previous = Base + (Ring - 1) * (Sides + 1) + Side;
@@ -255,11 +322,86 @@ FVector FFerrataCableSpan::Tangent(double T) const
     return (CableVertex(*this, Index + 1) - CableVertex(*this, Index)).GetSafeNormal();
 }
 
+namespace
+{
+    double AddWireRope(FSurface& Surface, const FFerrataCableSpan& Span, double StartDistance)
+    {
+        const FVector SpanAxis = (Span.End - Span.Start).GetSafeNormal();
+        if (SpanAxis.IsNearlyZero()) return 0.0;
+        constexpr double StrandRadius = FFerrataCableSpan::OuterRadiusCm / 3.0;
+        constexpr double OuterStrandOffset = 2 * StrandRadius;
+        constexpr double LayPitchCm = 8.4;
+        constexpr double LayRate = 2 * UE_PI / LayPitchCm;
+        constexpr double StepCm = 0.7;
+        constexpr int32 OuterStrands = 6;
+        constexpr int32 Sides = 10;
+        const FVector LayReference = FMath::Abs(SpanAxis.X) < 0.9 ? FVector::ForwardVector : FVector::UpVector;
+        struct FRing { FVector Center, Axis; double Distance; };
+        TArray<FRing> Rings;
+        double Length = 0;
+        for (int32 Piece = 0; Piece < FFerrataCableSpan::Pieces; ++Piece)
+        {
+            const FVector A = CableVertex(Span, Piece), B = CableVertex(Span, Piece + 1);
+            const double PieceLength = FVector::Dist(A, B);
+            const int32 Steps = FMath::Max(1, FMath::CeilToInt32(PieceLength / StepCm));
+            for (int32 Step = 0; Step < Steps; ++Step)
+            {
+                const double Fraction = static_cast<double>(Step) / Steps;
+                // Share the exact sampled cable centerline with the clip solver.
+                Rings.Add({FMath::Lerp(A, B, Fraction), (B - A).GetSafeNormal(), StartDistance + Length + Fraction * PieceLength});
+            }
+            Length += PieceLength;
+        }
+        Rings.Add({Span.End, Span.Tangent(1.0), StartDistance + Length});
+
+        // The six outer strands wind around a filled core. Secondary wire lay
+        // uses strand-local UVs so it stays attached through bends and anchors.
+        for (int32 Strand = 0; Strand <= OuterStrands; ++Strand)
+        {
+            const int32 Base = Surface.Vertices.Num();
+            const bool bCore = Strand == OuterStrands;
+            const double Radius = bCore ? StrandRadius * 1.22 : StrandRadius;
+            for (int32 Index = 0; Index < Rings.Num(); ++Index)
+            {
+                const FRing& Ring = Rings[Index];
+                const FVector X = FVector::VectorPlaneProject(LayReference, Ring.Axis).GetSafeNormal();
+                const FVector Y = FVector::CrossProduct(Ring.Axis, X);
+                const double Phase = FMath::Fmod(Ring.Distance, LayPitchCm) * LayRate + 2 * UE_PI * Strand / OuterStrands;
+                double SinPhase, CosPhase;
+                FMath::SinCos(&SinPhase, &CosPhase, Phase);
+                const FVector Outward = X * CosPhase + Y * SinPhase;
+                const FVector Sweep = bCore ? FVector::ZeroVector : LayRate * OuterStrandOffset * (-X * SinPhase + Y * CosPhase);
+                const FVector StrandAxis = (Ring.Axis + Sweep).GetSafeNormal();
+                const FVector Around = FVector::CrossProduct(StrandAxis, Outward);
+                const FVector Center = bCore ? Ring.Center : Ring.Center + Outward * OuterStrandOffset;
+                const double StrandDistance = Ring.Distance * FMath::Sqrt(1.0 + Sweep.SizeSquared());
+                for (int32 Side = 0; Side <= Sides; ++Side)
+                {
+                    const double Turn = static_cast<double>(Side) / Sides;
+                    double SinAngle, CosAngle;
+                    FMath::SinCos(&SinAngle, &CosAngle, 2 * UE_PI * Turn);
+                    const FVector Normal = Outward * CosAngle + Around * SinAngle;
+                    Surface.Vertices.Add(Center + Normal * Radius);
+                    Surface.UV.Add(FVector2D(StrandDistance, Turn));
+                    Surface.PreservedNormals.Add(Normal);
+                    Surface.PreservedTangents.Add(FProcMeshTangent(StrandAxis, true));
+                    if (Index == 0 || Side == Sides) continue;
+                    const int32 Current = Base + Index * (Sides + 1) + Side;
+                    const int32 Previous = Current - (Sides + 1);
+                    Surface.Quad(Previous, Previous + 1, Current + 1, Current);
+                }
+            }
+        }
+        return Length;
+    }
+}
+
 AFerrataEnvironment::AFerrataEnvironment()
 {
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("EnvironmentRoot")));
     Hardware = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GalvanizedRouteHardware"));
+    WireRope = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TwistedSteelCable"));
     Staples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("GalvanizedStaples"));
     LooseStaples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("LooseStaples"));
     Rain = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("RainStreaks"));
@@ -274,7 +416,7 @@ AFerrataEnvironment::AFerrataEnvironment()
         Mesh->SetStaticMesh(Cylinder.Object);
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
-    for (UProceduralMeshComponent* Mesh : {Staples.Get(), LooseStaples.Get()})
+    for (UProceduralMeshComponent* Mesh : {WireRope.Get(), Staples.Get(), LooseStaples.Get()})
     {
         Mesh->SetupAttachment(RootComponent);
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -375,7 +517,10 @@ void AFerrataEnvironment::BeginPlay()
     if (!SteelMaterial) SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Steel.M_Steel"));
     if (!RustMaterial) RustMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rust.M_Rust"));
     Hardware->SetMaterial(0, SteelMaterial);
-    Staples->SetMaterial(0, SteelMaterial);
+    UMaterialInterface* CableMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_WireRope.M_WireRope"));
+    WireRope->SetMaterial(0, CableMaterial ? CableMaterial : SteelMaterial.Get());
+    UMaterialInterface* StapleMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_StapleSteel.M_StapleSteel"));
+    Staples->SetMaterial(0, StapleMaterial ? StapleMaterial : SteelMaterial.Get());
     LooseStaples->SetMaterial(0, RustMaterial);
     FallingRocks->SetMaterial(0, LimestoneMaterial);
     if (UMaterialInterface* InsectMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Glove.M_Glove")))
@@ -811,6 +956,7 @@ void AFerrataEnvironment::AddTube(UInstancedStaticMeshComponent* Mesh, FVector A
 void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors)
 {
     Hardware->ClearInstances();
+    WireRope->ClearAllMeshSections();
     Staples->ClearAllMeshSections();
     LooseStaples->ClearAllMeshSections();
     CableSpans.Reset();
@@ -820,35 +966,21 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
         const vf::HoldKind Kind = Kinds.IsValidIndex(I) ? static_cast<vf::HoldKind>(Kinds[I]) : vf::HoldKind::Safe;
         if (Kind == vf::HoldKind::Missing || Kind == vf::HoldKind::Rock) continue;
         const FVector P = Holds[I];
-        // The 32 cm straight grip and both bends are one continuous 20 mm bar.
-        TArray<FVector> Points;
         float LeftRockX = P.X + 57, RightRockX = P.X + 57;
         if (ScannedCliff)
         {
             ScannedCliff->SampleRockX(P.Y - 23, P.Z, LeftRockX);
             ScannedCliff->SampleRockX(P.Y + 23, P.Z, RightRockX);
         }
-        Points.Add(FVector(LeftRockX + 8, P.Y - 23, P.Z));
-        Points.Add(P + FVector(7,-23,0));
-        for (int32 J = 1; J <= 5; ++J)
-        {
-            const float A = -HALF_PI - J * HALF_PI / 5;
-            Points.Add(P + FVector(7 + 7 * FMath::Cos(A), -16 + 7 * FMath::Sin(A), 0));
-        }
-        Points.Add(P + FVector(0,16,0));
-        for (int32 J = 1; J <= 5; ++J)
-        {
-            const float A = PI - J * HALF_PI / 5;
-            Points.Add(P + FVector(7 + 7 * FMath::Cos(A), 16 + 7 * FMath::Sin(A), 0));
-        }
-        Points.Add(FVector(RightRockX + 8, P.Y + 23, P.Z));
-        AddStaple(Kind == vf::HoldKind::Loose ? Loose : Sound, Points);
+        AddStaple(Kind == vf::HoldKind::Loose ? Loose : Sound, P, LeftRockX, RightRockX);
     }
     if (!Sound.Triangles.IsEmpty()) Sound.Finish(Staples, false);
     if (!Loose.Triangles.IsEmpty()) Loose.Finish(LooseStaples, false);
 
     FVector Previous;
     bool bHasPrevious = false;
+    FSurface CableSurface;
+    double CableLength = 0;
     for (int32 Index : Anchors)
     {
         if (!Holds.IsValidIndex(Index)) continue;
@@ -861,17 +993,12 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
         if (bHasPrevious)
         {
             const FFerrataCableSpan& Span = CableSpans.Add_GetRef({Previous, CablePoint});
-            FVector From = Previous;
-            for (int32 Segment = 1; Segment <= FFerrataCableSpan::Pieces; ++Segment)
-            {
-                const FVector To = Span.Sample(static_cast<double>(Segment) / FFerrataCableSpan::Pieces);
-                AddTube(Hardware, From, To, 0.6f);
-                From = To;
-            }
+            CableLength += AddWireRope(CableSurface, Span, CableLength);
         }
         Previous = CablePoint;
         bHasPrevious = true;
     }
+    if (!CableSurface.Triangles.IsEmpty()) CableSurface.Finish(WireRope, false);
 }
 
 void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)

@@ -17,6 +17,7 @@ class UExponentialHeightFogComponent;
 struct FFerrataCableSpan
 {
     static constexpr int32 Pieces = 14;
+    static constexpr double OuterRadiusCm = 0.60;
     FVector Start;
     FVector End;
     FVector Sample(double T) const;
@@ -87,6 +88,7 @@ private:
 
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Hardware;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> WireRope;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Staples;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> LooseStaples;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rain;
