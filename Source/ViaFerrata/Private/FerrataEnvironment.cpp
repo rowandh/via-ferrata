@@ -220,6 +220,7 @@ namespace
         constexpr double RibPitch = 1.20;
         constexpr double RibHeight = 0.10;
         constexpr double BarRootRadius = 0.90;
+        constexpr int32 RingsPerRib = 8;
         constexpr int32 Sides = 16;
 
         const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(YawDegrees));
@@ -232,7 +233,7 @@ namespace
         const double GripEnd = GripStart + GripWidthCm;
         const double RightShankStart = GripEnd + BendLength;
         const double Length = RightShankStart + RightShank;
-        const int32 Rings = FMath::CeilToInt32(Length / (RibPitch * 0.25));
+        const int32 Rings = FMath::CeilToInt32(Length * RingsPerRib / RibPitch);
         const int32 Base = Surface.Vertices.Num();
 
         for (int32 Ring = 0; Ring <= Rings; ++Ring)
@@ -282,14 +283,18 @@ namespace
                 // The two rolled faces carry opposite diagonals. Blend their ribs
                 // into the two narrow lengthwise seams around the bends as well.
                 constexpr double RibSkew = 0.30;
+                constexpr double RibFoot = 0.66;
+                constexpr double RibCrown = 0.92;
                 const double Phase = UE_DOUBLE_TWO_PI * (Distance / RibPitch + RibSkew * Sin);
-                const double Crest = 0.5 + 0.5 * FMath::Cos(Phase);
-                const double Rib = Crest * Crest * Crest;
+                const double Wave = 0.5 + 0.5 * FMath::Cos(Phase);
+                // Broad rolled crown with smooth, steeper sides at the edge of the rib.
+                const double Flank = FMath::Clamp((Wave - RibFoot) / (RibCrown - RibFoot), 0.0, 1.0);
+                const double Rib = Flank * Flank * (3 - 2 * Flank);
                 const double Sin2 = Sin * Sin;
                 const double Seam = Sin2 * Sin2 * Sin2;
                 constexpr double SeamHeight = 0.35;
                 const double Radius = BarRootRadius + RibHeight * ((1 - Seam) * Rib + Seam * SeamHeight);
-                const double RibSlope = -1.5 * Crest * Crest * FMath::Sin(Phase);
+                const double RibSlope = -3 * Flank * (1 - Flank) * FMath::Sin(Phase) / (RibCrown - RibFoot);
                 const double RadiusAlong = RibHeight * (1 - Seam) * RibSlope * UE_DOUBLE_TWO_PI / RibPitch;
                 const double SeamSlope = 6 * Sin2 * Sin2 * Sin * Cos;
                 const double RadiusAround = RibHeight * (SeamSlope * (SeamHeight - Rib)
