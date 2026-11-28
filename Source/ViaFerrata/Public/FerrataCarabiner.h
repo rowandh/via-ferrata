@@ -24,7 +24,7 @@ namespace FerrataCarabiner
     FGate GetGate(double OpenDegrees);
     inline FVector RopeEye() { return FVector(0, 0, -BodyHalfHeight); }
     inline FVector SpinePoint() { return FVector(0, -BodyHalfWidth, 0); }
-    FVector SeatPoint(double WireNormalAlignment);
+    FVector SeatPoint(double WireNormalAlignment, double WireRadiusCm);
 }
 
 struct FFerrataClipPassagePose
@@ -44,7 +44,7 @@ public:
     static constexpr double GateOpenProgress = 0.37;
     static constexpr double CloseOutsideProgress = 0.93;
 
-    bool Initialize(const FTransform& Seated, const FVector& WirePoint, const FVector& WireTangent);
+    bool Initialize(const FTransform& Seated, const FVector& WirePoint, const FVector& WireTangent, double WireRadiusCm);
     FFerrataClipPassagePose Sample(double Progress) const;
     double GetExitProgress() const { return ExitProgress; }
 
@@ -55,11 +55,12 @@ private:
     double OriginalWireAngle = 0;
     double TurnToCrossing = 0;
     double ExitProgress = 1;
+    double RadiusCm = 0;
     bool bInitialized = false;
 };
 
 namespace FerrataCarabiner
 {
     // Positive separation between the wire and the body, gate or lock sleeve.
-    double MeasureWireGap(const FFerrataClipPassagePose& Pose, const FVector& WireStart, const FVector& WireEnd);
+    double MeasureWireGap(const FFerrataClipPassagePose& Pose, const FVector& WireStart, const FVector& WireEnd, double WireRadiusCm);
 }

@@ -20,7 +20,7 @@ python3 Scripts/project.py build
 python3 Scripts/project.py preview-pandillo
 ```
 
-`preview-pandillo` builds the local `/Game/Pandillo/PandilloTerrainPreview` map from the recorded camera poses, imports the two attributed PNOA images, and writes `outward.png` and `wall.png` in `Saved/TerrainPreviews/Pandillo`. The capture checks that each camera is 180 cm above the actual Unreal collision mesh. This level is a terrain inspection scene. The playable pitches and connecting ledge still need authoring.
+`preview-pandillo` builds the local `/Game/Pandillo/PandilloTerrainPreview` map from the recorded camera poses, imports the two attributed PNOA images, and writes `outward.png` and `wall.png` in `Saved/TerrainPreviews/Pandillo`. The capture checks that each camera is 180 cm above the Unreal collision mesh. The playable Pandillo section uses the same terrain and woods with an authored near face, turnout and waterfall. The preparation scripts write both the inspection copies and the copies used by the game under `Content/Geography`.
 
 The captured `1920 × 1080` views both passed that height check. The outward vista uses 337 roots inferred from the visible southwest woodland, with the same triangle interpolation as the terrain mesh. The wall view keeps trees out of the climbing face. The 5 m elevation and overhead imagery round off the steep rock and stretch its texture, so the wall needs finer survey data or a fitted rock face before course authoring.
 

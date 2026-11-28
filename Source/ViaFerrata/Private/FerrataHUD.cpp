@@ -1,10 +1,12 @@
 #include "FerrataHUD.h"
 
 #include "FerrataPawn.h"
+#include "FerrataProgress.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
 #include "Engine/Font.h"
+#include "Engine/GameInstance.h"
 #include "Fonts/FontMeasure.h"
 #include "Fonts/CompositeFont.h"
 #include "Framework/Application/SlateApplication.h"
@@ -27,17 +29,17 @@ FSlateFontInfo ScreenFont(UFont* Font, float Size, float Scale)
     Info.Size = FMath::Max(10, FMath::RoundToInt(Size * Scale * 0.75f));
     return Info;
 }
-const TCHAR* Names[] = { TEXT("CAMALEÑO"), TEXT("PANDILLO"), TEXT("SORROSAL"), TEXT("VALDEÓN"), TEXT("SOCUEVA"), TEXT("PEÑARRUSCOS") };
-const TCHAR* Locations[] = { TEXT("LOS LLANOS / CANTABRIA"), TEXT("VEGA DE PAS / CANTABRIA"), TEXT("BROTO / HUESCA"), TEXT("CORDIÑANES / LEÓN"), TEXT("ARREDONDO / CANTABRIA"), TEXT("LA HERMIDA / CANTABRIA") };
-const TCHAR* Grades[] = { TEXT("K1 INITIATION"), TEXT("K2–K3"), TEXT("K3"), TEXT("K4"), TEXT("K5 HARD VARIANT"), TEXT("K6") };
-const TCHAR* Descriptions[] = {
-    TEXT("Sunlit limestone above the green Liébana valley. An exposed first ascent into the Picos de Europa."),
-    TEXT("Green Pasiego valleys, waterfall views and the walls beneath Castro Valnera."),
-    TEXT("Layered cliffs beside the Sorrosal waterfall. Ladders, a tunnel and a suspended bridge."),
-    TEXT("A bridge over the Cares leads into tall alpine walls, overhangs and a final ridge."),
-    TEXT("Three limestone walls. Natural holds and widely spaced rungs on the demanding variant."),
-    TEXT("Sustained, technical climbing high above the dramatic La Hermida gorge.")
-};
+
+const TCHAR* StatusLabel(EFerrataCourseStatus Status)
+{
+    switch (Status)
+    {
+        case EFerrataCourseStatus::Completed: return TEXT("COMPLETE / REPLAY");
+        case EFerrataCourseStatus::Available: return TEXT("AVAILABLE");
+        case EFerrataCourseStatus::Locked: return TEXT("LOCKED / PREREQUISITE");
+        default: return TEXT("IN DEVELOPMENT");
+    }
+}
 
 FString Clock(float Seconds)
 {
@@ -139,7 +141,7 @@ void AFerrataHUD::MenuBackground()
     Line(82, 812, 1518, 812, FLinearColor(0.26f, 0.47f, 0.46f, 0.5f));
 }
 
-void AFerrataHUD::Region(const AFerrataPawn& Pawn)
+void AFerrataHUD::Region(const UFerrataProgress& Progress)
 {
     ArcadeLabel(TEXT("VIA"), 82, 135, 90, 1100, White);
     ArcadeLabel(TEXT("FERRATA"), 78, 228, 116, 1100, Amber);
@@ -148,57 +150,71 @@ void AFerrataHUD::Region(const AFerrataPawn& Pawn)
     Panel(82, 478, 810, 159, Cyan);
     ArcadeLabel(TEXT("> NORTHERN SPAIN"), 113, 507, 32, 740, White);
     Label(TEXT("PICOS DE EUROPA  /  CANTABRIA  /  PYRENEES"), 117, 557, 17, Muted);
-    Label(TEXT("6 REAL ROUTES PLANNED   ·   CAMALEÑO SECTION AVAILABLE"), 117, 592, 15, Cyan);
+    int32 Available = 0;
+    for (int32 Index = 0; Index < FerrataCourses::Count; ++Index)
+        if (Progress.CanEnter(Index)) ++Available;
+    Label(FString::Printf(TEXT("%d REAL ROUTES   ·   %d AVAILABLE"), FerrataCourses::Count, Available), 117, 592, 15, Cyan);
     Panel(1024, 472, 494, 229, Amber);
     Label(TEXT("THE CLIMBER'S RULE"), 1054, 501, 18, Amber);
     Wrapped(TEXT("Move one clip at a time. Keep the other on the cable."), 1054, 539, 420, 25, White);
     Label(TEXT("An unprotected fall is fatal."), 1054, 632, 19, Muted);
     Label(TEXT("[ ENTER ]  CHOOSE YOUR COURSE"), 87, 713, 25, Amber);
     Label(TEXT("Inspired by real routes. Fictional hazards. Not climbing instruction."), 87, 838, 15, Muted);
-    if (Pawn.bCamalenoCompleted) Label(TEXT("CAMALEÑO BEST  " ) + Clock(Pawn.BestSeconds), 1190, 838, 15, Cyan);
 }
 
-void AFerrataHUD::Courses(const AFerrataPawn& Pawn)
+void AFerrataHUD::Courses(const AFerrataPawn& Pawn, const UFerrataProgress& Progress)
 {
-    const int32 Selected = FMath::Clamp(Pawn.SelectedCourse, 0, 5);
+    const int32 Selected = FMath::Clamp(Pawn.SelectedCourse, 0, FerrataCourses::Count - 1);
+    const auto& Course = FerrataCourses::Get(Selected);
+    const EFerrataCourseStatus SelectedStatus = Progress.GetStatus(Selected);
+    const bool bCanEnter = Progress.CanEnter(Selected);
     ArcadeLabel(TEXT("NORTHERN SPAIN"), 82, 125, 55, 1436, White);
     Label(TEXT("02 / SELECT COURSE     EASY  →  EXTREME"), 85, 201, 17, Muted);
-    for (int32 Index = 0; Index < 6; ++Index)
+    for (int32 Index = 0; Index < FerrataCourses::Count; ++Index)
     {
+        const auto& RowCourse = FerrataCourses::Get(Index);
         const float Y = 246 + Index * 79;
         const bool bSelected = Index == Selected;
-        const FLinearColor Color = Index == 0 ? Cyan : Muted;
+        const FLinearColor Color = Progress.CanEnter(Index) ? Cyan : Muted;
         if (bSelected) Panel(82, Y, 780, 69, Amber);
         else Box(82, Y, 780, 69, FLinearColor(0.022f, 0.038f, 0.049f, 0.73f));
         Label(FString::Printf(TEXT("%02d"), Index + 1), 103, Y + 23, 19, bSelected ? Amber : Muted);
-        ArcadeLabel(Names[Index], 154, Y + 13, 25, 410, bSelected ? White : Color);
-        Label(Grades[Index], 156, Y + 44, 12, Muted);
-        Label(Index == 0 ? (Pawn.bCamalenoCompleted ? TEXT("COMPLETE / REPLAY") : TEXT("AVAILABLE")) : TEXT("LOCKED / IN DEVELOPMENT"),
-              589, Y + 27, 12, Index == 0 ? Cyan : Muted);
+        ArcadeLabel(RowCourse.Title, 154, Y + 13, 25, 410, bSelected ? White : Color);
+        Label(RowCourse.Grade, 156, Y + 44, 12, Muted);
+        Label(StatusLabel(Progress.GetStatus(Index)), 589, Y + 27, 12, Color);
     }
-    Panel(918, 246, 600, 464, Selected == 0 ? Cyan : Muted);
+    Panel(918, 246, 600, 464, bCanEnter ? Cyan : Muted);
     Label(FString::Printf(TEXT("ROUTE %02d"), Selected + 1), 952, 274, 16, Amber);
-    ArcadeLabel(Names[Selected], 952, 317, 41, 515, White);
-    Label(Locations[Selected], 954, 377, 15, Cyan);
-    Wrapped(Descriptions[Selected], 954, 421, 515, 23, White);
-    if (Selected == 0)
+    ArcadeLabel(Course.Title, 952, 317, 41, 515, White);
+    Label(Course.Location, 954, 377, 15, Cyan);
+    Wrapped(Course.Description, 954, 421, 515, 23, White);
+    if (bCanEnter)
     {
-        const vf::ClimbSimulation& Sim = Pawn.Simulation();
-        Label(TEXT("INITIATION VARIANT / PLAYABLE SECTION"), 954, 566, 15, Amber);
-        Label(FString::Printf(TEXT("%.1f m ascent  ·  %d anchor transfers  ·  2 clips"),
-            Sim.GetHold(Sim.FinishPoint())->position.z / 100,
-            static_cast<int32>(Sim.Anchors().size()) - 2), 954, 603, 17, Muted);
-        const FString Record = Pawn.BestSeconds > 0 ? TEXT("BEST ASCENT  ") + Clock(Pawn.BestSeconds)
-            : Pawn.bCamalenoCompleted ? TEXT("Climb again to set a new record.") : TEXT("Your first climb starts here.");
+        Label(TEXT("PLAYABLE SECTION"), 954, 566, 15, Amber);
+        if (Selected == Pawn.GetActiveCourse())
+        {
+            const auto& Sim = Pawn.Simulation();
+            const double Base = Sim.GetHold(0)->position.z;
+            double High = Base;
+            for (const auto& Hold : Sim.Route()) High = FMath::Max(High, Hold.position.z);
+            Label(FString::Printf(TEXT("%.1f m high point  ·  %d cable transfers"), (High - Base) / 100.0,
+                static_cast<int32>(Sim.Anchors().size()) - 2), 954, 603, 17, Muted);
+        }
+        const float BestSeconds = Progress.GetBestSeconds(Selected);
+        const FString Record = BestSeconds > 0 ? TEXT("BEST ASCENT  ") + Clock(BestSeconds)
+            : SelectedStatus == EFerrataCourseStatus::Completed ? TEXT("Climb again to set a record.") : TEXT("FIRST ASCENT");
         Label(Record, 954, 649, 19, Cyan);
     }
-    else
+    else if (SelectedStatus == EFerrataCourseStatus::Locked)
     {
-        Label(TEXT("PLANNED COURSE"), 954, 574, 18, Amber);
-        Wrapped(TEXT("This course is not playable in the Camaleño preview."), 954, 616, 515, 20, Muted);
+        Label(TEXT("LOCKED"), 954, 574, 18, Amber);
+        Wrapped(FString::Printf(TEXT("Complete %s to unlock this course."), FerrataCourses::Get(Selected - 1).Title),
+            954, 616, 515, 20, Muted);
     }
+    else Label(TEXT("IN DEVELOPMENT"), 954, 574, 18, Amber);
     if (!Pawn.MenuMessage.IsEmpty()) Wrapped(Pawn.MenuMessage, 918, 741, 600, 17, Amber);
-    Label(TEXT("[ W / S ]  SELECT     [ ENTER ]  CLIMB     [ ESC ]  REGION"), 87, 838, 18, White);
+    Label(bCanEnter ? TEXT("[ W / S ]  SELECT     [ ENTER ]  CLIMB     [ ESC ]  REGION")
+                   : TEXT("[ W / S ]  SELECT     [ ESC ]  REGION"), 87, 838, 18, White);
 }
 
 void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
@@ -209,9 +225,9 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
     const float Progress = static_cast<float>(State.row) / Sim.FinishPoint();
 
     Box(34, 32, 260, 67, Glass);
-    Label(TEXT("CAMALEÑO"), 49, 42, 24, White);
+    Label(FerrataCourses::Get(Pawn.GetActiveCourse()).Title, 49, 42, 24, White);
     Label(FString::Printf(TEXT("%02d / %d   ·   %.1f m"), State.row, Sim.FinishPoint(),
-        Sim.GetHold(State.row)->position.z / 100.0), 50, 75, 16, White);
+        (Sim.GetHold(State.row)->position.z - Sim.GetHold(0)->position.z) / 100.0), 50, 75, 16, White);
     Box(34, 99, 260 * Progress, 2, Cyan);
     Box(1448, 32, 118, 45, Glass);
     Label(Clock(Pawn.ClimbSeconds), 1507, 41, 27, White, true);
@@ -374,15 +390,17 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
     }
 }
 
-void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, bool bPaused)
+void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Progress, bool bPaused)
 {
     const bool bWon = Pawn.Simulation().State().phase == vf::ClimbPhase::Complete;
     if (bWon && !bPaused)
     {
         Panel(45, 635, 620, 210, Amber);
         ArcadeLabel(TEXT("YOU EARNED THE VIEW"), 68, 658, 30, 574, White);
-        Label(TEXT("CAMALEÑO / SECTION COMPLETE"), 70, 708, 15, Amber);
+        Label(FString::Printf(TEXT("%s / SECTION COMPLETE"), FerrataCourses::Get(Pawn.GetActiveCourse()).Title), 70, 708, 15, Amber);
         Label(FString::Printf(TEXT("ASCENT %s   ·   %d FALLS"), *Clock(Pawn.ClimbSeconds), Pawn.Simulation().State().falls), 70, 748, 21, White);
+        if (Pawn.GetActiveCourse() == FerrataCourses::Camaleno && Progress.GetStatus(FerrataCourses::Pandillo) == EFerrataCourseStatus::Available)
+            Label(TEXT("PANDILLO AVAILABLE"), 70, 777, 15, Cyan);
         Label(TEXT("[ ENTER ] RETRY   ·   [ ESC ] COURSES"), 70, 801, 17, Muted);
         return;
     }
@@ -403,8 +421,9 @@ void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, bool bPaused)
     else
     {
         Label(Clock(Pawn.ClimbSeconds), 800, 361, 65, White, true);
-        Label(FString::Printf(TEXT("%d FALLS   /   %.1f m UP"), Pawn.Simulation().State().falls,
-            Pawn.Simulation().GetHold(Pawn.Simulation().State().row)->position.z / 100.0), 800, 454, 19, Muted, true);
+        const auto& Sim = Pawn.Simulation();
+        Label(FString::Printf(TEXT("%d FALLS   /   %.1f m UP"), Sim.State().falls,
+            (Sim.GetHold(Sim.State().row)->position.z - Sim.GetHold(0)->position.z) / 100.0), 800, 454, 19, Muted, true);
         Wrapped(TEXT("Both clips were detached when you fell. Keep one attachment while moving the other past an anchor."), 442, 511, 714, 21, White);
         Label(TEXT("[ ENTER ]  RETRY     [ ESC ]  COURSES"), 800, 636, 24, Accent, true);
     }
@@ -416,6 +435,8 @@ void AFerrataHUD::DrawHUD()
     if (!Canvas || !GEngine) return;
     const AFerrataPawn* Pawn = Cast<AFerrataPawn>(GetOwningPawn());
     if (!Pawn) return;
+    const auto* Progress = UGameInstance::GetSubsystem<UFerrataProgress>(GetGameInstance());
+    if (!Progress) return;
     Font = GEngine->GetMediumFont();
     if (!Font) return;
     UIScale = FMath::Min(Canvas->SizeX / 1600.0f, Canvas->SizeY / 900.0f);
@@ -423,8 +444,8 @@ void AFerrataHUD::DrawHUD()
     if (Pawn->Screen == EFerrataScreen::Region || Pawn->Screen == EFerrataScreen::Courses)
     {
         MenuBackground();
-        if (Pawn->Screen == EFerrataScreen::Region) Region(*Pawn);
-        else Courses(*Pawn);
+        if (Pawn->Screen == EFerrataScreen::Region) Region(*Progress);
+        else Courses(*Pawn, *Progress);
         Label(TEXT("First Person arms — DJMaesen / CC BY 4.0   ·   Trees — Rico Cilliers / Poly Haven CC0"), 800, 844, 12, Muted, true);
     }
     else
@@ -432,7 +453,7 @@ void AFerrataHUD::DrawHUD()
         const bool bSummit = Pawn->Screen == EFerrataScreen::Result && Pawn->Simulation().State().phase == vf::ClimbPhase::Complete;
         if (!bSummit) Climbing(*Pawn);
         if (Pawn->Screen == EFerrataScreen::Paused || Pawn->Screen == EFerrataScreen::Result)
-            Overlay(*Pawn, Pawn->Screen == EFerrataScreen::Paused);
+            Overlay(*Pawn, *Progress, Pawn->Screen == EFerrataScreen::Paused);
     }
     Box(0, 872, 1600, 28, FLinearColor(0.006f, 0.016f, 0.021f, 0.82f));
     Label(TEXT("Obra derivada de PNOA2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es"), 800, 876, 12, White, true);

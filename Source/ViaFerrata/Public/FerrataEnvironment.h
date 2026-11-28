@@ -21,6 +21,7 @@ struct FFerrataCableSpan
     static constexpr double OuterRadiusCm = 0.60;
     FVector Start;
     FVector End;
+    double RadiusCm = OuterRadiusCm;
     FVector Sample(double T) const;
     FVector Tangent(double T) const;
 };
@@ -34,6 +35,9 @@ class VIAFERRATA_API AFerrataEnvironment : public AActor
 public:
     AFerrataEnvironment();
     virtual void Tick(float DeltaSeconds) override;
+
+    void ConfigurePandillo(const FTransform& SectionToGeography);
+    bool IsPandilloSceneReady() const { return bPandilloTerrainBuilt && bPandilloRockBuilt; }
 
     UFUNCTION(BlueprintCallable, Category="Ferrata|Environment")
     void BuildRoute(const TArray<FVector>& HoldPositions, const TArray<int32>& HoldKinds,
@@ -85,6 +89,7 @@ private:
     void BuildGeography();
     void BuildWoodland(const FString& PlacementPath);
     void BuildGrass();
+    void AddGrassInstances(const TArray<FTransform> (&Instances)[3]);
     void UpdateInsects(float DeltaSeconds);
     void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);
     UProceduralMeshComponent* NewSurface(FName Name, UMaterialInterface* Material);
@@ -120,4 +125,7 @@ private:
     bool bInsectsActive = false;
     bool bEnvironmentBuilt = false;
     bool bStartingGroundBuilt = false;
+    bool bPandilloCourse = false;
+    bool bPandilloTerrainBuilt = false;
+    bool bPandilloRockBuilt = false;
 };

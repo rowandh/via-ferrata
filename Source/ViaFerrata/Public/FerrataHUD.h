@@ -5,6 +5,7 @@
 #include "FerrataHUD.generated.h"
 
 class AFerrataPawn;
+class UFerrataProgress;
 class UFont;
 
 UCLASS()
@@ -25,8 +26,8 @@ private:
     void Wrapped(const FString& Text, float X, float Y, float Width, float Size, FLinearColor Color);
     void Panel(float X, float Y, float W, float H, FLinearColor Accent);
     void MenuBackground();
-    void Region(const AFerrataPawn& Pawn);
-    void Courses(const AFerrataPawn& Pawn);
+    void Region(const UFerrataProgress& Progress);
+    void Courses(const AFerrataPawn& Pawn, const UFerrataProgress& Progress);
     void Climbing(const AFerrataPawn& Pawn);
-    void Overlay(const AFerrataPawn& Pawn, bool bPaused);
+    void Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Progress, bool bPaused);
 };

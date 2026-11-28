@@ -1,4 +1,4 @@
-"""Create editable Unreal materials, Blueprint subclasses and the Camaleño map.
+"""Create editable Unreal materials, Blueprint subclasses and the playable maps.
 
 Run through project.py prepare after compiling the editor target. Existing art and
 maps are preserved; source asset creation is deliberately repeatable.
@@ -40,6 +40,7 @@ def prepare():
     runpy.run_path(str(ROOT / "Scripts/import_vegetation.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_grass.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_arms.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_pandillo.py"), run_name="__main__")
     if (ROOT / "Assets/Generated/ClimberBody/body-manifest.json").is_file():
         runpy.run_path(str(ROOT / "Scripts/import_climber_body.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/tune_clouds.py"), run_name="__main__")
@@ -63,26 +64,24 @@ def prepare():
         unreal.EditorAssetLibrary.save_asset("/Game/Blueprints/" + name)
 
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    map_path = "/Game/Maps/Camaleno"
-    existing_map = unreal.EditorAssetLibrary.does_asset_exist(map_path)
-    if existing_map:
-        if not level.load_level(map_path):
-            raise RuntimeError("Could not load existing Camaleno map")
-    elif not level.new_level(map_path):
-        raise RuntimeError("Could not create Camaleno map")
-    world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
-    if not existing_map:
+    maps = ["/Game/Maps/Camaleno", "/Game/Maps/Pandillo"]
+    for map_path in maps:
+        if unreal.EditorAssetLibrary.does_asset_exist(map_path):
+            continue
+        if not level.new_level(map_path):
+            raise RuntimeError(f"Could not create {map_path}")
+        world = unreal.get_editor_subsystem(unreal.UnrealEditorSubsystem).get_editor_world()
         world.get_world_settings().set_editor_property("default_game_mode", mode)
-    if not level.save_current_level():
-        raise RuntimeError("Could not save Camaleno map")
+        if not level.save_current_level():
+            raise RuntimeError(f"Could not save {map_path}")
     unreal.EditorAssetLibrary.save_directory("/Game", only_if_is_dirty=True, recursive=True)
-    required = [map_path, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain",
+    required = [*maps, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain",
                 "/Game/Materials/M_Steel", "/Game/Materials/M_StapleSteel", "/Game/Materials/M_WireRope",
-                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove"]
+                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography"]
     for path in required:
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"Required content missing after bootstrap: {path}")
-    return {"prepared": True, "map": map_path, "blueprints": 3,
+    return {"prepared": True, "map": maps[0], "maps": maps, "blueprints": 3,
             "note": "Content creation only; native rendering and gameplay still require play-testing."}
 
 
@@ -96,4 +95,4 @@ except Exception as error:
 else:
     STATUS.parent.mkdir(parents=True, exist_ok=True)
     STATUS.write_text(json.dumps(result, indent=2))
-    unreal.log("VIA FERRATA: Camaleno content prepared.")
+    unreal.log("VIA FERRATA: Camaleno and Pandillo content prepared.")

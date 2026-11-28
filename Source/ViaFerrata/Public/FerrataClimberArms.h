@@ -30,7 +30,7 @@ class VIAFERRATA_API UFerrataClimberArms : public UPoseableMeshComponent
     GENERATED_BODY()
 public:
     UFerrataClimberArms();
-    bool InitializeArms(AFerrataScannedCliff* Cliff);
+    bool InitializeArms(AFerrataScannedCliff* Cliff, bool bPandillo);
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
@@ -69,6 +69,7 @@ private:
     FSleeveOpening SleeveOpenings[2];
     struct FLegPose { double TiltDegrees = 0; double HipRetreatCm = 0; };
     TWeakObjectPtr<AFerrataScannedCliff> ClothesCliff;
+    bool bPandilloClothing = false;
     TArray<FVector> LegProbes[2];
     FVector LastLegWaist = FVector::ZeroVector;
     FLegPose LastLegPose;

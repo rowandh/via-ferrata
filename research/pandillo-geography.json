@@ -1,7 +1,7 @@
 {
   "course": "Pandillo / Aguasal, Vega de Pas, Cantabria",
   "checked_date": "2026-11-28",
-  "status": "Verified terrain and imagery rendered in the native terrain preview. Playable course geometry is pending.",
+  "status": "The attributed terrain and imagery supply both the native inspection preview and the playable Pandillo section.",
   "preview_cameras": [
     {"tag": "Outward", "position_cm": [-2800, -3600, 5319.869], "pitch": -24, "yaw": 130, "horizontal_fov": 90},
     {"tag": "Wall", "position_cm": [-3200, 12600, -1875.349], "pitch": 16.721, "yaw": -83.077, "horizontal_fov": 55}
@@ -105,8 +105,8 @@
     "point_cloud_note": "Cantabria NPC03 is published from the 2023 flight. Third coverage specifies 5 points/m² nominal aerial density. Inspect cliff-face returns and vegetation occlusion if acquired."
   },
   "limits_and_next_steps": [
-    "The downloads cover the mapped Aguasal wall vicinity and surrounding valley. The exact rock face profile and positions of installed anchors and staples still need visual registration or a survey.",
-    "The 5 m terrain provides elevation and a panorama base. An overhead orthophoto and a height field cannot represent an overhang or supply frontal cliff textures. No reusable high-resolution scan of the actual climbing face was verified.",
-    "Inspect the 0.5 m tile and 2023 point cloud through the official public catalog when retrievable. Author the two pitches and connecting ledge from the visual references if face capture remains unavailable, and identify it as a game adaptation. Keep OSM data attribution and license separate if its trace is reused."
+    "The downloads cover the mapped Aguasal wall vicinity and surrounding valley. The playable wall, hardware, and turnout are authored game adaptations of the documented climbing sequence.",
+    "The 5 m terrain provides elevation and a panorama base. The near orthophoto provides 0.15 m per pixel at ground level. Free scans supply the authored face and turnout materials. The waterfall sheet is staged over the terrain near the landmark.",
+    "The exact face, anchor and staple locations remain unsurveyed. Keep OSM data attribution and license separate if its trace is reused."
   ]
 }

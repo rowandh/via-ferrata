@@ -217,7 +217,7 @@ def prepare(engine):
          "-ExecutePythonScript=" + str(ROOT / "Scripts/bootstrap_unreal.py")])
     if not status.is_file() or not json.loads(status.read_text()).get("prepared"):
         raise RuntimeError("Unreal content preparation did not report success. Inspect Saved/Logs.")
-    print("Prepared map, Blueprint subclasses and materials.")
+    print("Prepared playable maps, Blueprint subclasses and materials.")
 
 
 def prepare_grass_source():
@@ -241,9 +241,9 @@ def prepare_grass_source():
     temporary.replace(destination)
 
 
-def require_map():
-    if not (ROOT / "Content/Maps/Camaleno.umap").is_file():
-        raise RuntimeError("Camaleno map has not been generated. Run build and then prepare first.")
+def require_map(name="Camaleno"):
+    if not (ROOT / "Content/Maps" / f"{name}.umap").is_file():
+        raise RuntimeError(f"{name} map has not been generated. Run build and then prepare first.")
 
 
 def preview_pandillo(engine):
@@ -330,7 +330,7 @@ def main():
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
-                                               "insects", "movement", "wet", "hardware", "transfer", "tremor"], default="ascent")
+                                               "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()
@@ -350,6 +350,7 @@ def main():
     elif args.command == "preview-pandillo": preview_pandillo(engine)
     else:
         require_map()
+        require_map("Pandillo")
         archive = args.archive_dir.expanduser().resolve()
         run(["/bin/bash", engine / "Engine/Build/BatchFiles/RunUAT.sh", "BuildCookRun",
              "-project=" + str(PROJECT), "-noP4", "-platform=Mac", "-clientconfig=Development",

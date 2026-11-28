@@ -1,7 +1,7 @@
-"""Generate a Pandillo terrain preview from the staged IGN sources, entirely offline.
+"""Generate Pandillo terrain from the staged IGN sources, entirely offline.
 
 Run with .venv-geography/bin/python Scripts/prepare_pandillo.py.
-The output uses the v2 terrain grid contract and lives under Assets/Generated.
+The v2 grid is written to both the preview source and the playable geography folder.
 """
 
 import hashlib
@@ -17,6 +17,7 @@ from prepare_geography import ROOT, bilinear, self_check
 
 MANIFEST = ROOT / "research/pandillo-geography.json"
 OUTPUT = ROOT / "Assets/Generated/Pandillo/pandillo_terrain.json"
+PLAYABLE = ROOT / "Content/Geography"
 SPACING_M = 5
 
 
@@ -154,11 +155,12 @@ def main():
         },
     }
     encoded = (json.dumps(output, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n").encode("utf-8")
-    OUTPUT.parent.mkdir(parents=True, exist_ok=True)
-    if not OUTPUT.exists() or OUTPUT.read_bytes() != encoded:
-        temporary = OUTPUT.with_suffix(".json.part")
-        temporary.write_bytes(encoded)
-        temporary.replace(OUTPUT)
+    for destination in (OUTPUT, PLAYABLE / OUTPUT.name):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not destination.exists() or destination.read_bytes() != encoded:
+            temporary = destination.with_suffix(".json.part")
+            temporary.write_bytes(encoded)
+            temporary.replace(destination)
     print(json.dumps({"path": str(OUTPUT.relative_to(ROOT)), "grid": [lons.size, lats.size],
                       "origin": origin, "sha256": hashlib.sha256(encoded).hexdigest(), **output["verification"]}, indent=2))
 

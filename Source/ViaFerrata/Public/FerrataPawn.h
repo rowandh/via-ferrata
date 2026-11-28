@@ -16,6 +16,7 @@ class USoundWaveProcedural;
 class AFerrataEnvironment;
 class AFerrataScannedCliff;
 class UMaterialInterface;
+class UFerrataProgress;
 
 UENUM(BlueprintType)
 enum class EFerrataScreen : uint8 { Region, Courses, Climbing, Paused, Result };
@@ -30,6 +31,7 @@ public:
     virtual void Tick(float DeltaSeconds) override;
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     const vf::ClimbSimulation& Simulation() const { return Climb; }
+    int32 GetActiveCourse() const { return ActiveCourse; }
     int32 GetHandReachPhase() const { return HandReachPhase; }
     int32 GetHandReachLead() const { return HandReachLead; }
     float GetHandReachDuration() const { return HandReaches[0].Duration + HandReaches[1].Duration; }
@@ -77,11 +79,15 @@ private:
     FVector2D PendingStickLook = FVector2D::ZeroVector;
     static constexpr float StickLookUnitsPerSecond = 60.0f; // Preserves the previous 60 Hz default angular speed.
     vf::ClimbSimulation Climb;
+    int32 ActiveCourse = 0;
+    bool bCourseReady = false;
+    bool bCourseTravelPending = false;
     FFerrataHardwarePlacement FittedHardware;
     TArray<FVector> FittedStances;
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<AFerrataEnvironment> Environment;
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
+    UPROPERTY() TObjectPtr<UFerrataProgress> Progress;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Gear;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Tethers;
     UPROPERTY() TObjectPtr<UFerrataClimberArms> ClimberArms;
@@ -159,6 +165,9 @@ private:
     void AbortClipTransfer();
     FTransform PoseClip(int32 Hand, float Dt, const FVector& HarnessCenter, bool bHanging, FVector& HandTarget);
     void StartClimb();
+    bool BuildCourse();
+    void FitCamalenoCliff();
+    void RefreshProgress();
     void LookHorizontal(float Value);
     void LookVertical(float Value);
     void LookStickHorizontal(float Value);
@@ -166,6 +175,7 @@ private:
     void SetLookPreset(float Yaw, float Pitch);
     FRotator RouteView(float* RequiredFov = nullptr) const;
     FRotator GearView(const FVector& Eye) const;
+    FRotator VistaView() const;
     float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
     void ApplyHardwarePlacement();

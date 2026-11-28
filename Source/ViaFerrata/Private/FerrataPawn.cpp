@@ -3,8 +3,9 @@
 #include "FerrataClimberArms.h"
 #include "FerrataEnvironment.h"
 #include "FerrataHarness.h"
+#include "FerrataPandillo.h"
 #include "FerrataScannedCliff.h"
-#include "FerrataSave.h"
+#include "FerrataProgress.h"
 #include "FerrataPlaytest.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
@@ -14,8 +15,10 @@
 #include "Sound/SoundWaveProcedural.h"
 #include "Kismet/GameplayStatics.h"
 #include "GameFramework/PlayerController.h"
+#include "Engine/GameInstance.h"
 #include "Engine/World.h"
 #include "Misc/CommandLine.h"
+#include "Misc/PackageName.h"
 #include "Misc/Parse.h"
 
 namespace
@@ -165,6 +168,89 @@ void AFerrataPawn::BeginPlay()
     Super::BeginPlay();
     FString TestScenario;
     bPlaytest=FParse::Value(FCommandLine::Get(),TEXT("VFAutoPlay="),TestScenario);
+    const FString Level = UGameplayStatics::GetCurrentLevelName(this);
+    for (int32 Index = 0; Index < FerrataCourses::Count; ++Index)
+    {
+        const TCHAR* Path = FerrataCourses::Get(Index).MapPath;
+        if (Path && Level == FPackageName::GetShortName(Path)) ActiveCourse = Index;
+    }
+    SelectedCourse = ActiveCourse;
+    if (UGameInstance* Instance = GetGameInstance()) Progress = Instance->GetSubsystem<UFerrataProgress>();
+    RefreshProgress();
+    bCourseReady = BuildCourse();
+    if(auto* PC=Cast<APlayerController>(GetController()))
+    {
+        PC->SetInputMode(FInputModeGameOnly());
+        PC->bShowMouseCursor=false;
+    }
+    CameraPosition = ClimbingEyeOffset;
+    CreateGear();
+    WindWave = NewObject<USoundWaveProcedural>(this);
+    WindWave->SetSampleRate(24000);
+    WindWave->NumChannels = 1;
+    WindWave->Duration = INDEFINITELY_LOOPING_DURATION;
+    WindWave->bLooping = false;
+    WindWave->SoundGroup = SOUNDGROUP_Effects;
+    WindAudio->SetSound(WindWave);
+    TickSound();
+    WindAudio->Play();
+    if (bCourseReady && GetWorld()->URL.HasOption(TEXT("VFEnterCourse")) && Progress && Progress->CanEnter(ActiveCourse))
+        StartClimb();
+    if(bPlaytest) GetWorld()->SpawnActor<AFerrataPlaytest>();
+}
+
+void AFerrataPawn::RefreshProgress()
+{
+    bCamalenoCompleted = Progress && Progress->IsCompleted(FerrataCourses::Camaleno);
+    BestSeconds = Progress ? Progress->GetBestSeconds(ActiveCourse) : 0.f;
+}
+
+bool AFerrataPawn::BuildCourse()
+{
+    if (ActiveCourse == FerrataCourses::Pandillo)
+    {
+        FerrataPandillo::FCourse Course = FerrataPandillo::MakeCourse();
+        if (!Climb.SetCourse(MoveTemp(Course.Profile)))
+        {
+            UE_LOG(LogTemp, Error, TEXT("Pandillo course data failed route validation"));
+            return false;
+        }
+        FittedHardware = MoveTemp(Course.Hardware);
+        FittedStances = MoveTemp(Course.Stances);
+        RockGripContacts = MoveTemp(Course.RockContacts);
+        Environment = GetWorld()->SpawnActorDeferred<AFerrataEnvironment>(EnvironmentClass, FTransform::Identity, this);
+        if (Environment)
+        {
+            Environment->ConfigurePandillo(FerrataPandillo::SectionToGeography());
+            Environment->FinishSpawning(FTransform::Identity);
+        }
+    }
+    else
+    {
+        FitCamalenoCliff();
+        Environment = GetWorld()->SpawnActor<AFerrataEnvironment>(EnvironmentClass);
+    }
+    if (!Environment) return false;
+    if (ActiveCourse == FerrataCourses::Pandillo && !Environment->IsPandilloSceneReady())
+    {
+        UE_LOG(LogTemp, Error, TEXT("Pandillo terrain or fitted rock geometry failed to load"));
+        return false;
+    }
+
+    TArray<FVector> Positions;
+    TArray<int32> Kinds, Anchors;
+    for (const auto& Hold : Climb.Route())
+    {
+        Positions.Add(Point(Hold.position));
+        Kinds.Add(static_cast<int32>(Hold.kind));
+    }
+    for (const int32 Index : Climb.Anchors()) Anchors.Add(Index);
+    Environment->BuildPlacedRoute(Positions, Kinds, Anchors, FittedHardware.Staples.IsEmpty() ? nullptr : &FittedHardware);
+    return true;
+}
+
+void AFerrataPawn::FitCamalenoCliff()
+{
     ScannedCliff=GetWorld()->SpawnActor<AFerrataScannedCliff>();
     RockGripContacts.SetNum(Climb.Route().size());
     if (ScannedCliff)
@@ -213,47 +299,6 @@ void AFerrataPawn::BeginPlay()
             ApplyHardwarePlacement();
         }
     }
-    Environment = GetWorld()->SpawnActor<AFerrataEnvironment>(EnvironmentClass);
-    if (Environment)
-    {
-        TArray<FVector> Positions;
-        TArray<int32> Kinds, Anchors;
-        for (const auto& Hold : Climb.Route())
-        {
-            Positions.Add(Point(Hold.position));
-            Kinds.Add(static_cast<int32>(Hold.kind));
-        }
-        for (const int32 Index : Climb.Anchors()) Anchors.Add(Index);
-        Environment->BuildPlacedRoute(Positions, Kinds, Anchors, FittedHardware.Staples.IsEmpty() ? nullptr : &FittedHardware);
-    }
-    if (!bPlaytest)
-    {
-        const bool bCurrentSaveExists=UGameplayStatics::DoesSaveGameExist(TEXT("ViaFerrataProgressV2"),0);
-        const TCHAR* Slot=bCurrentSaveExists?TEXT("ViaFerrataProgressV2"):TEXT("ViaFerrataProgress");
-        if (auto* Save=Cast<UFerrataSave>(UGameplayStatics::LoadGameFromSlot(Slot,0)); Save && Save->Version == 1)
-        {
-            bCamalenoCompleted = Save->bCamalenoCompleted;
-            // The shorter rungs require more moves, so legacy ascent times are incomparable.
-            BestSeconds = bCurrentSaveExists && FMath::IsFinite(Save->BestSeconds) && Save->BestSeconds > 0 ? Save->BestSeconds : 0;
-        }
-    }
-    if(auto* PC=Cast<APlayerController>(GetController()))
-    {
-        PC->SetInputMode(FInputModeGameOnly());
-        PC->bShowMouseCursor=false;
-    }
-    CameraPosition = ClimbingEyeOffset;
-    CreateGear();
-    WindWave = NewObject<USoundWaveProcedural>(this);
-    WindWave->SetSampleRate(24000);
-    WindWave->NumChannels = 1;
-    WindWave->Duration = INDEFINITELY_LOOPING_DURATION;
-    WindWave->bLooping = false;
-    WindWave->SoundGroup = SOUNDGROUP_Effects;
-    WindAudio->SetSound(WindWave);
-    TickSound();
-    WindAudio->Play();
-    if(bPlaytest) GetWorld()->SpawnActor<AFerrataPlaytest>();
 }
 
 void AFerrataPawn::SetupPlayerInputComponent(UInputComponent* Input)
@@ -278,8 +323,24 @@ void AFerrataPawn::SetupPlayerInputComponent(UInputComponent* Input)
     Input->BindAxis(TEXT("LookPitchRate"),this,&AFerrataPawn::LookStickVertical);
 }
 
-void AFerrataPawn::MoveUp() { if(Screen==EFerrataScreen::Courses) SelectedCourse=(SelectedCourse+5)%6; else Move(1,0); }
-void AFerrataPawn::MoveDown() { if(Screen==EFerrataScreen::Courses) SelectedCourse=(SelectedCourse+1)%6; else Move(-1,0); }
+void AFerrataPawn::MoveUp()
+{
+    if (Screen == EFerrataScreen::Courses)
+    {
+        SelectedCourse = (SelectedCourse + FerrataCourses::Count - 1) % FerrataCourses::Count;
+        MenuMessage.Reset();
+    }
+    else Move(1,0);
+}
+void AFerrataPawn::MoveDown()
+{
+    if (Screen == EFerrataScreen::Courses)
+    {
+        SelectedCourse = (SelectedCourse + 1) % FerrataCourses::Count;
+        MenuMessage.Reset();
+    }
+    else Move(-1,0);
+}
 void AFerrataPawn::MoveLeft() { Move(0,-1); }
 void AFerrataPawn::MoveRight() { Move(0,1); }
 void AFerrataPawn::Move(int Vertical,int Lateral)
@@ -353,11 +414,20 @@ void AFerrataPawn::Recover()
 void AFerrataPawn::ReleaseHold() { if(Screen==EFerrataScreen::Climbing) Climb.ForceFall(); }
 void AFerrataPawn::Confirm()
 {
+    if (bCourseTravelPending) return;
     if(Screen==EFerrataScreen::Region) Screen=EFerrataScreen::Courses;
     else if(Screen==EFerrataScreen::Courses)
     {
-        if(SelectedCourse==0) StartClimb();
-        else MenuMessage=TEXT("LOCKED — this first playable build contains Camaleño.");
+        const TCHAR* Map = FerrataCourses::Get(SelectedCourse).MapPath;
+        if (!Map) MenuMessage = TEXT("This course is in development.");
+        else if (!Progress || !Progress->CanEnter(SelectedCourse)) MenuMessage = TEXT("Finish Camaleño to unlock Pandillo.");
+        else if (SelectedCourse == ActiveCourse) StartClimb();
+        else if (FPackageName::DoesPackageExist(Map))
+        {
+            bCourseTravelPending = true;
+            UGameplayStatics::OpenLevel(this, FName(Map), true, TEXT("VFEnterCourse"));
+        }
+        else MenuMessage = TEXT("This course map is missing from the build.");
     }
     else if(Screen==EFerrataScreen::Paused) Screen=EFerrataScreen::Climbing;
     else if(Screen==EFerrataScreen::Result) StartClimb();
@@ -370,6 +440,7 @@ void AFerrataPawn::Back()
 }
 void AFerrataPawn::StartClimb()
 {
+    if (!bCourseReady) { MenuMessage = TEXT("The climbing environment could not be loaded."); return; }
     Climb.Restart(ConditionForAttempt());
     Screen=EFerrataScreen::Climbing;
     ClimbSeconds=0;
@@ -414,7 +485,8 @@ FVector AFerrataPawn::GripContactForHold(const vf::Hold& Hold,int32 Side,double 
 {
     if (Hold.kind==vf::HoldKind::Rock)
     {
-        if (ScannedCliff && ScannedCliff->IsAvailable()) return RockGripContacts[Hold.row][Side];
+        if (ActiveCourse == FerrataCourses::Pandillo || (ScannedCliff && ScannedCliff->IsAvailable()))
+            return RockGripContacts[Hold.row][Side];
         return Point(Hold.position)+FVector(38,Side==0?-11:11,0);
     }
     if (const auto* Staple = FittedHardware.Staples.Find(Hold.row))
@@ -479,7 +551,10 @@ FVector AFerrataPawn::KeepHarnessClear(FVector Eye) const
     for (const double Side : {-HarnessSide, HarnessSide})
     {
         float RockX = 0;
-        if (ScannedCliff->SampleRockX(Eye.Y + Side, PinHeight, RockX))
+        const bool bHit = ActiveCourse == FerrataCourses::Pandillo
+            ? FerrataPandillo::SampleFaceX(Eye.Y + Side, PinHeight, RockX)
+            : ScannedCliff && ScannedCliff->SampleRockX(Eye.Y + Side, PinHeight, RockX);
+        if (bHit)
             Eye.X = FMath::Min(Eye.X, RockX - HarnessForward - HarnessClearance);
     }
     return Eye;
@@ -560,8 +635,20 @@ void AFerrataPawn::ViewVista()
 {
     if(Screen!=EFerrataScreen::Climbing) return;
     bViewVista=!bViewVista; bInspectGear=false;
-    if (bViewVista) { bFollowRouteView=false; SetLookPreset(-110,13); }
+    if (bViewVista)
+    {
+        bFollowRouteView=false;
+        const FRotator View = VistaView();
+        SetLookPreset(View.Yaw, View.Pitch);
+    }
     else FocusRoute();
+}
+
+FRotator AFerrataPawn::VistaView() const
+{
+    if (ActiveCourse == FerrataCourses::Pandillo)
+        return Climb.GetHold(Climb.State().row)->position.z >= 850 ? FRotator(9, 82, 0) : FRotator(-8, -140, 0);
+    return FRotator(13, -110, 0);
 }
 void AFerrataPawn::LookVertical(float Value)
 {
@@ -602,13 +689,13 @@ void AFerrataPawn::Tick(float Dt)
             Screen=EFerrataScreen::Result;
             if(S.phase==vf::ClimbPhase::Complete && !bRecordedCompletion)
             {
-                LookYaw=-110; LookPitch=13;
+                const FRotator View = VistaView();
+                LookYaw = View.Yaw;
+                LookPitch = View.Pitch;
                 bRecordedCompletion=true;
-                bCamalenoCompleted=true;
-                BestSeconds=BestSeconds>0?FMath::Min(BestSeconds,ClimbSeconds):ClimbSeconds;
-                auto* Save=Cast<UFerrataSave>(UGameplayStatics::CreateSaveGameObject(UFerrataSave::StaticClass()));
-                Save->bCamalenoCompleted=true; Save->BestSeconds=BestSeconds;
-                if(!bPlaytest && !UGameplayStatics::SaveGameToSlot(Save,TEXT("ViaFerrataProgressV2"),0)) MenuMessage=TEXT("Summit reached. Progress could not be saved.");
+                if (!Progress || !Progress->RecordCompletion(ActiveCourse, ClimbSeconds))
+                    MenuMessage=TEXT("Section finished. Progress could not be saved.");
+                RefreshProgress();
             }
         }
     }
@@ -713,7 +800,7 @@ void AFerrataPawn::CreateGear()
 {
     auto* Steel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Steel.M_Steel"));
     RopeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Rope.M_Rope"));
-    ClimberArms->InitializeArms(ScannedCliff.Get());
+    ClimberArms->InitializeArms(ScannedCliff.Get(), ActiveCourse == FerrataCourses::Pandillo);
     for(int32 I=0;I<2;++I)
     {
         MakeCarabiner(Gear[I]);
@@ -947,7 +1034,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     const double CableAlpha = Lanyards[Hand].GetCableAlpha();
     const FVector Axis = Span->Tangent(CableAlpha);
     FFerrataClipPassage Passage;
-    if (!Passage.Initialize(Seat, WirePoint, Axis))
+    if (!Passage.Initialize(Seat, WirePoint, Axis, Span->RadiusCm))
     {
         AbortClipTransfer();
         return Lanyards[Hand].StepHook(0, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
@@ -979,7 +1066,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
             for (int32 Piece = FMath::Max(0, SeatPiece - 1); Piece <= FMath::Min(Pieces - 1, SeatPiece + 1); ++Piece)
             {
                 Clearance = FMath::Min(Clearance, FerrataCarabiner::MeasureWireGap(GatePose,
-                    Span->Sample(static_cast<double>(Piece) / Pieces), Span->Sample(static_cast<double>(Piece + 1) / Pieces)));
+                    Span->Sample(static_cast<double>(Piece) / Pieces), Span->Sample(static_cast<double>(Piece + 1) / Pieces), Span->RadiusCm));
             }
             if (Clearance >= 0) Action.bCommitted = Climb.CommitClip(Hand, Destination);
         }

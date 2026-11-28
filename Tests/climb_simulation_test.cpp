@@ -1,4 +1,5 @@
 #include "ClimbSimulation.h"
+#include "FerrataPandilloLayout.h"
 
 #include <cassert>
 #include <cmath>
@@ -833,5 +834,19 @@ int main() {
         assert(std::abs(smallFrames.State().stamina - halfSecondFrames.State().stamina) < 0.001);
         assert(std::abs(smallFrames.State().elapsed - halfSecondFrames.State().elapsed) < 0.001);
     }
-    std::cout << "Climbing simulation: course profiles, route, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
+    {
+        const auto profile = pandillo::MakeProfile();
+        assert(profile.holds.front().position.z < profile.holds[pandillo::LedgeStart].position.z);
+        assert(profile.holds[pandillo::LedgeStart].position.y - profile.holds[pandillo::SecondWallStart].position.y > 500);
+        assert(profile.holds[pandillo::Crest].position.z - profile.holds.back().position.z > 350);
+        for (const auto condition : {AttemptCondition::Calm, AttemptCondition::Wind, AttemptCondition::Rockfall,
+                 AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
+            ClimbSimulation climb;
+            assert(climb.SetCourse(profile));
+            climb.Restart(condition);
+            assert(climbTo(climb, climb.FinishPoint()) == static_cast<int>(profile.anchors.size()) - 2);
+            assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
+        }
+    }
+    std::cout << "Climbing simulation: Camaleno, Pandillo, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
 }

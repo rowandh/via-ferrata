@@ -12,7 +12,7 @@ import numpy as np
 import rasterio
 from rasterio.enums import Resampling
 
-from prepare_pandillo import MANIFEST, OUTPUT as TERRAIN, checked_source
+from prepare_pandillo import MANIFEST, OUTPUT as TERRAIN, PLAYABLE, checked_source
 from prepare_vegetation import ROOT, axis_index, box_mean, triangle_height, write_text_atomically
 
 
@@ -161,8 +161,10 @@ def main():
               "placement": "Illustrative grove restricted to the southwest photographed woodland band, not a tree survey.",
               "seed": SEED, "maximum_instances": MAX_TREES, "checks": checks, "trees": trees}
     encoded = json.dumps(output, ensure_ascii=False, separators=(",", ":"), allow_nan=False) + "\n"
-    if not OUTPUT.exists() or OUTPUT.read_text(encoding="utf-8") != encoded:
-        write_text_atomically(OUTPUT, encoded)
+    for destination in (OUTPUT, PLAYABLE / OUTPUT.name):
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        if not destination.exists() or destination.read_text(encoding="utf-8") != encoded:
+            write_text_atomically(destination, encoded)
     print(json.dumps({"path": str(OUTPUT.relative_to(ROOT)), "sha256": hashlib.sha256(encoded.encode()).hexdigest(),
                       **checks}, indent=2))
 

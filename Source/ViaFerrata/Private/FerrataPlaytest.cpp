@@ -4,6 +4,8 @@
 #include "FerrataClimberArms.h"
 #include "FerrataEnvironment.h"
 #include "FerrataHarness.h"
+#include "FerrataPandilloLayout.h"
+#include "FerrataProgress.h"
 #include "FerrataScannedCliff.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -114,7 +116,7 @@ double TriangleSurfaceDistance(const FVector* A, const FVector* B)
 }
 
 // Probe the rendered solid independently of the transfer solver's chosen path.
-double CableClearanceAtGate(UProceduralMeshComponent& Mesh, const FVector& Center, const FVector& Axis)
+double CableClearanceAtGate(UProceduralMeshComponent& Mesh, const FVector& Center, const FVector& Axis, double WireRadiusCm)
 {
     const FVector CableStart = Center - Axis * 6, CableEnd = Center + Axis * 6;
     double Distance = TNumericLimits<double>::Max();
@@ -129,7 +131,7 @@ double CableClearanceAtGate(UProceduralMeshComponent& Mesh, const FVector& Cente
                 V[J] = FVector(Part->ProcVertexBuffer[Part->ProcIndexBuffer[I+J]].Position);
             FVector Hit, Normal;
             if (FMath::SegmentTriangleIntersection(CableStart,CableEnd,V[0],V[1],V[2],Hit,Normal))
-                return -FFerrataCableSpan::OuterRadiusCm;
+                return -WireRadiusCm;
             for (int32 J = 0; J < 3; ++J)
             {
                 FVector OnCable, OnMetal;
@@ -141,7 +143,7 @@ double CableClearanceAtGate(UProceduralMeshComponent& Mesh, const FVector& Cente
             Distance = FMath::Min3(Distance,FVector::Distance(CableStart,NearStart),FVector::Distance(CableEnd,NearEnd));
         }
     }
-    return Distance - FFerrataCableSpan::OuterRadiusCm;
+    return Distance - WireRadiusCm;
 }
 
 const TCHAR* PhaseName(vf::ClimbPhase Phase)
@@ -179,12 +181,12 @@ void AFerrataPlaytest::BeginPlay()
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
         || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware")
-        || Scenario == TEXT("transfer") || Scenario == TEXT("tremor");
+        || Scenario == TEXT("transfer") || Scenario == TEXT("tremor") || Scenario == TEXT("pandillo");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
     IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("result.json")));
-    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement, wet, hardware or transfer."));
+    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement, wet, hardware, transfer, tremor or pandillo."));
 }
 
 void AFerrataPlaytest::Record(const FString& Action)
@@ -195,6 +197,7 @@ void AFerrataPlaytest::Record(const FString& Action)
     if (Pawn)
     {
         const auto& State = Pawn->Simulation().State();
+        Entry->SetNumberField(TEXT("courseIndex"), Pawn->GetActiveCourse());
         Entry->SetStringField(TEXT("phase"), PhaseName(State.phase));
         Entry->SetNumberField(TEXT("row"), State.row);
         Entry->SetNumberField(TEXT("lean"), State.lean);
@@ -370,6 +373,12 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
     {
         if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
         if (!bFinished) DriveTransferReplay();
+        return;
+    }
+    if (Pawn && Scenario == TEXT("pandillo"))
+    {
+        if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
+        if (!bFinished && Now >= NextActionAt) DrivePandillo();
         return;
     }
     if (!Pawn || Now < NextActionAt) return;
@@ -1558,8 +1567,8 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
         A = B;
     }
 
-    constexpr double CableRadius = FFerrataCableSpan::OuterRadiusCm;
-    constexpr double OpenMouth = 2*CableRadius+0.05;
+    const double CableRadius = Span->RadiusCm;
+    const double OpenMouth = 2*CableRadius+0.05;
     const bool bChanged = State.clips[Side] != TransferCommittedSegments[Side];
     const bool bOpen = Current.bCableInPlane && Current.GateOpening >= OpenMouth;
     const double Direction = Transfer.bAttaching ? -1.0 : 1.0;
@@ -1578,7 +1587,7 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
         const double Along = FVector::DotProduct(Crossing-Hinge,Chord)/Chord.SizeSquared();
         if (Along > 0 && Along < 1 && FMath::Abs(Axis.X) >= 0.8 && FMath::Abs(Last.GateOpening-Current.GateOpening) <= 0.1)
         {
-            Transfer.CrossingClearance = CableClearanceAtGate(Mesh,Crossing,Axis);
+            Transfer.CrossingClearance = CableClearanceAtGate(Mesh,Crossing,Axis,CableRadius);
             if (TransferStep == ETransferReplayStep::CheckBurst && !Transfer.bAttaching && Transfer.CrossingClearance > 0.025)
             {
                 CaptureTransferGate(Side, Clip.TransformPosition(Crossing));
@@ -1607,6 +1616,7 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
     Evidence->SetNumberField(TEXT("side"),Side);
     Evidence->SetNumberField(TEXT("span"),SpanIndex);
     Evidence->SetBoolField(TEXT("attaching"),Transfer.bAttaching);
+    Evidence->SetNumberField(TEXT("cableDiameterCm"),2*CableRadius);
     Evidence->SetBoolField(TEXT("commandOrderCorrect"),bOrder);
     Evidence->SetBoolField(TEXT("observedOpenGateBeforeCommit"),Transfer.bOpenedBeforeCommit);
     Evidence->SetNumberField(TEXT("openGatePoseSamples"),Transfer.OpenSamples);
@@ -1693,8 +1703,9 @@ void AFerrataPlaytest::DriveTransferReplay()
                 if (Sim.AttachedCount() != 0 || !Pawn->IsClipTransferPending(0))
                 { Finish(false,TEXT("The pre-engagement release did not find a pending transfer with zero attachments.")); return; }
                 const FTransferGateSample& Gate = PhysicalTransfer.Last;
-                if (PhysicalTransfer.Side != 0 || !Gate.bCableInPlane || PhysicalTransfer.CrossingClearance <= 0.025
-                    || Gate.SignedDistance >= 0 || Gate.GateOpening < 2*FFerrataCableSpan::OuterRadiusCm) return;
+                const auto* Span = Pawn->Environment->GetCableSpan(PhysicalTransfer.Span);
+                if (!Span || PhysicalTransfer.Side != 0 || !Gate.bCableInPlane || PhysicalTransfer.CrossingClearance <= 0.025
+                    || Gate.SignedDistance >= 0 || Gate.GateOpening < 2*Span->RadiusCm) return;
                 if (!RequestClipTransfer(TEXT("queue_right_reattach_before_fall"),1)) return;
                 Input(TEXT("release_before_gate_engagement"),&AFerrataPawn::ReleaseHold);
                 const TSharedPtr<FJsonObject> Evidence = Actions.Last()->AsObject();
@@ -1744,6 +1755,159 @@ void AFerrataPlaytest::DriveTransferReplay()
             TransferStep = ETransferReplayStep::Approach;
             return;
     }
+}
+
+bool AFerrataPlaytest::SavePandilloCheckpoint() const
+{
+    TSharedRef<FJsonObject> Cue = MakeShared<FJsonObject>();
+    Cue->SetArrayField(TEXT("actions"), Actions);
+    TArray<TSharedPtr<FJsonValue>> Images;
+    for (const FString& Image : Screenshots)
+    {
+        if (IFileManager::Get().FileSize(*Image) <= 0) return false;
+        Images.Add(MakeShared<FJsonValueString>(FPaths::GetCleanFilename(Image)));
+    }
+    Cue->SetArrayField(TEXT("captures"), Images);
+    FString JSON;
+    FJsonSerializer::Serialize(Cue, TJsonWriterFactory<>::Create(&JSON));
+    return FFileHelper::SaveStringToFile(JSON, *FPaths::Combine(OutputDirectory, TEXT("unlock.json")));
+}
+
+bool AFerrataPlaytest::LoadPandilloCheckpoint()
+{
+    FString JSON;
+    TSharedPtr<FJsonObject> Cue;
+    const TArray<TSharedPtr<FJsonValue>> *PriorActions = nullptr, *Images = nullptr;
+    if (!FFileHelper::LoadFileToString(JSON, *FPaths::Combine(OutputDirectory, TEXT("unlock.json")))
+        || !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(JSON), Cue) || !Cue
+        || !Cue->TryGetArrayField(TEXT("actions"), PriorActions) || !Cue->TryGetArrayField(TEXT("captures"), Images)
+        || PriorActions->IsEmpty() || Images->Num() != 4) return false;
+    for (const auto& Path : *Images)
+    {
+        const FString Filename = Path->AsString();
+        if (Filename.IsEmpty() || FPaths::GetCleanFilename(Filename) != Filename) return false;
+        Screenshots.Add(FPaths::Combine(OutputDirectory, Filename));
+    }
+    Actions = *PriorActions;
+    return true;
+}
+
+void AFerrataPlaytest::DrivePandillo()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    const UFerrataProgress* Progress = Pawn->Progress;
+    if (!Progress) { Finish(false, TEXT("Campaign progression subsystem is missing.")); return; }
+
+    if (Pawn->GetActiveCourse() == FerrataCourses::Camaleno)
+    {
+        switch (Stage)
+        {
+        case 0:
+            IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("unlock.json")));
+            if (Pawn->Screen != EFerrataScreen::Region || Progress->CanEnter(FerrataCourses::Pandillo))
+            { Finish(false, TEXT("A fresh game must begin in the region selector with Pandillo locked.")); return; }
+            Capture(TEXT("01_northern_spain"));
+            break;
+        case 1: Input(TEXT("confirm_region"), &AFerrataPawn::Confirm); break;
+        case 2: Input(TEXT("select_locked_pandillo"), &AFerrataPawn::MoveDown); break;
+        case 3:
+            if (Pawn->SelectedCourse != FerrataCourses::Pandillo)
+            { Finish(false, TEXT("The second course did not appear in order in the selector.")); return; }
+            Input(TEXT("try_locked_pandillo"), &AFerrataPawn::Confirm);
+            if (Pawn->bCourseTravelPending || Pawn->Screen != EFerrataScreen::Courses || Pawn->MenuMessage.IsEmpty())
+            { Finish(false, TEXT("Pandillo must reject entry before first completion.")); return; }
+            Capture(TEXT("02_pandillo_locked"));
+            break;
+        case 4: Input(TEXT("select_camaleno"), &AFerrataPawn::MoveUp); break;
+        case 5: Input(TEXT("launch_camaleno"), &AFerrataPawn::Confirm); break;
+        case 6:
+            if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+            {
+                if (!Progress->CanEnter(FerrataCourses::Pandillo) || Progress->GetBestSeconds(FerrataCourses::Camaleno) <= 0)
+                { Finish(false, TEXT("A genuine Camaleño completion did not unlock Pandillo.")); return; }
+                Capture(TEXT("03_camaleno_completed"));
+            }
+            else
+            {
+                if (Pawn->Screen != EFerrataScreen::Climbing || State.phase != vf::ClimbPhase::Climbing)
+                    Finish(false, TEXT("The replay could not complete the first course without a fall."));
+                else Navigate();
+                return;
+            }
+            break;
+        case 7: Input(TEXT("return_to_courses"), &AFerrataPawn::Back); break;
+        case 8: Input(TEXT("select_unlocked_pandillo"), &AFerrataPawn::MoveDown); break;
+        case 9: Capture(TEXT("04_pandillo_unlocked")); break;
+        case 10:
+            Record(TEXT("select_pandillo_for_level_travel"));
+            if (!SavePandilloCheckpoint()) { Finish(false, TEXT("The first course unlock replay evidence was incomplete.")); return; }
+            Input(TEXT("start_unlocked_pandillo"), &AFerrataPawn::Confirm);
+            if (!Pawn->bCourseTravelPending) { Finish(false, TEXT("The unlocked course could not be opened.")); return; }
+            break;
+        default: return; // The next map starts its own replay actor.
+        }
+        ++Stage;
+        return;
+    }
+
+    if (Stage == 0)
+    {
+        const FFerrataCableSpan* Cable = Pawn->Environment ? Pawn->Environment->GetCableSpan(0) : nullptr;
+        if (!LoadPandilloCheckpoint() || !Progress->IsCompleted(FerrataCourses::Camaleno)
+            || Progress->IsCompleted(FerrataCourses::Pandillo) || Pawn->Screen != EFerrataScreen::Climbing
+            || !Cable || !FMath::IsNearlyEqual(Cable->RadiusCm, 0.50) || !Pawn->Environment->IsPandilloSceneReady())
+        { Finish(false, TEXT("Level travel did not start the researched Pandillo course with retained progress and its 10 mm cable.")); return; }
+        bool bWaterfallBuilt = false;
+        TArray<UProceduralMeshComponent*> Meshes;
+        Pawn->Environment->GetComponents(Meshes);
+        for (const UProceduralMeshComponent* Mesh : Meshes)
+            if (Mesh->GetFName() == TEXT("AgualtoWaterfall") && Mesh->GetNumSections() > 0) bWaterfallBuilt = true;
+        if (!bWaterfallBuilt)
+        { Finish(false, TEXT("The Agualto waterfall did not load in the playable scene.")); return; }
+        for (int32 Side = 0; Side < 2; ++Side) TransferCommittedSegments[Side] = State.clips[Side];
+        bTrackTransfers = true;
+        Capture(TEXT("05_pandillo_departure"));
+        Stage = 1;
+        return;
+    }
+    if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+    {
+        const int32 ExpectedTransfers = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
+        if (State.falls != 0 || !bTraverseCaptured || !bPandilloDescentCaptured || VistaCaptureStep != 6
+            || PhysicalTransferChecks.Num() != ExpectedTransfers || !Progress->IsCompleted(FerrataCourses::Pandillo)
+            || Progress->GetBestSeconds(FerrataCourses::Pandillo) <= 0 || Progress->CanEnter(2))
+        { Finish(false, TEXT("Pandillo completion lacked the traverse, descent, physical clip transfers, or separate course record.")); return; }
+        Finish(true, TEXT("Camaleño completion unlocked Pandillo. Traversed both equipped walls, the ledge and descent with measured clip passages and separate course records."));
+        return;
+    }
+    if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0)
+    { Finish(false, TEXT("Unexpected fall or termination while climbing Pandillo.")); return; }
+
+    if ((State.row == vf::pandillo::LedgeStart - 4 && VistaCaptureStep < 3)
+        || (State.row == vf::pandillo::SecondWallStart + 7 && VistaCaptureStep < 6))
+    {
+        if (VistaCaptureStep % 3 == 1)
+            Capture(VistaCaptureStep == 1 ? TEXT("06_pandillo_valley") : TEXT("08_pandillo_waterfall"));
+        else Input(TEXT("toggle_pandillo_vista"), &AFerrataPawn::ViewVista);
+        ++VistaCaptureStep;
+        return;
+    }
+    if (State.row == vf::pandillo::LedgeStart + 4 && !bTraverseCaptured)
+    {
+        if (!CheckSettledHands(TEXT("pandillo_ledge_hand_contact"))) return;
+        Capture(TEXT("07_pandillo_traverse"));
+        bTraverseCaptured = true;
+        return;
+    }
+    if (State.row == vf::pandillo::DescentStart + 2 && !bPandilloDescentCaptured)
+    {
+        if (Sim.NextDirection(1).vertical != -1 || !CheckSettledHands(TEXT("pandillo_downclimb_hand_contact"))) return;
+        Capture(TEXT("09_pandillo_descent"));
+        bPandilloDescentCaptured = true;
+        return;
+    }
+    Navigate();
 }
 
 void AFerrataPlaytest::DriveClimb()
@@ -2306,7 +2470,7 @@ void AFerrataPlaytest::Navigate()
     }
     if (Sim.AtAnchor())
     {
-        const int32 Target=vf::ClimbSimulation::SegmentForPoint(State.row);
+        const int32 Target=Sim.SegmentAt(State.row);
         for (int32 Clip = 0; Clip < 2; ++Clip)
         {
             if (State.clips[Clip] == Target) continue;
@@ -2407,7 +2571,7 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     bFinished = true;
     const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent") || Scenario==TEXT("transfer");
     const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer");
-    const bool bExpectTraverse=Scenario==TEXT("ascent");
+    const bool bExpectTraverse=Scenario==TEXT("ascent") || Scenario==TEXT("pandillo");
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
         && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9
         && LanyardSamples.MaxRopeOverstretch<0.11
@@ -2470,12 +2634,13 @@ void AFerrataPlaytest::WriteResultAndExit()
         Report->SetStringField(TEXT("movementVisualCameraPolicy"), TEXT("Neutral ascent/descent use ordinary gameplay framing after restart, without test camera overrides. The later gear-inspection descent follows the Pawn's normal transition back to gameplay framing when a move is accepted."));
     }
     else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
-    if (Scenario == TEXT("transfer"))
+    if (Scenario == TEXT("transfer") || Scenario == TEXT("pandillo"))
     {
         Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
         Report->SetNumberField(TEXT("queuedBurstCommitCount"),BurstCommits);
         Report->SetStringField(TEXT("transferGeometryMethod"),TEXT("The replay projects the rendered wire centreline into the plane of the actual generated gate rings. It interpolates two open poses bracketing each crossing and measures centreline-to-metal triangle distance minus the wire's enclosing radius. It separately verifies committed attachment against cable position and rendered gate closure. Clearance covers the sampled crossing, not continuous motion."));
-        Report->SetStringField(TEXT("transferVisualFraming"),TEXT("The public gear-inspection action aims the ordinary player camera. The replay projects the open aperture, checks the line of sight against the posed clothing and harness triangles, and captures that player view."));
+        if (Scenario == TEXT("transfer"))
+            Report->SetStringField(TEXT("transferVisualFraming"),TEXT("The public gear-inspection action aims the ordinary player camera. The replay projects the open aperture, checks the line of sight against the posed clothing and harness triangles, and captures that player view."));
     }
     TSharedRef<FJsonObject> Performance = IntervalStatistics(FrameIntervalsMs);
     Performance->SetStringField(TEXT("method"), TEXT("Raw wall-clock intervals between actor ticks while the climbing screen is active, after 3 seconds of gameplay warm-up and before scenario completion. These are not GPU render timings."));

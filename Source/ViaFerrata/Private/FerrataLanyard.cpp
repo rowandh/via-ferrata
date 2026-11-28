@@ -227,7 +227,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         if (FVector::DotProduct(Normal, PreviousNormal) < 0)
             Normal = -Normal;
         const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, Normal).ToQuat();
-        LocalCablePoint = FerrataCarabiner::SeatPoint(Across);
+        LocalCablePoint = FerrataCarabiner::SeatPoint(Across, Span->RadiusCm);
         Hook = FTransform(Rotation, CablePivot - Rotation.RotateVector(LocalCablePoint));
         bFreeInitialized = false;
     }

@@ -28,7 +28,7 @@ https://datos.gob.es/es/catalogo/e00125901-spaignmdt05
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
 https://creativecommons.org/licenses/by/4.0/
 
-The near terrain was reprojected and sampled into the game mesh, then blended
+Camaleño’s near terrain was reprojected and sampled into the game mesh, then blended
 over a 150 m boundary band with the regional Copernicus surface. Source IGN
 orthometric heights have not undergone a vertical datum transformation. World Z
 uses the MDT05 elevation at the route origin (573.652 m), replacing the prior
@@ -36,6 +36,11 @@ Copernicus reference (572.917 m), so the starting ground remains aligned with
 the unchanged cliff and player positions. Source elevations are not changed by
 this reference update. The blend and route placement are presentation
 approximations, not surveying.
+
+Pandillo’s terrain was reprojected and resampled onto a 5 m grid centred on an
+approximate mapped route vertex at 638.155 m. The game adds an authored cliff
+face and turnout near the route and an animated sheet at the nearby Agualto
+waterfall. The climbing features are visual and gameplay adaptations of the site.
 
 PNOA AERIAL IMAGERY
 

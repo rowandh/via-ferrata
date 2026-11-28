@@ -56,6 +56,7 @@ private:
     bool bEarlyNeutralCaptured = false;
     bool bTraverseCaptured = false;
     bool bTraverseDetailCaptured = false;
+    bool bPandilloDescentCaptured = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -166,6 +167,9 @@ private:
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
     void DriveClimb();
+    void DrivePandillo();
+    bool SavePandilloCheckpoint() const;
+    bool LoadPandilloCheckpoint();
     void Navigate();
     void RestorePlayerView();
     bool ReadHandBones(FVector (&Bones)[2]);
