@@ -322,6 +322,64 @@ def wire_orthophotos(mat, textures):
     output(scalar(mat, 0.1, 150, 300), unreal.MaterialProperty.MP_SPECULAR)
 
 
+def adjust_starting_soil(mat):
+    edit = unreal.MaterialEditingLibrary
+    scale_name = "SoilAlbedoScale"
+    if scale_name in {str(name) for name in edit.get_scalar_parameter_names(mat)}:
+        return
+    blend = edit.get_material_property_input_node(mat, unreal.MaterialProperty.MP_BASE_COLOR)
+    inputs = edit.get_inputs_for_material_expression(mat, blend) if blend else []
+    if not isinstance(blend, unreal.MaterialExpressionLinearInterpolate) or len(inputs) != 3 or \
+            not isinstance(inputs[1], unreal.MaterialExpressionTextureSample):
+        raise RuntimeError("Starting ground color blend is incomplete")
+    multiplier = node(mat, unreal.MaterialExpressionScalarParameter, -1100, 5750,
+                      parameter_name=scale_name, default_value=0.40)
+    soil = node(mat, unreal.MaterialExpressionMultiply, -660, 5250)
+    connect(inputs[1], soil, "A", "RGB")
+    connect(multiplier, soil, "B")
+    connect(soil, blend, "B")
+    finish(mat)
+
+
+def build_starting_ground(textures):
+    """Blend the fine forest-floor scan into the footprint's georeferenced color."""
+    maps = [unreal.load_asset("/Game/Textures/T_ForestGround_" + suffix)
+            for suffix in ("BaseColor", "Normal", "Roughness")]
+    if not all(maps):
+        raise RuntimeError("Starting ground needs the existing Forest Ground scans")
+    mat = material("M_CamalenoStartingGround")
+    if not mat:
+        adjust_starting_soil(unreal.load_asset("/Game/Materials/M_CamalenoStartingGround"))
+        return
+    wire_orthophotos(mat, textures)
+    add_ground_detail(mat, textures[2])
+
+    world = node(mat, unreal.MaterialExpressionWorldPosition, -1550, 5200)
+    plane = node(mat, unreal.MaterialExpressionComponentMask, -1340, 5200, r=True, g=True, b=False, a=False)
+    connect(world, plane, "")
+    uv = node(mat, unreal.MaterialExpressionMultiply, -1130, 5200)
+    connect(plane, uv, "A")
+    connect(scalar(mat, 1.0 / 115.0, -1350, 5340), uv, "B")
+    coverage = node(mat, unreal.MaterialExpressionVertexColor, -880, 5200)
+    props = (unreal.MaterialProperty.MP_BASE_COLOR, unreal.MaterialProperty.MP_NORMAL,
+             unreal.MaterialProperty.MP_ROUGHNESS)
+    samplers = (unreal.MaterialSamplerType.SAMPLERTYPE_COLOR, unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL,
+                unreal.MaterialSamplerType.SAMPLERTYPE_MASKS)
+    edit = unreal.MaterialEditingLibrary
+    for row, (prop, texture, sampler, channel) in enumerate(zip(props, maps, samplers, ("RGB", "RGB", "R"))):
+        y = 5410 + 300 * row
+        original = edit.get_material_property_input_node(mat, prop)
+        original_pin = edit.get_material_property_input_node_output_name(mat, prop)
+        sample = node(mat, unreal.MaterialExpressionTextureSample, -880, y, texture=texture, sampler_type=sampler)
+        connect(uv, sample, "")
+        blend = node(mat, unreal.MaterialExpressionLinearInterpolate, -540, y)
+        connect(original, blend, "A", original_pin)
+        connect(sample, blend, "B", channel)
+        connect(coverage, blend, "Alpha", "A")
+        output(blend, prop)
+    adjust_starting_soil(mat)
+
+
 def build_geography():
     library = unreal.EditorAssetLibrary
     for folder in ("/Game/Textures", "/Game/Materials"):
@@ -337,11 +395,13 @@ def build_geography():
         existing = unreal.load_asset("/Game/Materials/M_CamalenoGeographyDetail")
         add_ground_detail(existing, textures[2])
         build_upper_rock_trial(existing)
+        build_starting_ground(textures)
         return
     wire_orthophotos(mat, textures)
     finish(mat)
     add_ground_detail(mat, textures[2])
     build_upper_rock_trial(mat)
+    build_starting_ground(textures)
     unreal.log("PNOA detail geography ready: regional UV0, local UV1 and near UV2, each detail layer clamped with a 0.02 edge blend.")
 
 

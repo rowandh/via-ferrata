@@ -119,4 +119,5 @@ private:
     FQuat InsectBasis = FQuat::Identity;
     bool bInsectsActive = false;
     bool bEnvironmentBuilt = false;
+    bool bStartingGroundBuilt = false;
 };

@@ -3,6 +3,7 @@
 #include "FerrataHardwarePlacement.h"
 #include "FerrataScannedCliff.h"
 #include "TerrainCut.h"
+#include "Algo/BinarySearch.h"
 #include "EngineUtils.h"
 #include "Dom/JsonObject.h"
 #include "Misc/FileHelper.h"
@@ -32,6 +33,11 @@
 
 namespace
 {
+    constexpr double StartingLedgeMinX = -220.0;
+    constexpr double StartingLedgeMaxX = 70.0;
+    constexpr double StartingLedgeHalfWidth = 220.0;
+    constexpr double StartingLedgeHeight = -150.0;
+
     FVector2D ImageryUV(double Longitude, double Latitude, const FVector4& Bounds)
     {
         return FVector2D((Longitude - Bounds.X) / (Bounds.Z - Bounds.X),
@@ -203,6 +209,64 @@ namespace
             Triangles.Append({A, C, B, A, D, C});
         }
     };
+
+    FSurface BuildStartingGround(const FSurface& Terrain, int32 Width, int32 Height)
+    {
+        constexpr double MinX = -640.0;
+        constexpr double MinY = -600.0;
+        constexpr double Step = 15.0;
+        constexpr int32 Side = 81;
+        constexpr double TransitionWidth = 125.0;
+        FSurface Ground;
+        const auto& Vertices = Terrain.Vertices;
+        if (MinX < Vertices[0].X || MinX + (Side - 1) * Step > Vertices[Width - 1].X ||
+            MinY < Vertices[0].Y || MinY + (Side - 1) * Step > Vertices.Last().Y)
+            return Ground;
+
+        TArray<double> East, South;
+        for (int32 Col = 0; Col < Width; ++Col) East.Add(Vertices[Col].X);
+        for (int32 Row = 0; Row < Height; ++Row) South.Add(Vertices[Row * Width].Y);
+        for (int32 Row = 0; Row < Side; ++Row)
+        {
+            const double Y = MinY + Row * Step;
+            const int32 CellRow = FMath::Min(Algo::UpperBound(South, Y) - 1, Height - 2);
+            for (int32 Col = 0; Col < Side; ++Col)
+            {
+                const double X = MinX + Col * Step;
+                const int32 CellCol = FMath::Min(Algo::UpperBound(East, X) - 1, Width - 2);
+                const int32 A = CellRow * Width + CellCol;
+                const int32 C = A + Width + 1;
+                const double U = (X - Vertices[A].X) / (Vertices[C].X - Vertices[A].X);
+                const double V = (Y - Vertices[A].Y) / (Vertices[C].Y - Vertices[A].Y);
+                const int32 B = A + (U >= V ? 1 : Width);
+                const double First = 1.0 - FMath::Max(U, V);
+                const double Middle = FMath::Abs(U - V);
+                const double Last = FMath::Min(U, V);
+                const double HeightCm = Vertices[A].Z * First + Vertices[B].Z * Middle + Vertices[C].Z * Last;
+                const auto SampleUV = [&](const TArray<FVector2D>& UV) { return UV[A] * First + UV[B] * Middle + UV[C] * Last; };
+
+                const double OutsideX = FMath::Max(0.0, FMath::Max(StartingLedgeMinX - X, X - StartingLedgeMaxX));
+                const double OutsideY = FMath::Max(0.0, FMath::Abs(Y) - StartingLedgeHalfWidth);
+                const double Outside = FVector2D(OutsideX, OutsideY).Size();
+                const double Lift = FMath::Max(StartingLedgeHeight - HeightCm, 0.0) *
+                    (1.0 - FMath::SmoothStep(0.0, TransitionWidth, Outside));
+                // Keep the foreground ground surface visible wherever it meets the unchanged DEM.
+                Ground.Vertices.Add(FVector(X, Y, HeightCm + Lift + 0.4));
+                Ground.UV.Add(SampleUV(Terrain.UV));
+                Ground.LocalUV.Add(SampleUV(Terrain.LocalUV));
+                Ground.NearUV.Add(SampleUV(Terrain.NearUV));
+                const double Distance = FVector2D(X + 35.0, Y).Size();
+                const float SoilCoverage = static_cast<float>(1.0 - FMath::SmoothStep(360.0, 555.0, Distance));
+                Ground.Colors.Add(FLinearColor(1, 1, 1, SoilCoverage));
+                if (Row < Side - 1 && Col < Side - 1)
+                {
+                    const int32 Index = Row * Side + Col;
+                    Ground.Quad(Index, Index + 1, Index + Side + 1, Index + Side);
+                }
+            }
+        }
+        return Ground;
+    }
 
     FVector CableVertex(const FFerrataCableSpan& Span, int32 Index)
     {
@@ -636,11 +700,18 @@ void AFerrataEnvironment::BuildEnvironment()
     UMaterialInterface* Vegetation = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Vegetation.M_Vegetation"));
 
     FSurface Ledge;
-    Ledge.Vertices = {FVector(-220,-220,-150), FVector(70,-220,-150), FVector(70,220,-150), FVector(-220,220,-150)};
+    Ledge.Vertices = {FVector(StartingLedgeMinX,-StartingLedgeHalfWidth,StartingLedgeHeight),
+        FVector(StartingLedgeMaxX,-StartingLedgeHalfWidth,StartingLedgeHeight),
+        FVector(StartingLedgeMaxX,StartingLedgeHalfWidth,StartingLedgeHeight),
+        FVector(StartingLedgeMinX,StartingLedgeHalfWidth,StartingLedgeHeight)};
     Ledge.UV = {FVector2D(0,0), FVector2D(2,0), FVector2D(2,2), FVector2D(0,2)};
     Ledge.Colors.Init(FLinearColor::White, 4);
     Ledge.Quad(0, 1, 2, 3);
-    Ledge.Finish(NewSurface(TEXT("StartingLedge"), LimestoneMaterial), true);
+    UProceduralMeshComponent* LedgeMesh = NewSurface(TEXT("StartingLedge"), LimestoneMaterial);
+    LedgeMesh->SetVisibility(!bStartingGroundBuilt);
+    LedgeMesh->SetCastShadow(!bStartingGroundBuilt);
+    Ledge.Finish(LedgeMesh, true);
+    if (bStartingGroundBuilt) return;
 
     // Small close vegetation grows from cracks; the valley remains inexpensive textured terrain.
     FSurface Grass;
@@ -802,6 +873,22 @@ void AFerrataEnvironment::BuildGeography()
             Trial->SetScalarParameterValue(TEXT("SectionRockStrength"), 1.f);
     // Finish derives normals AND UV-aligned tangents from the transformed geometry.
     Terrain.Finish(Surface, true);
+    if (ScannedCliff && !bUpperSection)
+        if (UMaterialInterface* GroundMaterial = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Materials/M_CamalenoStartingGround.M_CamalenoStartingGround")))
+        {
+            FSurface Ground = BuildStartingGround(Terrain, Width, Height);
+            if (!Ground.Vertices.IsEmpty())
+            {
+                UProceduralMeshComponent* GroundMesh = NewSurface(TEXT("StartingGroundSurface"), GroundMaterial);
+                GroundMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                GroundMesh->SetCastShadow(false);
+                Ground.Finish(GroundMesh, false);
+                bStartingGroundBuilt = true;
+                UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: contoured starting ground built with %d triangles"),
+                    Ground.Triangles.Num() / 3);
+            }
+        }
     UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
 }
 
