@@ -33,5 +33,5 @@ license with the game.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and
-generates the Camaleño map and Blueprint defaults. Archive or ship a cooked game
+generates the Camaleño and Pandillo maps and Blueprint defaults. Archive or ship a cooked game
 according to the asset licenses and keep source downloads out of Git.

@@ -65,6 +65,16 @@ double SignedGateSide(const FVector& LocalWire, double Alignment)
     return ((LocalWire.Y - Hinge.Y) * DeltaZ
           - (LocalWire.Z - Hinge.Z) * Alignment * DeltaY) / Width;
 }
+
+double SpringClosure(double T)
+{
+    // A critically damped hinge loses most of its angle early in the release.
+    // The latch stops it at exactly zero at the end of the closing interval.
+    constexpr double Decay = 5.0;
+    const double X = FMath::Clamp(T, 0.0, 1.0) * Decay;
+    const double AtLatch = (1.0 + Decay) * FMath::Exp(-Decay);
+    return (1.0 - (1.0 + X) * FMath::Exp(-X)) / (1.0 - AtLatch);
+}
 }
 
 FVector FerrataCarabiner::BodyPoint(int32 Index)
@@ -88,25 +98,34 @@ FVector FerrataCarabiner::SeatPoint(double WireNormalAlignment, double WireRadiu
 }
 
 double FerrataCarabiner::MeasureWireGap(const FFerrataClipPassagePose& Pose,
-    const FVector& WireStart, const FVector& WireEnd, double WireRadiusCm)
+    const FVector& WireStart, const FVector& WireEnd, double WireRadiusCm, FVector* ContactNormal)
 {
     const FVector Start = Pose.Clip.InverseTransformPosition(WireStart);
     const FVector End = Pose.Clip.InverseTransformPosition(WireEnd);
-    const auto Gap = [&](const FVector& A, const FVector& B, double Radius) {
+    double Minimum = TNumericLimits<double>::Max();
+    FVector Normal = FVector::ZeroVector;
+    const auto Measure = [&](const FVector& A, const FVector& B, double Radius) {
         FVector OnWire, OnClip;
         FMath::SegmentDistToSegmentSafe(Start, End, A, B, OnWire, OnClip);
-        return FVector::Distance(OnWire, OnClip) - WireRadiusCm - Radius;
+        const FVector Separation = OnClip - OnWire;
+        const double Gap = Separation.Size() - WireRadiusCm - Radius;
+        if (Gap < Minimum)
+        {
+            Minimum = Gap;
+            if (ContactNormal) Normal = Separation.GetSafeNormal();
+        }
     };
     const FGate Gate = GetGate(Pose.GateAngleDegrees);
-    double Minimum = FMath::Min(Gap(Gate.Hinge, Gate.Tip, GateRadius),
-        Gap(Gate.SleeveStart, Gate.SleeveEnd, SleeveRadius));
+    Measure(Gate.Hinge, Gate.Tip, GateRadius);
+    Measure(Gate.SleeveStart, Gate.SleeveEnd, SleeveRadius);
     FVector Previous = BodyPoint(0);
     for (int32 I = 1; I < BodyPointCount; ++I)
     {
         const FVector Current = BodyPoint(I);
-        Minimum = FMath::Min(Minimum, Gap(Previous, Current, BodyRadius));
+        Measure(Previous, Current, BodyRadius);
         Previous = Current;
     }
+    if (ContactNormal) *ContactNormal = Pose.Clip.TransformVectorNoScale(Normal);
     return Minimum;
 }
 
@@ -150,7 +169,7 @@ bool FFerrataClipPassage::Initialize(const FTransform& Seated, const FVector& Wi
     return true;
 }
 
-FFerrataClipPassagePose FFerrataClipPassage::Sample(double Progress) const
+FFerrataClipPassagePose FFerrataClipPassage::Sample(double Progress, bool bAttaching) const
 {
     if (!bInitialized || !FMath::IsFinite(Progress))
         return {};
@@ -165,8 +184,10 @@ FFerrataClipPassagePose FFerrataClipPassage::Sample(double Progress) const
                        + InitialSeatOffset * (1.0 - Align);
     const double Approach = FMath::SmoothStep(AlignEnd, CloseInsideProgress, T);
     const FVector LocalWire = T < GateOpenProgress ? FMath::Lerp(Seat, CrossingGuide[0], Approach) : CrossingPoint(T);
-    const double Opening = FMath::SmoothStep(CloseInsideProgress, GateOpenProgress, T);
-    const double Closure = FMath::SmoothStep(CloseOutsideProgress, 1.0, T);
+    const double Opening = bAttaching ? 1.0 - SpringClosure((GateOpenProgress - T) / (GateOpenProgress - CloseInsideProgress))
+                                     : FMath::SmoothStep(CloseInsideProgress, GateOpenProgress, T);
+    const double Closure = bAttaching ? FMath::SmoothStep(CloseOutsideProgress, 1.0, T)
+                                     : SpringClosure((T - CloseOutsideProgress) / (1.0 - CloseOutsideProgress));
     return {FTransform(Rotation, Pivot - Rotation.RotateVector(LocalWire)),
         FerrataCarabiner::ThreadingGateDegrees * (Opening - Closure), T >= ExitProgress, T <= CloseInsideProgress};
 }

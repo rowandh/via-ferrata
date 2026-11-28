@@ -137,28 +137,51 @@ def solid_material(name, rgb, roughness, metallic=0.0, vertex_color=False):
     finish(mat)
 
 
+def staple_steel_material():
+    name = "M_StapleSteel"
+    version = "VF.StapleSteelFinishVersion"
+    mat = material(name)
+    if mat is None:
+        mat = unreal.load_asset("/Game/Materials/" + name)
+        if LIBRARY.get_metadata_tag(mat, version) == "2":
+            return
+        EDIT.delete_all_material_expressions(mat)
+
+    # The mesh supplies the weathered zinc tint and lower roughness at worn crowns.
+    zinc = node(mat, unreal.MaterialExpressionVertexColor, -380, 0)
+    output(zinc, unreal.MaterialProperty.MP_BASE_COLOR)
+    output(zinc, unreal.MaterialProperty.MP_ROUGHNESS, "A")
+    output(scalar(mat, 0.9, -380, 210), unreal.MaterialProperty.MP_METALLIC)
+    LIBRARY.set_metadata_tag(mat, version, "2")
+    finish(mat)
+
+
 def wire_rope_material():
-    mat = material("M_WireRope")
-    if not mat:
-        return
-    uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -720, -80)
-    coordinates = unreal.CustomInput()
-    coordinates.set_editor_property("input_name", "StrandUV")
-    detail = node(mat, unreal.MaterialExpressionCustom, -470, -80,
-                  description="Six narrower wires around each strand",
-                  output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs=[coordinates], code="""
-// U is centimetres along a strand. V is one full turn across its surface.
-// The finer wires wind opposite the right-hand lay of the outer strands.
-float phase = (StrandUV.y + StrandUV.x / 2.7) * 37.69911184;
-float detailFade = 1.0 - smoothstep(0.7, 2.9, fwidth(phase));
-float slope = sin(phase) * detailFade;
-return normalize(float3(-0.15 * slope, -0.31 * slope, 1.0));
-""")
-    connect(uv, detail, "StrandUV")
-    output(detail, unreal.MaterialProperty.MP_NORMAL)
-    output(color(mat, (0.46, 0.49, 0.52), -240, 120), unreal.MaterialProperty.MP_BASE_COLOR)
-    output(scalar(mat, 0.92, -240, 310), unreal.MaterialProperty.MP_METALLIC)
-    output(scalar(mat, 0.32, -240, 420), unreal.MaterialProperty.MP_ROUGHNESS)
+    name = "M_WireRope"
+    version = "VF.WireRopeFinishVersion"
+    mat = material(name)
+    if mat is None:
+        mat = unreal.load_asset("/Game/Materials/" + name)
+        if LIBRARY.get_metadata_tag(mat, version) == "2":
+            return
+        baked_lay = EDIT.get_material_property_input_node(mat, unreal.MaterialProperty.MP_NORMAL)
+        if baked_lay:
+            EDIT.delete_material_expression(mat, baked_lay)
+
+    variation = node(mat, unreal.MaterialExpressionVertexColor, -710, 0)
+    tint = node(mat, unreal.MaterialExpressionLinearInterpolate, -470, 0)
+    connect(color(mat, (0.39, 0.42, 0.44), -710, -190), tint, "A")
+    connect(color(mat, (0.53, 0.55, 0.57), -710, -100), tint, "B")
+    connect(variation, tint, "Alpha", "R")
+    output(tint, unreal.MaterialProperty.MP_BASE_COLOR)
+    roughness = node(mat, unreal.MaterialExpressionLinearInterpolate, -470, 230)
+    connect(scalar(mat, 0.30, -710, 150), roughness, "A")
+    connect(scalar(mat, 0.45, -710, 240), roughness, "B")
+    connect(variation, roughness, "Alpha", "G")
+    output(roughness, unreal.MaterialProperty.MP_ROUGHNESS)
+    output(scalar(mat, 0.95, -470, 420), unreal.MaterialProperty.MP_METALLIC)
+    EDIT.delete_unused_expressions(mat)
+    LIBRARY.set_metadata_tag(mat, version, "2")
     finish(mat)
 
 
@@ -304,7 +327,7 @@ def build_materials():
     mountain_material(maps["rock_boulder_dry"], maps["forrest_ground_01"])
     river_material()
     solid_material("M_Steel", (0.56, 0.59, 0.61), 0.22, 0.9)
-    solid_material("M_StapleSteel", (0.46, 0.476, 0.487), 0.49, 0.90)
+    staple_steel_material()
     wire_rope_material()
     solid_material("M_Rust", (0.30, 0.085, 0.025), 0.88, 0.15)
     solid_material("M_Glove", (0.025, 0.030, 0.033), 0.8)

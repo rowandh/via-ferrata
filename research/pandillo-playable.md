@@ -1,6 +1,6 @@
 # Playable Pandillo section
 
-Vega de Pas records 195 m of equipped route and 140 m of gain, built by Monte Zalama. The opening notice specifies a 10 mm galvanized safety cable and 16 mm steel rungs. Cantabria Activa describes Pandillo as K2–K3. [Municipal opening notice](https://vegadepas.com/vega-de-pas-ya-tiene-en-marcha-via-ferrata/) · [Cantabria Activa route description](https://www.cantabriactiva.com/actividades-multiaventura/vias-ferratas-en-cantabria/ferrata-familiar-pandillo)
+Vega de Pas records 195 m of equipped route and 140 m of gain, built by Monte Zalama. The opening notice specifies a 10 mm safety cable and 16 mm rungs. Cantabria Activa describes Pandillo as K2–K3. [Municipal opening notice](https://vegadepas.com/vega-de-pas-ya-tiene-en-marcha-via-ferrata/) · [Cantabria Activa route description](https://www.cantabriactiva.com/actividades-multiaventura/vias-ferratas-en-cantabria/ferrata-familiar-pandillo)
 
 Two outings document the transition from the first wall to a cable-protected traverse, a steeper second wall, and the descent over steep ground toward the return path. Their photo sequences informed the change in wall angle, the shelf and the turn at the crest. The Aguasal waterfall belongs to the wider landscape. [Scully Mountains outing and photos](https://es.wikiloc.com/rutas-via-ferrata/via-ferrata-pandillo-cascada-de-aguasal-99834998) · [Pandillo and Aguasal outing and photos](https://es.wikiloc.com/rutas-via-ferrata/ferrata-de-pandillo-y-cascada-de-aguasal-o-churron-de-agualto-130621833)
 

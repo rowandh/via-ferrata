@@ -411,10 +411,53 @@ namespace
     {
         constexpr double BendRadius = 7.0;
         constexpr double BendLength = BendRadius * UE_DOUBLE_HALF_PI;
-        constexpr double RibPitch = 1.20;
+        const double RibPitch = 1.06 * BarRootRadius;
         constexpr double RibHeight = 0.10;
-        constexpr int32 RingsPerRib = 8;
-        constexpr int32 Sides = 16;
+        constexpr double RollSeamHeight = 0.025;
+        constexpr double DiagonalTravel = 1.52;
+        constexpr double RibFoot = 0.64;
+        constexpr double RibCrown = 0.90;
+        constexpr int32 RingsPerRib = 7;
+        // Closer samples around the roll seams and the ends of the ribs.
+        constexpr double BankSamples[] = {0, 6, 13, 28, 48, 69, 90, 111, 132, 152, 167, 174};
+        constexpr int32 BankSides = UE_ARRAY_COUNT(BankSamples);
+        constexpr int32 Sides = 2 * BankSides;
+
+        const auto Ramp = [](double Value, double From, double To, double& Slope)
+        {
+            const double T = FMath::Clamp((Value - From) / (To - From), 0.0, 1.0);
+            Slope = 6.0 * T * (1.0 - T) / (To - From);
+            return T * T * (3.0 - 2.0 * T);
+        };
+        struct FRolledProfile
+        {
+            double U, Sin, Cos;
+            double Phase, PhaseSlope, SampleOffset;
+            double RibMask, RibMaskSlope;
+            double Seam, SeamSlope;
+            double Contact;
+        };
+        FRolledProfile Profiles[Sides + 1];
+        for (int32 Side = 0; Side < Sides; ++Side)
+        {
+            const bool bOpposite = Side >= BankSides;
+            const double InBank = BankSamples[Side % BankSides] / 180.0;
+            const double U = (InBank + (bOpposite ? 1.0 : 0.0)) * 0.5;
+            const double Angle = UE_DOUBLE_TWO_PI * U + FMath::DegreesToRadians(67.5);
+            const double Sin = FMath::Sin(Angle), Cos = FMath::Cos(Angle);
+            const double DistanceToSeam = FMath::Min(InBank, 1.0 - InBank);
+            const double DistanceSlope = (InBank <= 0.5 ? 1.0 : -1.0) / UE_DOUBLE_PI;
+            double RibMaskSlope, SeamSlope;
+            const double RibMask = Ramp(DistanceToSeam, 0.04, 0.16, RibMaskSlope);
+            const double Seam = 1.0 - Ramp(DistanceToSeam, 0.008, 0.046, SeamSlope);
+            const double Travel = bOpposite ? -DiagonalTravel : DiagonalTravel;
+            const double Phase = (InBank - 0.5) * Travel + (bOpposite ? 0.34 : 0.0);
+            Profiles[Side] = {U, Sin, Cos, Phase, 2.0 * Travel, RibMask > 0.0 ? -RibPitch * Phase : 0.0,
+                RibMask, RibMaskSlope * DistanceSlope, Seam, -SeamSlope * DistanceSlope,
+                FMath::SmoothStep(0.35, 0.96, 0.68 * Cos - 0.73 * Sin)};
+        }
+        Profiles[Sides] = Profiles[0];
+        Profiles[Sides].U = 1.0;
 
         const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(YawDegrees));
         const double GripHalfWidth = GripWidthCm * 0.5;
@@ -429,11 +472,9 @@ namespace
         const int32 Rings = FMath::CeilToInt32(Length * RingsPerRib / RibPitch);
         const int32 Base = Surface.Vertices.Num();
 
-        for (int32 Ring = 0; Ring <= Rings; ++Ring)
+        const auto SampleBar = [&](double Distance, FVector& Center, FVector& Along, double& Curvature)
         {
-            const double Distance = Length * Ring / Rings;
-            FVector Center, Along;
-            double Curvature = 0;
+            Curvature = 0.0;
             if (Distance < LeftShank)
             {
                 Center = FVector(BendRadius + LeftShank - Distance, -ShankOffset, 0);
@@ -463,41 +504,56 @@ namespace
             }
             Center = GripCenter + Rotation.RotateVector(Center);
             Along = Rotation.RotateVector(Along);
-            const FVector Across = FVector::CrossProduct(Along, FVector::UpVector);
+        };
+
+        for (int32 Ring = 0; Ring <= Rings; ++Ring)
+        {
+            const double RingDistance = Length * Ring / Rings;
+            // Follow the diagonal crests within each bank. The ring samples return to the
+            // same end plane for the tips of the two shanks.
+            const double EndBlend = FMath::SmoothStep(0.0, 2.4 * RibPitch, FMath::Min(RingDistance, Length - RingDistance));
             for (int32 Side = 0; Side <= Sides; ++Side)
             {
-                const double U = static_cast<double>(Side) / Sides;
-                const double Angle = Side == Sides ? 0.0 : UE_DOUBLE_TWO_PI * U;
-                const double Sin = FMath::Sin(Angle);
-                const double Cos = FMath::Cos(Angle);
-                const FVector Radial = FVector::UpVector * Cos + Across * Sin;
-                const FVector Around = Across * Cos - FVector::UpVector * Sin;
-
-                // The two rolled faces carry opposite diagonals. Blend their ribs
-                // into the two narrow lengthwise seams around the bends as well.
-                constexpr double RibSkew = 0.30;
-                constexpr double RibFoot = 0.66;
-                constexpr double RibCrown = 0.92;
-                const double Phase = UE_DOUBLE_TWO_PI * (Distance / RibPitch + RibSkew * Sin);
-                const double Wave = 0.5 + 0.5 * FMath::Cos(Phase);
-                // Broad rolled crown with smooth, steeper sides at the edge of the rib.
-                const double Flank = FMath::Clamp((Wave - RibFoot) / (RibCrown - RibFoot), 0.0, 1.0);
-                const double Rib = Flank * Flank * (3 - 2 * Flank);
-                const double Sin2 = Sin * Sin;
-                const double Seam = Sin2 * Sin2 * Sin2;
-                constexpr double SeamHeight = 0.35;
-                const double Radius = BarRootRadius + RibHeight * ((1 - Seam) * Rib + Seam * SeamHeight);
-                const double RibSlope = -3 * Flank * (1 - Flank) * FMath::Sin(Phase) / (RibCrown - RibFoot);
-                const double RadiusAlong = RibHeight * (1 - Seam) * RibSlope * UE_DOUBLE_TWO_PI / RibPitch;
-                const double SeamSlope = 6 * Sin2 * Sin2 * Sin * Cos;
-                const double RadiusAround = RibHeight * (SeamSlope * (SeamHeight - Rib)
-                    + (1 - Seam) * RibSlope * UE_DOUBLE_TWO_PI * RibSkew * Cos);
-                const double BendStretch = 1 - Curvature * Radius * Sin;
+                const FRolledProfile& Profile = Profiles[Side];
+                const double Distance = RingDistance + EndBlend * Profile.SampleOffset;
+                FVector Center, Along;
+                double Curvature;
+                SampleBar(Distance, Center, Along, Curvature);
+                const FVector Across = FVector::CrossProduct(Along, FVector::UpVector);
+                const FVector Radial = FVector::UpVector * Profile.Cos + Across * Profile.Sin;
+                const FVector Around = Across * Profile.Cos - FVector::UpVector * Profile.Sin;
+                // Sweep both rib banks through the bends in the same frame as the bar.
+                const double Phase = UE_DOUBLE_TWO_PI * (Distance / RibPitch + Profile.Phase);
+                double PhaseSin, PhaseCos, RibSlope;
+                FMath::SinCos(&PhaseSin, &PhaseCos, Phase);
+                const double Rib = Ramp(0.5 + 0.5 * PhaseCos, RibFoot, RibCrown, RibSlope);
+                double TipSlope;
+                const bool bLeftHalf = Distance < Length * 0.5;
+                const double TipDistance = bLeftHalf ? Distance : Length - Distance;
+                const double TipMask = Ramp(TipDistance, 0.5 * RibPitch, 3.0 * RibPitch, TipSlope);
+                const double Relief = TipMask * Profile.RibMask * Rib;
+                const double Radius = BarRootRadius + RibHeight * Relief + RollSeamHeight * Profile.Seam;
+                const double PhaseDerivative = -0.5 * PhaseSin * RibSlope;
+                const double ReliefAlong = TipMask * PhaseDerivative * UE_DOUBLE_TWO_PI / RibPitch
+                    + Rib * TipSlope * (bLeftHalf ? 1.0 : -1.0);
+                const double RadiusAlong = RibHeight * Profile.RibMask * ReliefAlong;
+                const double RadiusAround = RibHeight * TipMask * (Profile.RibMaskSlope * Rib
+                    + Profile.RibMask * PhaseDerivative * Profile.PhaseSlope) + RollSeamHeight * Profile.SeamSlope;
+                const double BendStretch = 1.0 - Curvature * Radius * Profile.Sin;
                 const FVector Normal = (Radial - Along * (RadiusAlong / BendStretch)
                     - Around * (RadiusAround / Radius)).GetSafeNormal();
 
+                const double PatinaPhase = Distance * 1.7 + GripCenter.Y * 0.121 + GripCenter.Z * 0.041;
+                const double Patina = 0.5 + 0.27 * FMath::Sin(PatinaPhase + 3.2 * Profile.Cos - 2.1 * Profile.Sin)
+                    + 0.16 * FMath::Sin(2.8 * PatinaPhase - 5.5 * Profile.Cos - 6.2 * Profile.Sin);
+                const double WearArea = FMath::SmoothStep(0.0, 6.0, Distance - GripStart)
+                    * FMath::SmoothStep(0.0, 6.0, GripEnd - Distance);
+                const double Wear = WearArea * Profile.Contact * (0.26 + 0.74 * Relief);
+                const double Gray = 0.427 + 0.047 * Patina + 0.037 * Wear;
+                const double Roughness = 0.49 + 0.075 * Patina - 0.14 * Wear;
                 Surface.Vertices.Add(Center + Radial * Radius);
-                Surface.UV.Add(FVector2D(U, Distance * 0.16));
+                Surface.UV.Add(FVector2D(Profile.U, Distance * 0.16));
+                Surface.Colors.Emplace(Gray, Gray + 0.012, Gray + 0.019, Roughness);
                 Surface.PreservedNormals.Add(Normal);
                 Surface.PreservedTangents.Add(FProcMeshTangent((Around * Radius + Radial * RadiusAround).GetSafeNormal(), false));
                 if (Ring > 0 && Side < Sides)
@@ -526,74 +582,180 @@ FVector FFerrataCableSpan::Tangent(double T) const
 
 namespace
 {
-    double AddWireRope(FSurface& Surface, const FFerrataCableSpan& Span, double StartDistance)
+    struct FRopeFrame
     {
-        const FVector SpanAxis = (Span.End - Span.Start).GetSafeNormal();
-        if (SpanAxis.IsNearlyZero()) return 0.0;
-        const double StrandRadius = Span.RadiusCm / 3.0;
-        const double OuterStrandOffset = 2 * StrandRadius;
-        const double LayPitchCm = 14.0 * Span.RadiusCm;
-        const double LayRate = 2 * UE_PI / LayPitchCm;
-        constexpr double StepCm = 0.7;
-        constexpr int32 OuterStrands = 6;
-        constexpr int32 Sides = 10;
-        const FVector LayReference = FMath::Abs(SpanAxis.X) < 0.9 ? FVector::ForwardVector : FVector::UpVector;
-        struct FRing { FVector Center, Axis; double Distance; };
-        TArray<FRing> Rings;
+        FVector Axis = FVector::ZeroVector;
+        FVector Radial = FVector::ZeroVector;
+    };
+
+    struct FRopeRing
+    {
+        FVector Center, Axis, Radial, Across;
+        double Distance;
+    };
+
+    FVector RopeJointAxis(const FVector& Incoming, const FVector& Outgoing)
+    {
+        const FVector Midpoint = (Incoming + Outgoing).GetSafeNormal();
+        return Midpoint.IsNearlyZero() ? Outgoing : Midpoint;
+    }
+
+    double SampleRopeRings(const FFerrataCableSpan& Span, double StartDistance, const FVector& StartAxis,
+        const FVector& EndAxis, FRopeFrame& Frame, TArray<FRopeRing>& Rings)
+    {
+        FVector Points[FFerrataCableSpan::Pieces + 1], Axes[FFerrataCableSpan::Pieces + 1];
+        for (int32 I = 0; I <= FFerrataCableSpan::Pieces; ++I)
+            Points[I] = CableVertex(Span, I);
+        Axes[0] = StartAxis;
+        Axes[FFerrataCableSpan::Pieces] = EndAxis;
+        for (int32 I = 1; I < FFerrataCableSpan::Pieces; ++I)
+            Axes[I] = RopeJointAxis((Points[I] - Points[I - 1]).GetSafeNormal(),
+                (Points[I + 1] - Points[I]).GetSafeNormal());
+        const auto AddRing = [&](const FVector& Center, const FVector& Axis, double Distance)
+        {
+            // Parallel transport follows the sag and shares the frame at each anchor.
+            const FVector Reference = Frame.Axis.IsNearlyZero()
+                ? (FMath::Abs(Axis.X) < 0.9 ? FVector::ForwardVector : FVector::UpVector)
+                : FQuat::FindBetweenNormals(Frame.Axis, Axis).RotateVector(Frame.Radial);
+            Frame = {Axis, FVector::VectorPlaneProject(Reference, Axis).GetSafeNormal()};
+            Rings.Add({Center, Axis, Frame.Radial, FVector::CrossProduct(Axis, Frame.Radial), Distance});
+        };
         double Length = 0;
+        const double StepCm = 0.82 * Span.RadiusCm;
         for (int32 Piece = 0; Piece < FFerrataCableSpan::Pieces; ++Piece)
         {
-            const FVector A = CableVertex(Span, Piece), B = CableVertex(Span, Piece + 1);
+            const FVector A = Points[Piece], B = Points[Piece + 1];
             const double PieceLength = FVector::Dist(A, B);
             const int32 Steps = FMath::Max(1, FMath::CeilToInt32(PieceLength / StepCm));
             for (int32 Step = 0; Step < Steps; ++Step)
             {
                 const double Fraction = static_cast<double>(Step) / Steps;
-                // Share the exact sampled cable centerline with the clip solver.
-                Rings.Add({FMath::Lerp(A, B, Fraction), (B - A).GetSafeNormal(), StartDistance + Length + Fraction * PieceLength});
+                AddRing(FMath::Lerp(A, B, Fraction), FMath::Lerp(Axes[Piece], Axes[Piece + 1], Fraction).GetSafeNormal(),
+                    StartDistance + Length + Fraction * PieceLength);
             }
             Length += PieceLength;
         }
-        Rings.Add({Span.End, Span.Tangent(1.0), StartDistance + Length});
+        AddRing(Span.End, EndAxis, StartDistance + Length);
+        return Length;
+    }
 
-        // The six outer strands wind around a filled core. Secondary wire lay
-        // uses strand-local UVs so it stays attached through bends and anchors.
-        for (int32 Strand = 0; Strand <= OuterStrands; ++Strand)
+    void AddRopeCore(FSurface& Surface, const TArray<FRopeRing>& Rings, double Radius)
+    {
+        constexpr int32 Sides = 12;
+        const int32 Base = Surface.Vertices.Num();
+        for (int32 I = 0; I < Rings.Num(); ++I)
         {
-            const int32 Base = Surface.Vertices.Num();
-            const bool bCore = Strand == OuterStrands;
-            const double Radius = bCore ? StrandRadius * 1.22 : StrandRadius;
-            for (int32 Index = 0; Index < Rings.Num(); ++Index)
+            const FRopeRing& Ring = Rings[I];
+            for (int32 Side = 0; Side < Sides; ++Side)
             {
-                const FRing& Ring = Rings[Index];
-                const FVector X = FVector::VectorPlaneProject(LayReference, Ring.Axis).GetSafeNormal();
-                const FVector Y = FVector::CrossProduct(Ring.Axis, X);
-                const double Phase = FMath::Fmod(Ring.Distance, LayPitchCm) * LayRate + 2 * UE_PI * Strand / OuterStrands;
-                double SinPhase, CosPhase;
-                FMath::SinCos(&SinPhase, &CosPhase, Phase);
-                const FVector Outward = X * CosPhase + Y * SinPhase;
-                const FVector Sweep = bCore ? FVector::ZeroVector : LayRate * OuterStrandOffset * (-X * SinPhase + Y * CosPhase);
-                const FVector StrandAxis = (Ring.Axis + Sweep).GetSafeNormal();
-                const FVector Around = FVector::CrossProduct(StrandAxis, Outward);
-                const FVector Center = bCore ? Ring.Center : Ring.Center + Outward * OuterStrandOffset;
-                const double StrandDistance = Ring.Distance * FMath::Sqrt(1.0 + Sweep.SizeSquared());
-                for (int32 Side = 0; Side <= Sides; ++Side)
-                {
-                    const double Turn = static_cast<double>(Side) / Sides;
-                    double SinAngle, CosAngle;
-                    FMath::SinCos(&SinAngle, &CosAngle, 2 * UE_PI * Turn);
-                    const FVector Normal = Outward * CosAngle + Around * SinAngle;
-                    Surface.Vertices.Add(Center + Normal * Radius);
-                    Surface.UV.Add(FVector2D(StrandDistance, Turn));
-                    Surface.PreservedNormals.Add(Normal);
-                    Surface.PreservedTangents.Add(FProcMeshTangent(StrandAxis, true));
-                    if (Index == 0 || Side == Sides) continue;
-                    const int32 Current = Base + Index * (Sides + 1) + Side;
-                    const int32 Previous = Current - (Sides + 1);
-                    Surface.Quad(Previous, Previous + 1, Current + 1, Current);
-                }
+                double Sin, Cos;
+                FMath::SinCos(&Sin, &Cos, UE_DOUBLE_TWO_PI * Side / Sides);
+                const FVector Normal = Ring.Radial * Cos + Ring.Across * Sin;
+                Surface.Vertices.Add(Ring.Center + Radius * Normal);
+                Surface.UV.Emplace(Ring.Distance, static_cast<double>(Side) / Sides);
+                Surface.Colors.Emplace(0.18, 0.72, 0.0, 1.0);
+                Surface.PreservedNormals.Add(Normal);
+                Surface.PreservedTangents.Emplace(Ring.Axis, true);
+                if (I == 0) continue;
+                const int32 Previous = Base + (I - 1) * Sides;
+                const int32 Current = Previous + Sides;
+                const int32 NextSide = (Side + 1) % Sides;
+                Surface.Quad(Previous + Side, Previous + NextSide, Current + NextSide, Current + Side);
             }
         }
+    }
+
+    // Adjacent round wires touch at +/-120 degrees from each wire's outward direction.
+    // This profile keeps those grooves and the crowns while omitting the buried circumference.
+    constexpr int32 WireProfilePoints = 5;
+    constexpr double WireProfileSine[WireProfilePoints] = {-0.866025403784, -0.866025403784, 0, 0.866025403784, 0.866025403784};
+    constexpr double WireProfileCosine[WireProfilePoints] = {-0.5, 0.5, 1, 0.5, -0.5};
+
+    struct FWireProfileRing
+    {
+        FVector Center, Radial, Across;
+        int32 Vertex[WireProfilePoints] = {INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE, INDEX_NONE};
+
+        FVector NormalAt(int32 Side) const
+        {
+            return Radial * WireProfileCosine[Side] + Across * WireProfileSine[Side];
+        }
+
+        FVector PointAt(int32 Side, double WireRadius) const { return Center + WireRadius * NormalAt(Side); }
+    };
+
+    void AddRopeWire(FSurface& Surface, const TArray<FRopeRing>& Rings, TArray<FWireProfileRing>& Profile,
+        int32 Strand, int32 Wire, double RopeRadius)
+    {
+        constexpr double Turn = UE_DOUBLE_TWO_PI / 6.0;
+        const double WireRadius = RopeRadius / 9.0;
+        const double StrandPitch = 14.0 * RopeRadius;
+        const double WirePitch = StrandPitch / 4.0;
+        const double HiddenRadiusSquared = FMath::Square(0.51 * RopeRadius);
+        const int32 WireId = Strand * 6 + Wire;
+        Profile.Reset(Rings.Num());
+        for (const FRopeRing& Ring : Rings)
+        {
+            // Unreal's left-handed coordinates need a negative outer phase for a right-hand lay.
+            const double OuterPhase = Strand * Turn - UE_DOUBLE_TWO_PI * FMath::Fmod(Ring.Distance, StrandPitch) / StrandPitch;
+            const double InnerPhase = Wire * Turn + Strand * 0.28
+                + UE_DOUBLE_TWO_PI * FMath::Fmod(Ring.Distance, WirePitch) / WirePitch;
+            double StrandSin, StrandCos, WireSin, WireCos;
+            FMath::SinCos(&StrandSin, &StrandCos, OuterPhase);
+            FMath::SinCos(&WireSin, &WireCos, OuterPhase + InnerPhase);
+            const FVector StrandRadial = Ring.Radial * StrandCos + Ring.Across * StrandSin;
+            const FVector WireRadial = Ring.Radial * WireCos + Ring.Across * WireSin;
+            Profile.Add({Ring.Center + 6.0 * WireRadius * StrandRadial + 2.0 * WireRadius * WireRadial,
+                WireRadial, FVector::CrossProduct(Ring.Axis, WireRadial)});
+        }
+
+        const auto Vertex = [&](int32 I, int32 Side)
+        {
+            FWireProfileRing& At = Profile[I];
+            int32& Index = At.Vertex[Side];
+            if (Index != INDEX_NONE) return Index;
+            Index = Surface.Vertices.Add(At.PointAt(Side, WireRadius));
+            const FVector Along = (Profile[FMath::Min(I + 1, Profile.Num() - 1)].PointAt(Side, WireRadius)
+                - Profile[FMath::Max(I - 1, 0)].PointAt(Side, WireRadius)).GetSafeNormal();
+            const FVector Across = At.Across * WireProfileCosine[Side] - At.Radial * WireProfileSine[Side];
+            const FVector Normal = FVector::CrossProduct(Across, Along).GetSafeNormal();
+            const double Distance = Rings[I].Distance;
+            const float Finish = 0.55f + 0.19f * Noise(Distance * 0.24, WireId * 0.48, 141);
+            const float Roughness = 0.48f + 0.22f * Noise(Distance * 0.37, WireId * 0.63, 277);
+            Surface.UV.Emplace(Distance, static_cast<double>(Side) / (WireProfilePoints - 1));
+            Surface.Colors.Emplace(Finish, Roughness, 0.0f, 1.0f);
+            Surface.PreservedNormals.Add(Normal);
+            Surface.PreservedTangents.Emplace(Along, true);
+            return Index;
+        };
+        for (int32 I = 1; I < Rings.Num(); ++I)
+        {
+            for (int32 Side = 0; Side + 1 < WireProfilePoints; ++Side)
+            {
+                // A face fully inside the dark core backing has no visible surface.
+                const bool bInsideCore =
+                    FVector::DistSquared(Profile[I - 1].PointAt(Side, WireRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I - 1].PointAt(Side + 1, WireRadius), Rings[I - 1].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I].PointAt(Side, WireRadius), Rings[I].Center) < HiddenRadiusSquared &&
+                    FVector::DistSquared(Profile[I].PointAt(Side + 1, WireRadius), Rings[I].Center) < HiddenRadiusSquared;
+                if (bInsideCore) continue;
+                Surface.Quad(Vertex(I - 1, Side), Vertex(I - 1, Side + 1), Vertex(I, Side + 1), Vertex(I, Side));
+            }
+        }
+    }
+
+    double AddWireRope(FSurface& Surface, const FFerrataCableSpan& Span, double StartDistance,
+        const FVector& StartAxis, const FVector& EndAxis, FRopeFrame& Frame)
+    {
+        if (Span.Start.Equals(Span.End, UE_DOUBLE_SMALL_NUMBER)) return 0.0;
+        TArray<FRopeRing> Rings;
+        const double Length = SampleRopeRings(Span, StartDistance, StartAxis, EndAxis, Frame, Rings);
+        // Raumer art. 420 provides the 7x7 reference. The core and hidden wire interiors are represented by backing.
+        AddRopeCore(Surface, Rings, Span.RadiusCm * 0.55);
+        TArray<FWireProfileRing> Profile;
+        for (int32 Strand = 0; Strand < 6; ++Strand)
+            for (int32 Wire = 0; Wire < 6; ++Wire)
+                AddRopeWire(Surface, Rings, Profile, Strand, Wire, Span.RadiusCm);
         return Length;
     }
 }
@@ -1295,8 +1457,6 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
 
     FVector Previous;
     bool bHasPrevious = false;
-    FSurface CableSurface;
-    double CableLength = 0;
     const double CableRadiusCm = bPandilloCourse ? 0.50 : FFerrataCableSpan::OuterRadiusCm;
     for (int32 Index : Anchors)
     {
@@ -1314,12 +1474,20 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         AddTube(Hardware, CablePoint, Embed, 1.5f);
         AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
         if (bHasPrevious)
-        {
-            const FFerrataCableSpan& Span = CableSpans.Add_GetRef({Previous, CablePoint, CableRadiusCm});
-            CableLength += AddWireRope(CableSurface, Span, CableLength);
-        }
+            CableSpans.Add({Previous, CablePoint, CableRadiusCm});
         Previous = CablePoint;
         bHasPrevious = true;
+    }
+    FSurface CableSurface;
+    FRopeFrame RopeFrame;
+    double CableLength = 0;
+    for (int32 I = 0; I < CableSpans.Num(); ++I)
+    {
+        const FFerrataCableSpan& Span = CableSpans[I];
+        FVector StartAxis = Span.Tangent(0.0), EndAxis = Span.Tangent(1.0);
+        if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
+        if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
+        CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame);
     }
     if (!CableSurface.Triangles.IsEmpty()) CableSurface.Finish(WireRope, false);
 }

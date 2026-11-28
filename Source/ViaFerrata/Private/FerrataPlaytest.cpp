@@ -888,6 +888,7 @@ void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
     { Finish(false, TEXT("Clip probe could not find the actual generated carabiner mesh.")); return; }
     ClipProbeStartPose = Pawn->GetClipWorldPose(Index);
     ClipProbeUncommandedLanyard = Pawn->Lanyards[Index];
+    ClipProbePreviousAdjacent = Pawn->Lanyards[1 - Index];
     ClipProbeStartBone = Bones[Index];
     ClipProbeSupportBone = Bones[1-Index];
     ClipProbePoseVersion = Pawn->GetGearPoseVersion();
@@ -923,6 +924,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
         ClipProbeStartPose = Clip;
         ClipProbeStartBone = Bones[ClipProbeIndex];
         ClipProbeUncommandedLanyard = Pawn->Lanyards[ClipProbeIndex];
+        ClipProbePreviousAdjacent = Pawn->Lanyards[1 - ClipProbeIndex];
         return;
     }
     const FProcMeshSection* Gate = ClipProbeMesh->GetProcMeshSection(1);
@@ -946,10 +948,14 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     {
         const FVector Pin = Pawn->GetHarnessPin(ClipProbeIndex);
         const FVector Center = (Pin+Pawn->GetHarnessPin(1-ClipProbeIndex))*0.5;
-        const int32 Segment = Pawn->Simulation().State().clips[ClipProbeIndex];
+        const auto& State = Pawn->Simulation().State();
+        const int32 Other = 1 - ClipProbeIndex;
+        const FFerrataLanyard* Adjacent = State.clips[Other] < 0 ? nullptr
+            : ClipProbeIndex == 0 ? &ClipProbePreviousAdjacent : &Pawn->Lanyards[Other];
+        const int32 Segment = State.clips[ClipProbeIndex];
         const auto* Span = Pawn->Environment ? Pawn->Environment->GetCableSpan(Segment) : nullptr;
         const FTransform Uncommanded = ClipProbeUncommandedLanyard.StepHook(
-            FMath::Min(DeltaSeconds,0.125f),Pin,Center,ClipProbeIndex,Span,false);
+            FMath::Min(DeltaSeconds,0.125f),Pin,Center,ClipProbeIndex,Span,false,Adjacent);
         ClipFirstFrameMotion = FVector::Distance(Clip.GetLocation(),ClipProbeStartPose.GetLocation());
         ClipFirstFrameRotation = FMath::RadiansToDegrees(Clip.GetRotation().AngularDistance(ClipProbeStartPose.GetRotation()));
         ClipFirstUnexpectedMotion = FVector::Distance(Clip.GetLocation(),Uncommanded.GetLocation());
@@ -1469,6 +1475,9 @@ void AFerrataPlaytest::CaptureTransferGate(int32 Side, const FVector& AperturePo
     Entry->SetNumberField(TEXT("cameraXcm"),Eye.X);
     Entry->SetNumberField(TEXT("cameraYcm"),Eye.Y);
     Entry->SetNumberField(TEXT("cameraZcm"),Eye.Z);
+    Entry->SetNumberField(TEXT("gateXcm"),AperturePoint.X);
+    Entry->SetNumberField(TEXT("gateYcm"),AperturePoint.Y);
+    Entry->SetNumberField(TEXT("gateZcm"),AperturePoint.Z);
     Entry->SetNumberField(TEXT("yawDegrees"),Aim.Yaw);
     Entry->SetNumberField(TEXT("pitchDegrees"),Aim.Pitch);
     Entry->SetNumberField(TEXT("fieldOfViewDegrees"),Pawn->Camera->FieldOfView);
@@ -1574,6 +1583,9 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
     const double Direction = Transfer.bAttaching ? -1.0 : 1.0;
     if (bOpen)
     {
+        const FVector Station = Clip.TransformPosition(Current.CablePoint);
+        if (Transfer.OpenSamples == 0) Transfer.ThreadingStation = Station;
+        Transfer.MaxThreadingDrift = FMath::Max(Transfer.MaxThreadingDrift, FVector::Distance(Station, Transfer.ThreadingStation));
         ++Transfer.OpenSamples;
         if (!bChanged && Direction*Current.SignedDistance < 0) Transfer.bOpenedBeforeCommit = true;
     }
@@ -1609,7 +1621,7 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
         bOrder = BurstCommits < 4 && Side == BurstCommits/2 && Transfer.bAttaching == (BurstCommits%2 == 1);
         ++BurstCommits;
     }
-    const bool bPass = Transfer.bOpenedBeforeCommit && Transfer.CrossingClearance > 0.025
+    const bool bPass = Transfer.bOpenedBeforeCommit && Transfer.CrossingClearance > 0.025 && Transfer.MaxThreadingDrift < 0.25
         && bCorrectSide && bCorrectGate && bOrder && State.clips[Side] == ExpectedSpan;
     TSharedRef<FJsonObject> Evidence = MakeShared<FJsonObject>();
     Evidence->SetBoolField(TEXT("passed"),bPass);
@@ -1621,6 +1633,7 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
     Evidence->SetBoolField(TEXT("observedOpenGateBeforeCommit"),Transfer.bOpenedBeforeCommit);
     Evidence->SetNumberField(TEXT("openGatePoseSamples"),Transfer.OpenSamples);
     Evidence->SetNumberField(TEXT("crossingClearanceCm"),Transfer.CrossingClearance);
+    Evidence->SetNumberField(TEXT("maxCableStationDriftCm"),Transfer.MaxThreadingDrift);
     Evidence->SetNumberField(TEXT("signedCableDistanceAtCommitCm"),Current.SignedDistance);
     Evidence->SetNumberField(TEXT("requiredClearSideDistanceCm"),RequiredSide);
     Evidence->SetNumberField(TEXT("gateOpeningAtCommitCm"),Current.GateOpening);
@@ -1884,8 +1897,20 @@ void AFerrataPlaytest::DrivePandillo()
     if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0)
     { Finish(false, TEXT("Unexpected fall or termination while climbing Pandillo.")); return; }
 
+    if (Sim.AttachedCount() == 1 && !HasPendingClipTransfers() && LanyardSamples.HangingFree == 0)
+    {
+        if (PandilloFreeHangDeadline < 0)
+        {
+            PandilloFreeHangDeadline = Now + 2.0;
+            Record(TEXT("let_detached_clip_hang"));
+        }
+        else if (Now >= PandilloFreeHangDeadline)
+            Finish(false, TEXT("The detached Pandillo clip did not settle into a free hang."));
+        return;
+    }
+
     if ((State.row == vf::pandillo::LedgeStart - 4 && VistaCaptureStep < 3)
-        || (State.row == vf::pandillo::SecondWallStart + 7 && VistaCaptureStep < 6))
+        || (State.row == vf::pandillo::Crest && VistaCaptureStep < 6))
     {
         if (VistaCaptureStep % 3 == 1)
             Capture(VistaCaptureStep == 1 ? TEXT("06_pandillo_valley") : TEXT("08_pandillo_waterfall"));
@@ -2497,6 +2522,8 @@ void AFerrataPlaytest::SampleLanyards()
     if (LanyardPoseVersion==Pawn->GetGearPoseVersion()) return;
     LanyardPoseVersion=Pawn->GetGearPoseVersion();
     const auto& State=Pawn->Simulation().State();
+    const double SampleInterval = Now - LastLanyardSampleTime;
+    LastLanyardSampleTime = Now;
     double CableDistances[2]={0,0};
     bool bSeated[2]={false,false};
     for (int32 Side=0; Side<2; ++Side)
@@ -2521,6 +2548,14 @@ void AFerrataPlaytest::SampleLanyards()
         const FVector Eye=Hook.TransformPosition(FFerrataLanyard::HookEye());
         const FVector Harness=Pawn->GetHarnessPin(Side);
         const double Chord=FVector::Distance(Harness,Eye);
+        const int32 ClipPhase = Pawn->GetClipVisualPhase(Side);
+        if (SampledClipPhases[Side] == 2 && ClipPhase == 3 && State.clips[Side] < 0 && SampleInterval > 0 && SampleInterval <= 0.05)
+        {
+            ++LanyardSamples.Releases;
+            LanyardSamples.MaxReleaseStep = FMath::Max(LanyardSamples.MaxReleaseStep, FVector::Distance(Eye, SampledHookEyes[Side]));
+        }
+        SampledClipPhases[Side] = ClipPhase;
+        SampledHookEyes[Side] = Eye;
         const auto& Solver=Pawn->Lanyards[Side];
         LanyardSamples.bFinite &= !Hook.ContainsNaN() && FMath::IsFinite(Length);
         LanyardSamples.MaxEndpointError=FMath::Max3(LanyardSamples.MaxEndpointError,FVector::Distance(Harness,Points[0]),
@@ -2528,7 +2563,7 @@ void AFerrataPlaytest::SampleLanyards()
         const double ArcError=Length-Solver.GetRopeTargetLength();
         LanyardSamples.MaxRopeLengthError=FMath::Max(LanyardSamples.MaxRopeLengthError,FMath::Abs(ArcError));
         LanyardSamples.MaxRopeOverstretch=FMath::Max(LanyardSamples.MaxRopeOverstretch,ArcError);
-        if (Pawn->GetClipVisualPhase(Side)!=0) continue;
+        if (ClipPhase!=0) continue;
         const auto* Span=Pawn->Environment?Pawn->Environment->GetCableSpan(State.clips[Side]):nullptr;
         if (Span)
         {
@@ -2536,6 +2571,8 @@ void AFerrataPlaytest::SampleLanyards()
             const FVector Pivot=Span->Sample(Solver.GetCableAlpha());
             CableDistances[Side]=Solver.GetCableDistance();
             bSeated[Side]=true;
+            LanyardSamples.MinAnchorGap = FMath::Min3(LanyardSamples.MinAnchorGap, FVector::Dist(Pivot, Span->Start),
+                FVector::Dist(Pivot, Span->End));
             LanyardSamples.MaxCableError=FMath::Max(LanyardSamples.MaxCableError,
                 FVector::Distance(Pivot,Hook.TransformPosition(Solver.GetLocalCablePoint())));
             const FVector Axis=Span->End-Span->Start;
@@ -2569,14 +2606,16 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     if (bFinished) return;
     RestorePlayerView();
     bFinished = true;
-    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent") || Scenario==TEXT("transfer");
+    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent")
+        || Scenario==TEXT("transfer") || Scenario==TEXT("pandillo");
     const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer");
     const bool bExpectTraverse=Scenario==TEXT("ascent") || Scenario==TEXT("pandillo");
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
-        && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9
+        && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9 && LanyardSamples.MinAnchorGap>=10
         && LanyardSamples.MaxRopeOverstretch<0.11
         && (!bExpectTraverse || (bTraverseCaptured && LanyardSamples.MaxTraverseDistance-LanyardSamples.MinTraverseDistance>100))
-        && (!bExpectFree || (LanyardSamples.HangingFree>0 && LanyardSamples.MaxFreeDrop>30))
+        && (!bExpectFree || (LanyardSamples.HangingFree>0 && LanyardSamples.MaxFreeDrop>30
+                            && LanyardSamples.Releases>0 && LanyardSamples.MaxReleaseStep<12))
         && (!bExpectLoaded || (LanyardSamples.Loaded>0 && LanyardSamples.MinLoadedSlack<3));
     bPassed = bSuccess && bLanyardPass;
     ResultMessage = bSuccess && !bLanyardPass ? TEXT("Rendered lanyard geometry did not meet its cable, end connection, free-hang or loaded checks.") : Message;
@@ -2607,6 +2646,11 @@ void AFerrataPlaytest::WriteResultAndExit()
     Lanyard->SetNumberField(TEXT("maxRopeArcVsTargetErrorCm"),LanyardSamples.MaxRopeLengthError);
     Lanyard->SetNumberField(TEXT("maxRopeOvershootCm"),LanyardSamples.MaxRopeOverstretch);
     Lanyard->SetNumberField(TEXT("maxArrestedChordCm"),LanyardSamples.MaxLoadedChord);
+    if (LanyardSamples.Attached>0)
+        Lanyard->SetNumberField(TEXT("minClipAnchorGapCm"),LanyardSamples.MinAnchorGap);
+    Lanyard->SetNumberField(TEXT("releasePoseSamples"),LanyardSamples.Releases);
+    if (LanyardSamples.Releases>0)
+        Lanyard->SetNumberField(TEXT("maxFirstFreeEyeStepCm"),LanyardSamples.MaxReleaseStep);
     if (LanyardSamples.Attached>0 && LanyardSamples.MinSameCableSpacing<TNumericLimits<double>::Max())
         Lanyard->SetNumberField(TEXT("minSameSpanClipSpacingCm"),LanyardSamples.MinSameCableSpacing);
     if (LanyardSamples.MinTraverseDistance<TNumericLimits<double>::Max())

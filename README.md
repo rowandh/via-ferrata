@@ -1,12 +1,14 @@
-# Via Ferrata — Camaleño
+# Via Ferrata
 
 A native Unreal Engine 5 C++/Blueprint project for a first-person via ferrata game.
-The first milestone is an authored Camaleño section with about 15.5 m of ascent,
+The first course is an authored Camaleño section with about 15.5 m of ascent,
 22 steel staples, six rock grips, one missing staple, and five cable transfers.
 About six metres up, a 2.18 m leftward traverse runs across bare rock before
 the route rises again.
-The full Northern Spain campaign has six planned courses. Camaleño is the
-playable section. Pandillo has a native [terrain preview](research/pandillo-preview.md).
+Completing Camaleño unlocks Pandillo, a 31.45 m game adaptation of the two walls,
+connecting shelf and descent at Vega de Pas. Both courses have separate best
+times. The Northern Spain selector lists six courses, four of them in development.
+[Playable Pandillo layout](research/pandillo-playable.md)
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
@@ -16,24 +18,23 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review14/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review15/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review14`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review15`.
 
-Review14 adds a waist harness, absorber pouch and clothed body with fitted
-upper sleeves. Both lanyards attach to the visible harness. The F view follows
-the clip in use and leans around the supporting arm. Contoured soil blends the
-base of the wall into the terrain. A rare tremor can tire your grip in two waves.
+Review 15 models the individual wires in the cable and the rolled ribs on the
+staples. The clips accelerate, slide, pivot and carry their momentum through a
+release. Press F to follow the active clip. Completing Camaleño opens Pandillo.
 [Hardware references](research/camaleno-hardware.md) · [Route spacing](research/route-layout.md)
 
 The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review14`. The scripted runs include open-gate views
-on both sides, the ascent, falls before and after gate closure, and an aftershock.
+`Saved/PackagedPlaytests/Review15`. The scripted runs include both sides of the
+clip system, falls before and after gate closure, and the two-course campaign.
 Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
 
-The public repository includes source, import tools, the attributed Camaleño
+The public repository includes source, import tools, the attributed Camaleño and Pandillo
 terrain and the arcade font. Run `python3 Scripts/project.py test-core` with
 Python and clang++ to check the climbing simulation without Unreal or the art.
 
@@ -60,8 +61,8 @@ the currently selected command-line compiler.
 `prepare` imports the geographic imagery, cliff, trees and rigged arms, creates
 materials and editable
 `BP_CamalenoEnvironment`, `BP_CamalenoClimber`, and `BP_CamalenoGameMode` subclasses,
-and saves `/Game/Maps/Camaleno`. Existing generated art and maps are preserved on
-subsequent runs. It does not download assets or run Python in the shipping game.
+and saves `/Game/Maps/Camaleno` and `/Game/Maps/Pandillo`. Preparation imports
+only from local files. Both maps run without Python in the packaged game.
 Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 
 ## Controls
@@ -106,10 +107,11 @@ shows the current attachment and marks pending motion. Detachment registers
 when the wire clears the gate. Attachment registers when the gate closes around
 the wire. The glove follows the clip spine and its thumb follows the gate sleeve.
 
-The two hooks slide and pivot on the rendered cable. A detached hook drops
-under gravity and swings from its lanyard. The lanyard joins the harness to
-the actual hook eye and straightens under load during an arrest. This visual
-simulation follows the climbing rules and does not decide who survives a fall.
+The two hooks slide under gravity and lanyard tension, lose speed to friction,
+and stop at the anchors or the other hook. The glove holds one point on the
+wire through a transfer. The gate springs shut when the glove releases it.
+A detached hook carries its release velocity into a swing from the harness.
+During an arrest, the lanyard straightens between its actual attachment points.
 
 ## Checks and native play-testing
 
@@ -131,6 +133,7 @@ python3 Scripts/project.py playtest --scenario insects
 python3 Scripts/project.py playtest --scenario tremor
 python3 Scripts/project.py playtest --scenario wet
 python3 Scripts/project.py playtest --scenario hardware
+python3 Scripts/project.py playtest --scenario pandillo
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run
@@ -139,9 +142,9 @@ python3 Scripts/test_progress_migration.py --run
 python3 Scripts/project.py package
 ```
 
-The revised section uses `ViaFerrataProgressV2`. If no V2 save exists, legacy
-completion status carries forward, while the old best time is excluded because
-the climb now has twice as many moves. The original save remains untouched.
+Progress uses `ViaFerrataProgressV2`, including the course completion that unlocks
+Pandillo and each course's best time. If no V2 save exists, the legacy Camaleño
+completion carries forward. Times from the original, shorter climb are ineligible.
 Legacy fallback, V2 precedence, playback isolation, and normal summit saving have
 passed in isolated native editor sessions with clean exits. Evidence is retained
 in `Saved/PackagedPlaytests/Review4/save-compatibility.json`.

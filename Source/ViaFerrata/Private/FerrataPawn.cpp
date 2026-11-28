@@ -403,7 +403,7 @@ void AFerrataPawn::AbortClipTransfer()
 {
     const int32 Hand = ClipTransfer.Hand;
     if (Hand != INDEX_NONE && ClipTransfer.Phase == EClipPhase::Carry && Climb.State().clips[Hand] < 0)
-        Lanyards[Hand].ReleaseHook(GetClipWorldPose(Hand), GetHarnessPin(Hand));
+        Lanyards[Hand].ReleaseHook(GetClipWorldPose(Hand), GetHarnessPin(Hand), ClipTransfer.EyeVelocity);
     ClipTransfer = {};
 }
 void AFerrataPawn::Brace() { if(Screen==EFerrataScreen::Climbing) Climb.Brace(); }
@@ -621,16 +621,53 @@ void AFerrataPawn::InspectGear()
     else FocusRoute();
 }
 
-FRotator AFerrataPawn::GearView(const FVector& Eye) const
+FVector AFerrataPawn::GearFocus() const
 {
     const FVector Left = Gear[0]->GetComponentLocation();
     const FVector Right = Gear[1]->GetComponentLocation();
     const FVector Midpoint = (Left + Right) * 0.5;
     // Keep both clips in view at rest and center the gate the glove is using.
-    const FVector Center = ClipTransfer.Hand == INDEX_NONE ? Midpoint
+    return ClipTransfer.Hand == INDEX_NONE ? Midpoint
         : FMath::Lerp(Midpoint, Gear[ClipTransfer.Hand]->GetComponentLocation(), 0.75);
-    return (Center - Eye).Rotation();
 }
+
+FVector AFerrataPawn::GearHeadPeek(const FVector& Eye, const FVector& Focus) const
+{
+    const FVector Default(25, FMath::Clamp((Focus.Y - Eye.Y) * 0.55, -18.0, 18.0), 0);
+    FVector Joints[2][3];
+    if (ClipTransfer.Hand == INDEX_NONE || !ClimberArms->ReadArmJoints(Joints)) return Default;
+
+    const FTransform Clip = GetClipWorldPose(ClipTransfer.Hand);
+    const FVector Mouth = Clip.TransformPosition((FerrataCarabiner::GetGate(0).Hinge + FerrataCarabiner::BodyPoint(0)) * 0.5);
+    const FVector Choices[] = {Default, FVector(32, -16, 4), FVector(32, 16, 4), FVector(30, -28, 4), FVector(30, 28, 4),
+        FVector(18, -26, 4), FVector(18, 26, 4)};
+    FVector Best = Default;
+    double BestScore = -TNumericLimits<double>::Max();
+    for (const FVector& Peek : Choices)
+    {
+        const FVector CandidateEye = Eye + Peek;
+        // Leave the last few centimetres to the glove holding the gate.
+        const FVector End = Mouth + (CandidateEye - Mouth).GetSafeNormal() * 5.0;
+        double Clearance = 12.0;
+        for (const auto& Arm : Joints)
+        {
+            for (int32 Segment = 0; Segment < 2; ++Segment)
+            {
+                FVector OnView, OnArm;
+                FMath::SegmentDistToSegmentSafe(CandidateEye, End, Arm[Segment], Arm[Segment + 1], OnView, OnArm);
+                Clearance = FMath::Min(Clearance, FVector::Distance(OnView, OnArm) - (Segment == 0 ? 8.0 : 6.0));
+            }
+        }
+        const double Score = Clearance - 0.09 * FVector::Distance(Peek, Default) - 0.045 * FVector::Distance(Peek, HeadPeek);
+        if (Score > BestScore)
+        {
+            BestScore = Score;
+            Best = Peek;
+        }
+    }
+    return Best;
+}
+
 void AFerrataPawn::ViewVista()
 {
     if(Screen!=EFerrataScreen::Climbing) return;
@@ -739,7 +776,8 @@ void AFerrataPawn::Tick(float Dt)
         const bool bGearView = Screen == EFerrataScreen::Climbing && bInspectGear
             && (S.phase == vf::ClimbPhase::Climbing || S.phase == vf::ClimbPhase::Arrested);
         FVector Eye = CameraPosition + FVector(TraverseLean, 0, 0);
-        const FVector TargetPeek = bGearView ? FVector(18, ClipTransfer.Hand == 1 ? 10 : -10, 0) : FVector::ZeroVector;
+        const FVector GearTarget = bGearView ? GearFocus() : Eye;
+        const FVector TargetPeek = bGearView ? GearHeadPeek(Eye, GearTarget) : FVector::ZeroVector;
         HeadPeek = bMenu ? FVector::ZeroVector : FMath::VInterpTo(HeadPeek, TargetPeek, Dt, 9.f);
         if (!HeadPeek.IsNearlyZero())
         {
@@ -752,7 +790,7 @@ void AFerrataPawn::Tick(float Dt)
         Camera->SetWorldLocation(Eye);
         if (bGearView)
         {
-            const FRotator Focus = GearView(Eye);
+            const FRotator Focus = (GearTarget - Eye).Rotation();
             LookYaw = Focus.Yaw;
             LookPitch = Focus.Pitch;
         }
@@ -986,6 +1024,14 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     const FVector Pin = GetHarnessPin(Hand);
     const auto& State = Climb.State();
     const auto LiveSpan = [&]() { return Environment ? Environment->GetCableSpan(State.clips[Hand]) : nullptr; };
+    const auto StepLiveHook = [&](float Seconds) {
+        const int32 Other = 1 - Hand;
+        const FFerrataLanyard* Adjacent = State.clips[Other] >= 0 ? &Lanyards[Other] : nullptr;
+        if (ClipTransfer.Hand == Other && ClipTransfer.Phase == EClipPhase::Carry
+            && (ClipTransfer.bAttaching || !ClipTransfer.bCommitted))
+            Adjacent = &ClipTransfer.ReservedSeat;
+        return Lanyards[Hand].StepHook(Seconds, Pin, HarnessCenter, Hand, LiveSpan(), bHanging, Adjacent);
+    };
     const auto Spine = [](const FTransform& Pose) { return Pose.TransformPosition(FerrataCarabiner::SpinePoint()); };
     ClipVisualPhase[Hand] = 0;
     ClipGripBlend[Hand] = ClipGateAngles[Hand] = 0;
@@ -994,7 +1040,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     const int32 Destination = ClipTransfer.bAttaching ? ClipTransfer.Span : -1;
     if (ClipTransfer.Hand == Hand && !ClipTransfer.bCommitted && !Climb.CanCommitClip(Hand, Destination))
         AbortClipTransfer();
-    if (ClipTransfer.Hand != Hand) return Lanyards[Hand].StepHook(Dt, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
+    if (ClipTransfer.Hand != Hand) return StepLiveHook(Dt);
 
     auto& Action = ClipTransfer;
     // Keep the visible wire crossing and the attachment event in order after a render stall.
@@ -1003,13 +1049,31 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     if (Action.Phase == EClipPhase::Reach)
     {
         constexpr float ReachSeconds = 0.18f;
-        const FTransform Pose = Lanyards[Hand].StepHook(Dt, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
+        const FTransform Pose = StepLiveHook(Dt);
         const float Blend = FMath::SmoothStep(0.f, ReachSeconds, Action.Time);
         ClipVisualPhase[Hand] = 1;
         ClipGripBlend[Hand] = Blend;
         HandTarget = FMath::Lerp(Action.HandStart, Spine(Pose), Blend);
         if (Action.Time >= ReachSeconds)
         {
+            // Pick one point on the wire when the glove takes control. The
+            // cable stays fixed while the climber lifts, turns and threads the clip.
+            const FFerrataCableSpan* Span = Environment->GetCableSpan(Action.Span);
+            FTransform Seat = Pose;
+            if (Action.bAttaching)
+            {
+                const int32 Other = 1 - Hand;
+                const FFerrataLanyard* Adjacent = State.clips[Other] >= 0 ? &Lanyards[Other] : nullptr;
+                Seat = Action.ReservedSeat.StepHook(0, Pin, HarnessCenter, Hand, Span, false, Adjacent);
+            }
+            else
+                Action.ReservedSeat.AdoptCableSeat(Pose, Span, Lanyards[Hand].GetCableAlpha(), Pin);
+            const double Alpha = Action.ReservedSeat.GetCableAlpha();
+            if (!Action.Passage.Initialize(Seat, Action.ReservedSeat.GetCablePivot(), Span->Tangent(Alpha), Span->RadiusCm))
+            {
+                ClipTransfer = {};
+                return Pose;
+            }
             Action.PickedUpPose = Pose;
             Action.Phase = EClipPhase::Carry;
             Action.Time = 0;
@@ -1019,7 +1083,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     if (Action.Phase == EClipPhase::Return)
     {
         constexpr float ReturnSeconds = 0.14f;
-        const FTransform Pose = Lanyards[Hand].StepHook(Dt, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
+        const FTransform Pose = StepLiveHook(Dt);
         const float Blend = FMath::SmoothStep(0.f, ReturnSeconds, Action.Time);
         ClipVisualPhase[Hand] = Action.Time < ReturnSeconds ? 3 : 0;
         ClipGripBlend[Hand] = 1.f - Blend;
@@ -1029,21 +1093,25 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     }
 
     const auto* Span = Environment->GetCableSpan(Action.Span);
-    const FTransform Seat = Lanyards[Hand].StepHook(Dt, Pin, HarnessCenter, Hand, Span, false);
-    const FVector WirePoint = Lanyards[Hand].GetCablePivot();
-    const double CableAlpha = Lanyards[Hand].GetCableAlpha();
+    const FVector WirePoint = Action.ReservedSeat.GetCablePivot();
+    const double CableAlpha = Action.ReservedSeat.GetCableAlpha();
     const FVector Axis = Span->Tangent(CableAlpha);
-    FFerrataClipPassage Passage;
-    if (!Passage.Initialize(Seat, WirePoint, Axis, Span->RadiusCm))
-    {
-        AbortClipTransfer();
-        return Lanyards[Hand].StepHook(0, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
-    }
+    const FFerrataClipPassage& Passage = Action.Passage;
 
     constexpr float ApproachSeconds = 0.18f;
     constexpr float AttachPassSeconds = 0.30f;
     constexpr float DetachPassSeconds = 0.32f;
     const float CarrySeconds = Action.bAttaching ? ApproachSeconds + AttachPassSeconds : DetachPassSeconds;
+    bool bAtClearLimit = false;
+    if (!Action.bAttaching && !Action.bCommitted)
+    {
+        // Even after a slow frame the renderer sees the wire clear the open
+        // mouth before a spring-driven latch can hide the detachment.
+        const double ClearProgress = FMath::Lerp(Passage.GetExitProgress(), FFerrataClipPassage::CloseOutsideProgress, 0.12);
+        const float ClearSeconds = static_cast<float>(ClearProgress * DetachPassSeconds);
+        bAtClearLimit = Action.Time >= ClearSeconds;
+        Action.Time = FMath::Min(Action.Time, ClearSeconds);
+    }
     FTransform Pose;
     if (Action.bAttaching && Action.Time < ApproachSeconds)
     {
@@ -1053,7 +1121,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     {
         const double PassageProgress = Action.bAttaching
             ? 1.0 - (Action.Time - ApproachSeconds) / AttachPassSeconds : Action.Time / DetachPassSeconds;
-        const auto GatePose = Passage.Sample(PassageProgress);
+        const auto GatePose = Passage.Sample(PassageProgress, Action.bAttaching);
         Pose = GatePose.Clip;
         ClipGateAngles[Hand] = GatePose.GateAngleDegrees;
         const bool bContact = Action.bAttaching ? GatePose.bClosedOnWire : GatePose.bWireClear;
@@ -1068,17 +1136,26 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
                 Clearance = FMath::Min(Clearance, FerrataCarabiner::MeasureWireGap(GatePose,
                     Span->Sample(static_cast<double>(Piece) / Pieces), Span->Sample(static_cast<double>(Piece + 1) / Pieces), Span->RadiusCm));
             }
-            if (Clearance >= 0) Action.bCommitted = Climb.CommitClip(Hand, Destination);
+            if (Clearance >= 0)
+            {
+                Action.bCommitted = Climb.CommitClip(Hand, Destination);
+                if (Action.bCommitted && Action.bAttaching)
+                    Lanyards[Hand].AdoptCableSeat(Passage.Sample(0).Clip, Span, CableAlpha, Pin);
+            }
         }
     }
-    if (Action.Time >= CarrySeconds)
+    const FVector HookEye = FFerrataLanyard::HookEye();
+    if (Dt > SMALL_NUMBER)
+        Action.EyeVelocity = (Pose.TransformPosition(HookEye) - GetClipWorldPose(Hand).TransformPosition(HookEye)) / Dt;
+    if (Action.Time >= CarrySeconds || (bAtClearLimit && !Action.bCommitted))
     {
         if (!Action.bCommitted)
         {
             AbortClipTransfer();
-            return Lanyards[Hand].StepHook(0, Pin, HarnessCenter, Hand, LiveSpan(), bHanging);
+            return StepLiveHook(0);
         }
-        if (!Action.bAttaching) Lanyards[Hand].ReleaseHook(Pose, Pin);
+        if (Action.bAttaching) Lanyards[Hand].AdoptCableSeat(Pose, Span, CableAlpha, Pin);
+        else Lanyards[Hand].ReleaseHook(Pose, Pin, Action.EyeVelocity);
         Action.ReleaseContact = Spine(Pose);
         Action.Phase = EClipPhase::Return;
         Action.Time = 0;

@@ -33,6 +33,7 @@ public:
     bool InitializeArms(AFerrataScannedCliff* Cliff, bool bPandillo);
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
+    bool ReadArmJoints(FVector (&Joints)[2][3]) const;
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
     // Grip yaw follows the staple's world angle about the upright axis in degrees.
     void UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,

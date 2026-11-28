@@ -57,20 +57,25 @@ private:
     bool bTraverseCaptured = false;
     bool bTraverseDetailCaptured = false;
     bool bPandilloDescentCaptured = false;
+    double PandilloFreeHangDeadline = -1;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
     struct FLanyardSamples
     {
-        int32 Attached = 0, Free = 0, HangingFree = 0, Loaded = 0;
+        int32 Attached = 0, Free = 0, HangingFree = 0, Loaded = 0, Releases = 0;
         double MaxEndpointError = 0, MaxCableError = 0, MaxFreeDrop = 0;
         double MaxRopeLengthError = 0, MaxRopeOverstretch = 0, MaxLoadedChord = 0;
+        double MinAnchorGap = TNumericLimits<double>::Max(), MaxReleaseStep = 0;
         double MinSameCableSpacing = TNumericLimits<double>::Max();
         double MinTraverseDistance = TNumericLimits<double>::Max(), MaxTraverseDistance = 0;
         double MinLoadedSlack = TNumericLimits<double>::Max();
         bool bFinite = true;
     } LanyardSamples;
     uint32 LanyardPoseVersion = 0;
+    FVector SampledHookEyes[2] = {FVector::ZeroVector, FVector::ZeroVector};
+    int32 SampledClipPhases[2] = {0,0};
+    double LastLanyardSampleTime = 0;
     TArray<TSharedPtr<FJsonValue>> MovementChecks;
     TArray<TSharedPtr<FJsonValue>> InputBindingChecks;
     TSharedPtr<FJsonObject> TransitionCheck;
@@ -111,6 +116,7 @@ private:
     int32 ClipPhaseSamples[4] = {0,0,0,0};
     FTransform ClipProbeStartPose;
     FFerrataLanyard ClipProbeUncommandedLanyard;
+    FFerrataLanyard ClipProbePreviousAdjacent;
     FVector ClipProbeStartBone, ClipProbeSupportBone;
     double ClipProbeStarted = 0;
     double ClipFirstFrameMotion = 0, ClipFirstFrameRotation = 0;
@@ -148,7 +154,8 @@ private:
         bool bAttaching = false, bOpenedBeforeCommit = false, bCommitted = false;
         int32 OpenSamples = 0;
         double Started = 0;
-        double CrossingClearance = -1;
+        double CrossingClearance = -1, MaxThreadingDrift = 0;
+        FVector ThreadingStation = FVector::ZeroVector;
         FTransferGateSample Last;
     };
     ETransferReplayStep TransferStep = ETransferReplayStep::Approach;

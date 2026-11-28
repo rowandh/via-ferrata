@@ -423,6 +423,15 @@ void UFerrataClimberArms::SetClimberVisible(bool bVisible)
     if (Clothes) Clothes->SetVisibility(bVisible && bClothesPosed);
 }
 
+bool UFerrataClimberArms::ReadArmJoints(FVector (&Joints)[2][3]) const
+{
+    if (!bReady || !IsVisible()) return false;
+    for (int32 Side = 0; Side < 2; ++Side)
+        for (int32 Joint = 0; Joint < 3; ++Joint)
+            Joints[Side][Joint] = GetComponentTransform().TransformPosition(PoseComponent[ArmBones[Side][Joint]].GetLocation());
+    return true;
+}
+
 void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHanging)
 {
     if (!Clothes) return;
@@ -836,7 +845,9 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
     }
     const double Distance = FMath::Clamp(Reach.Size(), FMath::Abs(UpperLength - LowerLength) + 0.01, MaxReach);
     const FVector Axis = Reach.GetSafeNormal();
-    const FVector Pole(0, Sign * 0.5, -1);
+    // Open the elbow on the clipping side so the forearm leaves room to see
+    // the gate while the wrist keeps its physical grip on the spine.
+    const FVector Pole = FMath::Lerp(FVector(0, Sign * 0.5, -1), FVector(-0.22, Sign, -0.40), ClipBlend);
     FVector Bend = (Pole - Axis * FVector::DotProduct(Pole, Axis)).GetSafeNormal();
     if (Bend.IsNearlyZero()) Bend = FVector::RightVector;
     const double Along = (UpperLength * UpperLength - LowerLength * LowerLength + Distance * Distance) / (2 * Distance);

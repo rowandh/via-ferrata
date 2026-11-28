@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "ClimbSimulation.h"
+#include "FerrataCarabiner.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataLanyard.h"
 #include "FerrataPawn.generated.h"
@@ -114,7 +115,10 @@ private:
         float Time = 0;
         FVector HandStart = FVector::ZeroVector;
         FVector ReleaseContact = FVector::ZeroVector;
+        FVector EyeVelocity = FVector::ZeroVector;
         FTransform PickedUpPose = FTransform::Identity;
+        FFerrataClipPassage Passage;
+        FFerrataLanyard ReservedSeat;
     };
     FClipTransfer ClipTransfer;
     TArray<int32, TInlineAllocator<4>> QueuedClips;
@@ -174,7 +178,8 @@ private:
     void LookStickVertical(float Value);
     void SetLookPreset(float Yaw, float Pitch);
     FRotator RouteView(float* RequiredFov = nullptr) const;
-    FRotator GearView(const FVector& Eye) const;
+    FVector GearFocus() const;
+    FVector GearHeadPeek(const FVector& Eye, const FVector& Focus) const;
     FRotator VistaView() const;
     float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
