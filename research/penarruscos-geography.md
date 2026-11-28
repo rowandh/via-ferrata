@@ -40,3 +40,18 @@ The four raw files are under ignored `Assets/Geography/Penarruscos/`. The manife
 The official grid puts the site in MTN25 `0056-2` (Panes). The provisional 0.5 m index tile `MDT50CM-ETRS89-H30-0056-6-4-COB3-V1.tif` covers the complete near orthophoto and both upper comparison points. Its footprint is verified from the official auxiliary index. The 0.5 m raster remains unstaged. [IGN Panes sheet](https://www.ign.es/web/catalogo-cartoteca/resources/html/048105.html) · [CNIG 0.5 m catalogue](https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt50cm) · [Official tile index](https://centrodedescargas.cnig.es/CentroDescargas/documentos/Informacion_Auxiliar_MDT50cm.zip)
 
 Credit derived work with `Obra derivada de` and `PNOA 2023 CC-BY 4.0 scne.es`, `MDT05-cob1 2008-2015 CC-BY 4.0 scne.es` and `MDT25-cob1 2008-2015 CC-BY 4.0 scne.es`. Retain attribution for the OSM comparison geometry. The route photographs are visual references for independently authored climbing geometry. [IGN licence](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf) · [SCNE credits](https://www.scne.es/tablaProductos.php) · [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)
+
+## Native terrain draft
+
+Run `.venv-geography/bin/python Scripts/prepare_penarruscos.py` with the pinned
+files to regenerate the 769 × 692 mesh and verification report under
+`Saved/Geography/Penarruscos/`. The grid reaches 0.95 m spacing around the toe,
+overhang, traverse and upper shoulder. Heights across 2,158 samples in the
+climbing corridor differ from the reprojected 5 m source by at most 7.3 cm.
+All six reference nodes reproduce the source within 0.32 mm.
+
+A candidate lookout 2.5 m east and 0.5 m south of the provisional shoulder
+clears the river bend, village, El Milar and Santa Catalina sightlines by at
+least 0.369 m in the ground-only model. This fit supplies the terrain for the
+authored K6 course. The cliff, river and route hardware still need native
+geometry and gameplay verification.
