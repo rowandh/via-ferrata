@@ -14,18 +14,18 @@ missing full-body art remain limiting, particularly when looking down the wall.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review10/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review11/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review10`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review11`.
 
-Review10 widens the staple spacing and adds the leftward rock traverse. Distant
-reaches use a wider view to keep the next grip visible. The rig can keep one hand
-planted while the other reaches. Carabiners slide on the actual cable, including
-on the traverse, and fall and swing from their lanyards when released.
+Review11 adds twisted steel strands, raised staple ribs and wider steel-to-steel
+breaks with natural grips between them. Slack carabiners settle downhill and
+rotate toward the harness under load. Released clips swing from their lanyards.
+[Hardware references](research/camaleno-hardware.md) · [Route spacing](research/route-layout.md)
 
 The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review10`. Those runs exercise scripted player inputs,
-including fall recovery, climbing with the hooks off, and a low-grip wet reach.
+`Saved/PackagedPlaytests/Review11`. The scripted runs include the hardware
+close-ups, the ascent, fall recovery, an unclipped misstep and wet rock.
 Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
