@@ -50,7 +50,7 @@ Conversely, **98.0% of stable meadow samples already use the near image**. The s
 
 ## Imported material
 
-The importer blends the optional 600 m tile over the local image and under the existing 500 m near image. It checks the pinned bytes and geographic bounds before importing it. The foreground material adds CC0 ground textures to the measured gravel and grass areas. Rendered scree and grass sit on the same elevations used by the climbing scene.
+The importer verifies the optional 600 m tile against the manifest and uses its recorded bounds to blend it over the local image and under the 500 m near image. The foreground material adds CC0 ground textures to the measured gravel and grass areas. Rendered scree and grass sit on the same elevations used by the climbing scene.
 
 
 All five live center and corner metadata samples returned August 2023 at a 0.15 m grid. After area-averaging onto the old local grid, the mean RGB differences were +0.030, −0.033 and +0.045 on the 0–255 scale. The rendered macOS replay completed Camaleño with five transfers and zero falls. Matching captures show finer field boundaries on the far hillside and grounded rocks, gravel detail, and clearer shadowing in the close look-down. [Pinned source and measurements](geography-midfield.json)

@@ -1,4 +1,5 @@
 #include "FerrataClimberArms.h"
+#include "FerrataCarabiner.h"
 #include "FerrataEnvironment.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
@@ -13,6 +14,29 @@
 namespace
 {
 const FVector HipPivot(0, 0, -3.0);
+
+struct FClipFingerPose
+{
+    double CurlDegrees[3];
+    double SplayDegrees;
+    double CurlPlaneDegrees;
+};
+
+// Fit the skinned digits to the carabiner spine in its own frame. The asymmetric
+// grip has to leave the gate and the opening available for the wire.
+constexpr FClipFingerPose ClipFingerPoses[2][4] = {
+    {{{81.5, 116, 32}, -15, 4}, {{28.5, 63.5, 75.5}, -9, 18},
+     {{101.5, 100, 94.5}, -8, 11.5}, {{108, 120, 100}, -3.5, -18}},
+    {{{39, 62, 76}, 1.5, 4.5}, {{19, 85, 95}, 13, 3},
+     {{43.5, 20, 41}, -17, -18.5}, {{95, 87, 69}, 17, 19}}
+};
+
+// CMC opposition, CMC abduction, MCP flexion and IP flexion, respectively.
+// Relax around the spine between transfers and press the sleeve as it opens.
+const FVector4 ClipThumbPoses[2][2] = {
+    {FVector4(26, -37.5, 28, 9), FVector4(40, -40.5, 43.5, 10)},
+    {FVector4(55, 35, 34, 38), FVector4(55, 38.5, 35.5, 42)}
+};
 
 FVector RestLegPoint(FVector Point, bool bHanging)
 {
@@ -92,7 +116,7 @@ bool UFerrataClimberArms::InitializeArms(AFerrataEnvironment* Environment)
                     return false;
                 }
     }
-    CacheThumbPads();
+    CacheHandSurfaces();
     bReady = true;
     ClothesEnvironment = Environment;
     InitializeClothes();
@@ -500,7 +524,7 @@ void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHangin
     bClothesPosed = true;
 }
 
-void UFerrataClimberArms::CacheThumbPads()
+void UFerrataClimberArms::CacheHandSurfaces()
 {
     FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
     FSkinWeightVertexBuffer* Weights = GetSkinWeightBuffer(0);
@@ -519,6 +543,12 @@ void UFerrataClimberArms::CacheThumbPads()
     {
         ThumbPads[Side].Reset();
         ThumbPadTriangles[Side].Reset();
+        GloveVertices[Side].Reset();
+        GloveTriangles[Side].Reset();
+        const int32 Wrist = ArmBones[Side][2];
+        TBitArray<> GloveBones(false, Parents.Num());
+        for (int32 Bone = Wrist; Bone < Parents.Num(); ++Bone)
+            GloveBones[Bone] = Bone == Wrist || (Parents[Bone] != INDEX_NONE && GloveBones[Parents[Bone]]);
         const FString Prefix = Side == 0 ? TEXT("L_") : TEXT("R_");
         const int32 Distal = GetBoneIndex(FName(*(Prefix+TEXT("thumb3"))));
         const int32 Tip = GetBoneIndex(FName(*(Prefix+TEXT("thumb4"))));
@@ -528,7 +558,7 @@ void UFerrataClimberArms::CacheThumbPads()
         const double Length = FVector::Distance(ReferenceComponent[Tip].GetLocation(), Base);
         FVector PadDirection = ReferenceComponent[Middle].GetLocation()-Base;
         PadDirection = (PadDirection-Axis*FVector::DotProduct(PadDirection, Axis)).GetSafeNormal();
-        TMap<int32,int32> VertexMap;
+        TMap<int32,int32> VertexMap, GloveVertexMap;
         FVector Center = FVector::ZeroVector;
         for (const FSkelMeshRenderSection& Section : LOD.RenderSections)
         {
@@ -539,11 +569,12 @@ void UFerrataClimberArms::CacheThumbPads()
                 const double Along = FVector::DotProduct(Position-Base, Axis)/Length;
                 const FVector4f Normal4 = LOD.StaticVertexBuffers.StaticMeshVertexBuffer.VertexTangentZ(Vertex);
                 const FVector Normal(Normal4.X,Normal4.Y,Normal4.Z);
-                if (Along < 0.25 || Along > 1.25 || FVector::DotProduct(Normal,PadDirection) < 0.15) continue;
+                const bool bPossiblePad = Along >= 0.25 && Along <= 1.25 && FVector::DotProduct(Normal,PadDirection) >= 0.15;
                 FPadVertex Pad;
                 Pad.RenderIndex = Vertex;
                 Pad.ReferencePosition = Position;
                 double DistalWeight = 0;
+                double GloveWeight = 0;
                 for (uint32 Influence = 0; Influence < Weights->GetMaxBoneInfluences(); ++Influence)
                 {
                     const double Weight = Weights->GetBoneWeight(Vertex,Influence)/65535.0;
@@ -551,10 +582,13 @@ void UFerrataClimberArms::CacheThumbPads()
                     const int32 BoneMapIndex = Weights->GetBoneIndex(Vertex,Influence);
                     if (!Section.BoneMap.IsValidIndex(BoneMapIndex)) continue;
                     const int32 Bone = Section.BoneMap[BoneMapIndex];
+                    if (GloveBones[Bone]) GloveWeight += Weight;
+                    if (!bPossiblePad) continue;
                     if (Bone == Distal) DistalWeight += Weight;
                     Pad.Influences.Add({Bone,ReferenceComponent[Bone].InverseTransformPosition(Position),Weight});
                 }
-                if (DistalWeight < 0.5) continue;
+                if (GloveWeight >= 0.5) GloveVertexMap.Add(Vertex, GloveVertices[Side].Add(Vertex));
+                if (!bPossiblePad || DistalWeight < 0.5) continue;
                 VertexMap.Add(Vertex,ThumbPads[Side].Add(MoveTemp(Pad)));
                 Center += Position;
             }
@@ -563,6 +597,10 @@ void UFerrataClimberArms::CacheThumbPads()
         double Nearest = TNumericLimits<double>::Max();
         for (int32 I = 0; I+2 < Indices->Num(); I += 3)
         {
+            const int32* GloveA = GloveVertexMap.Find(Indices->Get(I));
+            const int32* GloveB = GloveVertexMap.Find(Indices->Get(I+1));
+            const int32* GloveC = GloveVertexMap.Find(Indices->Get(I+2));
+            if (GloveA && GloveB && GloveC) GloveTriangles[Side].Emplace(*GloveA, *GloveB, *GloveC);
             const int32* A = VertexMap.Find(Indices->Get(I));
             const int32* B = VertexMap.Find(Indices->Get(I+1));
             const int32* C = VertexMap.Find(Indices->Get(I+2));
@@ -583,6 +621,27 @@ FVector UFerrataClimberArms::SkinPadVertex(int32 Side, int32 Index) const
     for (const FSkinInfluence& Influence : ThumbPads[Side][Index].Influences)
         Position += PoseComponent[Influence.Bone].TransformPosition(Influence.BoneLocalPosition)*Influence.Weight;
     return Position;
+}
+
+bool UFerrataClimberArms::GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles)
+{
+    WorldTriangles.Reset();
+    if (Side < 0 || Side > 1 || GloveTriangles[Side].IsEmpty()) return false;
+    const FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
+    FSkinWeightVertexBuffer* Weights = GetSkinWeightBuffer(0);
+    if (!RenderData || RenderData->LODRenderData.IsEmpty() || !Weights) return false;
+    const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
+    TArray<FMatrix44f> RefToLocal;
+    GetCurrentRefToLocalMatrices(RefToLocal, 0);
+    TArray<FVector> Skinned;
+    Skinned.Reserve(GloveVertices[Side].Num());
+    for (int32 Vertex : GloveVertices[Side])
+        Skinned.Add(GetComponentTransform().TransformPosition(FVector(GetSkinnedVertexPosition(this, Vertex, LOD, *Weights, RefToLocal))));
+
+    WorldTriangles.Reserve(3 * GloveTriangles[Side].Num());
+    for (const FIntVector& Triangle : GloveTriangles[Side])
+        for (int32 Index : {Triangle.X, Triangle.Y, Triangle.Z}) WorldTriangles.Add(Skinned[Index]);
+    return true;
 }
 
 bool UFerrataClimberArms::GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic)
@@ -649,7 +708,7 @@ bool UFerrataClimberArms::GetThumbPadTriangles(int32 Side, TArray<FVector>& Worl
     return true;
 }
 
-void UFerrataClimberArms::FitThumbToGate(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate)
+void UFerrataClimberArms::PoseClipThumb(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate)
 {
     if (Blend <= 0 || ThumbPadTriangles[Side].IsEmpty())
     {
@@ -690,78 +749,24 @@ void UFerrataClimberArms::FitThumbToGate(int32 Side, double Blend, const FVector
     const auto PadPoint = [this,Side,ContactTriangle]() {
         return (SkinPadVertex(Side,ContactTriangle.X)+SkinPadVertex(Side,ContactTriangle.Y)+SkinPadVertex(Side,ContactTriangle.Z))/3;
     };
-    const FVector Current = PadPoint();
-    // Contact the reachable part of the actual sleeve, rather than insisting on
-    // its midpoint while the gate rotates away from the thumb base.
-    const double Along = FMath::Clamp(FVector::DotProduct(Current-Start,GateAxis)/GateAxis.SizeSquared(),0.1,0.9);
-    const FVector SleeveCenter = Start+Along*GateAxis;
-    const FVector FromCenter = Current-SleeveCenter;
-    const FVector Radial = (FromCenter-GateAxis*(FVector::DotProduct(FromCenter,GateAxis)/GateAxis.SizeSquared())).GetSafeNormal(SMALL_NUMBER,-SurfaceNormal);
-    // A 1.2 mm air margin keeps the finite skin triangles outside the metal
-    // after discretized joint fitting; it is smaller than the visual contact limit.
-    const double Clearance = 0.12/GetComponentScale().X;
-    const FVector Target = SleeveCenter+Radial*(Radius+Clearance);
-    ThumbGateTargets[Side] = GetComponentTransform().TransformPosition(Target);
-    const auto Apply = [this,Side,&Joints,&LocalAxes]() {
-        for (int32 J = 0; J < 3; ++J) BoneSpaceTransforms[Joints[J]] = ReferenceLocal[Joints[J]];
-        RebuildPose();
-        for (int32 Parameter = 0; Parameter < 4; ++Parameter)
-        {
-            const int32 Joint = Joints[Parameter == 0 ? 0 : Parameter-1];
-            FTransform Bone = PoseComponent[Joint];
-            const FVector Axis = Bone.TransformVectorNoScale(LocalAxes[Parameter]).GetSafeNormal();
-            Bone.SetRotation((FQuat(Axis,FMath::DegreesToRadians(ThumbFitAngles[Side][Parameter]))*Bone.GetRotation()).GetNormalized());
-            SetComponentBone(Joint,Bone);
-        }
-    };
-    const auto Cost = [this,Side,&PadPoint,&Target,&Start,&GateAxis,Radius,Clearance]() {
-        double Value = FVector::DistSquared(PadPoint(),Target);
-        TArray<FVector,TInlineAllocator<64>> Points;
-        for (int32 I = 0; I < ThumbPads[Side].Num(); ++I)
-            Points.Add(SkinPadVertex(Side,I));
-        const auto SurfacePenalty = [&Start,&GateAxis,Radius,Clearance](const FVector& Point) {
-            const double Along = FVector::DotProduct(Point-Start,GateAxis)/GateAxis.SizeSquared();
-            if (Along < 0 || Along > 1) return 0.0;
-            const double Depth = FMath::Max(0.0,Radius+Clearance-FVector::Distance(Point,Start+Along*GateAxis));
-            return Depth*Depth*8;
-        };
-        for (const FVector& Point : Points) Value += SurfacePenalty(Point);
-        // Match the independent native check's surface sampling. Vertices alone
-        // miss a flat triangle cutting through the sleeve between its corners.
-        for (const FIntVector& Triangle : ThumbPadTriangles[Side])
-        {
-            const FVector A = Points[Triangle.X], B = Points[Triangle.Y], C = Points[Triangle.Z];
-            Value += SurfacePenalty((A+B+C)/3);
-            Value += SurfacePenalty((A+B)*0.5)+SurfacePenalty((B+C)*0.5)+SurfacePenalty((C+A)*0.5);
-        }
-        return Value;
-    };
-    // Rest-relative CMC opposition/abduction and MCP/IP flexion. The distal
-    // joints allow only modest extension; neither bone lengths nor wrist move.
-    const double MinAngles[4] = {-70,-70,-15,-15}, MaxAngles[4] = {70,70,65,65};
-    for (int32 I = 0; I < 4; ++I) ThumbFitAngles[Side][I] = FMath::Clamp(ThumbFitAngles[Side][I],MinAngles[I],MaxAngles[I]);
-    Apply();
-    double Best = Cost();
-    for (double Step : {18.0,9.0,4.5,2.25,1.0})
-        for (int32 Pass = 0; Pass < 3; ++Pass)
-            for (int32 Parameter = 0; Parameter < 4; ++Parameter)
-            {
-                const double Original = ThumbFitAngles[Side][Parameter];
-                double BestAngle = Original;
-                for (double Direction : {-1.0,1.0})
-                {
-                    ThumbFitAngles[Side][Parameter] = FMath::Clamp(Original+Direction*Step,MinAngles[Parameter],MaxAngles[Parameter]);
-                    if (FMath::Square(ThumbFitAngles[Side][0])+FMath::Square(ThumbFitAngles[Side][1]) > FMath::Square(75.0)) continue;
-                    Apply();
-                    const double Candidate = Cost();
-                    if (Candidate < Best) { Best = Candidate; BestAngle = ThumbFitAngles[Side][Parameter]; }
-                }
-                ThumbFitAngles[Side][Parameter] = BestAngle;
-                Apply();
-            }
+    const double Press = FMath::Clamp(Gate.OpenDegrees / FerrataCarabiner::ThreadingGateDegrees, 0.0, 1.0);
+    const FVector4 Angles = FMath::Lerp(ClipThumbPoses[Side][0], ClipThumbPoses[Side][1], Press);
+    for (int32 Parameter = 0; Parameter < 4; ++Parameter)
+    {
+        ThumbFitAngles[Side][Parameter] = Angles[Parameter];
+        const int32 Joint = Joints[FMath::Max(0, Parameter - 1)];
+        FTransform Bone = PoseComponent[Joint];
+        const FVector Axis = Bone.TransformVectorNoScale(LocalAxes[Parameter]).GetSafeNormal();
+        Bone.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Angles[Parameter])) * Bone.GetRotation()).GetNormalized());
+        SetComponentBone(Joint, Bone);
+    }
     for (int32 J = 0; J < 3; ++J)
         BoneSpaceTransforms[Joints[J]].SetRotation(FQuat::Slerp(RungPose[J].GetRotation(),BoneSpaceTransforms[Joints[J]].GetRotation(),Blend).GetNormalized());
     RebuildPose();
+    const FVector Pad = PadPoint();
+    const FVector SleeveCenter = FMath::ClosestPointOnSegment(Pad, Start, End);
+    const FVector Radial = (Pad - SleeveCenter).GetSafeNormal(SMALL_NUMBER, -SurfaceNormal);
+    ThumbGateTargets[Side] = GetComponentTransform().TransformPosition(SleeveCenter + Radial * Radius);
 }
 
 void UFerrataClimberArms::RebuildPose()
@@ -868,59 +873,81 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
 
     const FVector CurlAxis = FVector::CrossProduct(FingerDirection, SurfaceNormal).GetSafeNormal();
     const double Radius = FMath::Lerp(1.7, 1.25, ClipBlend) / Scale;
-    for (const TCHAR* Finger : {TEXT("point"), TEXT("middle"), TEXT("ring"), TEXT("pink")})
+    const TCHAR* FingerNames[] = {TEXT("point"), TEXT("middle"), TEXT("ring"), TEXT("pink")};
+    for (int32 Finger = 0; Finger < UE_ARRAY_COUNT(FingerNames); ++Finger)
     {
         int32 Joints[4];
         for (int32 J = 0; J < 4; ++J)
-            Joints[J] = BoneIndex(FString::Printf(TEXT("%s%d"), Finger, J + 1));
+            Joints[J] = BoneIndex(FString::Printf(TEXT("%s%d"), FingerNames[Finger], J + 1));
         // Neutralize each imported finger's rest flex before fitting its actual segment lengths.
         for (int32 J = 0; J < 3; ++J) AimBone(Joints[J], Joints[J + 1], FingerDirection);
         double Angles[] = {FMath::Lerp(70.0, 10.0, RockGrip), FMath::Lerp(90.0, 20.0, RockGrip), FMath::Lerp(75.0, 10.0, RockGrip)};
-        const auto Curl = [this, &Joints, &CurlAxis](int32 Joint, double Degrees)
+        const auto RotateJoint = [this, &Joints](int32 Joint, const FVector& Axis, double Degrees)
         {
             FTransform Bone = PoseComponent[Joints[Joint]];
-            Bone.SetRotation((FQuat(CurlAxis, FMath::DegreesToRadians(Degrees)) * Bone.GetRotation()).GetNormalized());
+            Bone.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Degrees)) * Bone.GetRotation()).GetNormalized());
             SetComponentBone(Joints[Joint], Bone);
         };
-        for (int32 J = 0; J < 3; ++J) Curl(J, Angles[J]);
-        const FVector Knuckle = PoseComponent[Joints[0]].GetLocation();
-        const FVector FingerCenter = Contact + Across * FVector::DotProduct(Knuckle - Contact, Across);
-        const FVector BarTip = FingerCenter - SurfaceNormal * Radius * 0.55 - FingerDirection * Radius * 0.85;
-        FVector TipTarget = BarTip;
-        if (RockGrip > 0)
+        if (ClipBlend < 1.0)
         {
-            double FingerLength = 0;
-            for (int32 Joint = 0; Joint < 3; ++Joint)
-                FingerLength += FVector::Distance(ReferenceComponent[Joints[Joint]].GetLocation(), ReferenceComponent[Joints[Joint + 1]].GetLocation());
-            // Reach across a rock patch with the pads instead of wrapping a fist around an invisible bar.
-            const FVector RockTip = FingerCenter + SurfaceNormal * (0.6 / Scale) + FingerDirection * (FingerLength * 0.86);
-            TipTarget = FMath::Lerp(BarTip, RockTip, RockGrip);
-        }
-        const double MinAngle[] = {FMath::Lerp(35.0, -5.0, RockGrip), 35 * (1 - RockGrip), 15 * (1 - RockGrip)};
-        const double MaxAngle[] = {FMath::Lerp(100.0, 57.0, RockGrip), FMath::Lerp(115.0, 81.0, RockGrip), FMath::Lerp(100.0, 64.0, RockGrip)};
-        for (int32 Iteration = 0; Iteration < 10; ++Iteration)
-        {
-            if (FVector::DistSquared(PoseComponent[Joints[3]].GetLocation(), TipTarget) < 0.04) break;
-            for (int32 J = 2; J >= 0; --J)
+            const FQuat Neutral[] = {BoneSpaceTransforms[Joints[0]].GetRotation(),
+                BoneSpaceTransforms[Joints[1]].GetRotation(), BoneSpaceTransforms[Joints[2]].GetRotation()};
+            for (int32 J = 0; J < 3; ++J) RotateJoint(J, CurlAxis, Angles[J]);
+            const FVector Knuckle = PoseComponent[Joints[0]].GetLocation();
+            const FVector FingerCenter = Contact + Across * FVector::DotProduct(Knuckle - Contact, Across);
+            const FVector BarTip = FingerCenter - SurfaceNormal * Radius * 0.55 - FingerDirection * Radius * 0.85;
+            FVector TipTarget = BarTip;
+            if (RockGrip > 0)
             {
-                const FVector Pivot = PoseComponent[Joints[J]].GetLocation();
-                FVector Current = PoseComponent[Joints[3]].GetLocation() - Pivot;
-                FVector Target = TipTarget - Pivot;
-                Current = (Current - CurlAxis * FVector::DotProduct(Current, CurlAxis)).GetSafeNormal();
-                Target = (Target - CurlAxis * FVector::DotProduct(Target, CurlAxis)).GetSafeNormal();
-                const double Delta = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(CurlAxis, FVector::CrossProduct(Current, Target)), FVector::DotProduct(Current, Target)));
-                const double Next = FMath::Clamp(Angles[J] + FMath::Clamp(Delta, -20.0, 20.0), MinAngle[J], MaxAngle[J]);
-                Curl(J, Next - Angles[J]);
-                Angles[J] = Next;
+                double FingerLength = 0;
+                for (int32 Joint = 0; Joint < 3; ++Joint)
+                    FingerLength += FVector::Distance(ReferenceComponent[Joints[Joint]].GetLocation(), ReferenceComponent[Joints[Joint + 1]].GetLocation());
+                // Reach across a rock patch with the pads instead of wrapping a fist around an invisible bar.
+                const FVector RockTip = FingerCenter + SurfaceNormal * (0.6 / Scale) + FingerDirection * (FingerLength * 0.86);
+                TipTarget = FMath::Lerp(BarTip, RockTip, RockGrip);
+            }
+            const double MinAngle[] = {FMath::Lerp(35.0, -5.0, RockGrip), 35 * (1 - RockGrip), 15 * (1 - RockGrip)};
+            const double MaxAngle[] = {FMath::Lerp(100.0, 57.0, RockGrip), FMath::Lerp(115.0, 81.0, RockGrip), FMath::Lerp(100.0, 64.0, RockGrip)};
+            for (int32 Iteration = 0; Iteration < 10; ++Iteration)
+            {
+                if (FVector::DistSquared(PoseComponent[Joints[3]].GetLocation(), TipTarget) < 0.04) break;
+                for (int32 J = 2; J >= 0; --J)
+                {
+                    const FVector Pivot = PoseComponent[Joints[J]].GetLocation();
+                    FVector Current = PoseComponent[Joints[3]].GetLocation() - Pivot;
+                    FVector Target = TipTarget - Pivot;
+                    Current = (Current - CurlAxis * FVector::DotProduct(Current, CurlAxis)).GetSafeNormal();
+                    Target = (Target - CurlAxis * FVector::DotProduct(Target, CurlAxis)).GetSafeNormal();
+                    const double Delta = FMath::RadiansToDegrees(FMath::Atan2(FVector::DotProduct(CurlAxis, FVector::CrossProduct(Current, Target)), FVector::DotProduct(Current, Target)));
+                    const double Next = FMath::Clamp(Angles[J] + FMath::Clamp(Delta, -20.0, 20.0), MinAngle[J], MaxAngle[J]);
+                    RotateJoint(J, CurlAxis, Next - Angles[J]);
+                    Angles[J] = Next;
+                }
+            }
+            if (ClipBlend > 0)
+            {
+                for (int32 J = 0; J < 3; ++J) BoneSpaceTransforms[Joints[J]].SetRotation(Neutral[J]);
+                RebuildPose();
             }
         }
-        for (int32 J = 0; J < 3; ++J)
+        if (ClipBlend > 0)
         {
-            FTransform& Local=BoneSpaceTransforms[Joints[J]];
-            Local.SetRotation(FQuat::Slerp(Local.GetRotation(),ReferenceLocal[Joints[J]].GetRotation(),
-                Release * 0.8).GetNormalized());
+            const FClipFingerPose& Pose = ClipFingerPoses[Side][Finger];
+            const FVector FlexionAxis = CurlAxis.RotateAngleAxis(Pose.CurlPlaneDegrees * ClipBlend, FingerDirection);
+            for (int32 J = 0; J < 3; ++J)
+                RotateJoint(J, FlexionAxis, FMath::Lerp(Angles[J], Pose.CurlDegrees[J], ClipBlend));
+            RotateJoint(0, SurfaceNormal, Pose.SplayDegrees * ClipBlend);
         }
-        RebuildPose();
+        if (Release > 0)
+        {
+            for (int32 J = 0; J < 3; ++J)
+            {
+                FTransform& Local = BoneSpaceTransforms[Joints[J]];
+                Local.SetRotation(FQuat::Slerp(Local.GetRotation(), ReferenceLocal[Joints[J]].GetRotation(),
+                    Release * 0.8).GetNormalized());
+            }
+            RebuildPose();
+        }
     }
     // Fixed flex keeps the thumb outside the palm; endpoint CCD crossed the glove.
     // Measured source joints put the tip 2.2cm behind and 1.6cm below the rung.
@@ -933,7 +960,7 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
         Bone.SetRotation((Flex * Bone.GetRotation()).GetNormalized());
         SetComponentBone(Index, Bone);
     }
-    FitThumbToGate(Side,ClipBlend,CurlAxis,SurfaceNormal,Gate);
+    PoseClipThumb(Side, ClipBlend, CurlAxis, SurfaceNormal, Gate);
 }
 
 void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,

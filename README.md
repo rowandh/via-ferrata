@@ -16,8 +16,10 @@ limestone walls, linked by meadows above the Asón valley. Socueva opens
 Peñarruscos, the K6 overhangs, split-foot traverse and saddle above La Hermida.
 [Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md) · [Peñarruscos layout](research/penarruscos-playable.md)
 
-The scene combines real elevation and PNOA aerial imagery with a licensed
-limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
+The Camaleño scene combines real elevation and PNOA aerial imagery with a
+licensed limestone scan, 6,940 trees, more than 2,000 grass tufts and rigged
+climbing gloves. Close to the wall, limestone scree and gravel follow the
+terrain. A separate 600 m aerial tile adds detail to the hillside across the valley.
 Flight Simulator 2020 is the visual reference. Close ground and kit have their
 own geometry and textures. The soft aerial terrain and authored foot poses
 remain limiting in long look-downs.
@@ -120,12 +122,12 @@ shows the current attachment and marks pending motion. Detachment registers
 when the wire clears the gate. Attachment registers when the gate closes around
 the wire. The glove follows the clip spine and its thumb follows the gate sleeve.
 
-The two hooks slide under gravity and lanyard tension, lose speed to friction,
-and stop at the anchors or the other hook. The glove holds one point on the
-wire through a transfer. The gate springs shut when the glove releases it.
-A detached hook carries its release velocity into a swing from the harness.
-It can deflect from the departing wire and the adjacent spans. During an arrest,
-the lanyard straightens between its actual attachment points.
+The two clips bear on the wire and slide under gravity and lanyard tension.
+Friction slows them, and the anchor posts or the other clip stop them. Each
+transfer threads the gate around a fixed point on the wire. A detached clip
+carries its release velocity into a swing below the harness and can deflect off nearby
+hardware. The lanyard bends around the clip, wire and posts. It pulls taut in
+a fall arrest.
 
 ## Checks and native play-testing
 
@@ -136,6 +138,7 @@ python3 Scripts/project.py test
 # After build and prepare, actual rendered Unreal playbacks:
 python3 Scripts/project.py playtest --scenario transfer
 python3 Scripts/project.py playtest --scenario movement
+python3 Scripts/project.py playtest --scenario clip-weight
 python3 Scripts/project.py playtest --scenario ascent
 python3 Scripts/project.py playtest --scenario protected
 python3 Scripts/project.py playtest --scenario fatal

@@ -1488,6 +1488,7 @@ void AFerrataPawn::UpdateGear(float Dt)
         Tube(Gear[Hand], {Gate.SleeveStart, Gate.SleeveEnd}, FerrataCarabiner::SleeveRadius, 2);
         ThumbGates[Hand].Start = Pose.TransformPosition(Gate.SleeveStart);
         ThumbGates[Hand].End = Pose.TransformPosition(Gate.SleeveEnd);
+        ThumbGates[Hand].OpenDegrees = ClipGateAngles[Hand];
         TArray<FVector> Rope;
         const FFerrataCableSpan* TransferSpan = ClipTransfer.Hand == Hand && Environment
             ? Environment->GetCableSpan(ClipTransfer.Span) : nullptr;

@@ -338,7 +338,7 @@ def main():
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
-                                               "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo",
+                                               "insects", "movement", "wet", "hardware", "clip-weight", "transfer", "tremor", "pandillo",
                                                "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview",
                                                "valdeon-falls", "valdeon-section", "socueva-unlock", "socueva-preview",
                                                "socueva-wet", "socueva-section", "penarruscos-unlock", "penarruscos-preview",

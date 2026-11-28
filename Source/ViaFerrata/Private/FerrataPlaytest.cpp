@@ -1,6 +1,7 @@
 #include "FerrataPlaytest.h"
 
 #include "FerrataPawn.h"
+#include "FerrataCarabiner.h"
 #include "FerrataClimberArms.h"
 #include "FerrataEnvironment.h"
 #include "FerrataHarness.h"
@@ -46,6 +47,102 @@ constexpr int32 ProtectedReleaseRow = vf::ClimbSimulation::AnchorPoints[1]-1;
 constexpr int32 EarlyVisibilityRow = ProtectedReleaseRow;
 constexpr double CanopyWarmupSeconds = 2.0;
 constexpr double CanopySamplingSeconds = 8.0;
+
+bool ReadTubeCenters(UProceduralMeshComponent& Mesh, int32 Section, TArrayView<FVector> Centers)
+{
+    const FProcMeshSection* Tube = Mesh.GetProcMeshSection(Section);
+    constexpr int32 RingSize = 10;
+    if (!Tube || Tube->ProcVertexBuffer.Num() != Centers.Num() * RingSize) return false;
+    for (int32 Ring = 0; Ring < Centers.Num(); ++Ring)
+    {
+        FVector Center = FVector::ZeroVector;
+        for (int32 Vertex = 0; Vertex < RingSize; ++Vertex)
+            Center += FVector(Tube->ProcVertexBuffer[Ring * RingSize + Vertex].Position);
+        Centers[Ring] = Mesh.GetComponentTransform().TransformPosition(Center / RingSize);
+    }
+    return true;
+}
+
+struct FClearanceTube
+{
+    FVector Start;
+    FVector End;
+    double Radius;
+};
+
+void AppendClearanceTube(TArray<FClearanceTube>& Tubes, TArrayView<const FVector> Centers, double Radius)
+{
+    for (int32 Index = 1; Index < Centers.Num(); ++Index)
+        Tubes.Add({Centers[Index-1], Centers[Index], Radius});
+}
+
+TArray<TSharedPtr<FJsonValue>> NearbyClipSpaceTubes(const TArray<FClearanceTube>& Tubes, const FTransform& Clip)
+{
+    TArray<TSharedPtr<FJsonValue>> Result;
+    for (const FClearanceTube& Tube : Tubes)
+    {
+        if (FMath::PointDistToSegment(Clip.GetLocation(), Tube.Start, Tube.End) > 18.0) continue;
+        const FVector A = Clip.InverseTransformPosition(Tube.Start);
+        const FVector B = Clip.InverseTransformPosition(Tube.End);
+        TArray<TSharedPtr<FJsonValue>> Segment;
+        for (double Value : {A.X, A.Y, A.Z, B.X, B.Y, B.Z, Tube.Radius})
+            Segment.Add(MakeShared<FJsonValueNumber>(Value));
+        Result.Add(MakeShared<FJsonValueArray>(MoveTemp(Segment)));
+    }
+    return Result;
+}
+
+double GlovePenetration(const TArray<FVector>& Triangles, const FBox& GloveBounds, const TArray<FClearanceTube>& Tubes,
+                        FVector* DeepestPoint = nullptr)
+{
+    double Depth = 0.0;
+    for (const FClearanceTube& Tube : Tubes)
+    {
+        const FBox Bounds(Tube.Start.ComponentMin(Tube.End) - FVector(Tube.Radius),
+                          Tube.Start.ComponentMax(Tube.End) + FVector(Tube.Radius));
+        if (!Bounds.Intersect(GloveBounds)) continue;
+        const auto Sample = [&Tube, &Bounds, &Depth, DeepestPoint](const FVector& Point) {
+            if (!Bounds.IsInsideOrOn(Point)) return;
+            const double Candidate = Tube.Radius - FMath::PointDistToSegment(Point, Tube.Start, Tube.End);
+            if (Candidate <= Depth) return;
+            Depth = Candidate;
+            if (DeepestPoint) *DeepestPoint = Point;
+        };
+        for (int32 Index = 0; Index < Triangles.Num(); Index += 3)
+        {
+            const FVector& A = Triangles[Index];
+            const FVector& B = Triangles[Index+1];
+            const FVector& C = Triangles[Index+2];
+            Sample(A);
+            Sample(B);
+            Sample(C);
+            Sample((A+B)*0.5);
+            Sample((B+C)*0.5);
+            Sample((C+A)*0.5);
+            Sample((A+B+C)/3.0);
+        }
+    }
+    return Depth;
+}
+
+double LanyardClipPenetration(TArrayView<const FVector> Centers, const FTransform& Clip)
+{
+    const FFerrataClipPassagePose Closed{Clip, 0.0, false, true};
+    double Depth = 0.0, DistanceFromEye = 0.0;
+    for (int32 Index = Centers.Num()-1; Index > 0; --Index)
+    {
+        const double Length = FVector::Dist(Centers[Index], Centers[Index-1]);
+        if (DistanceFromEye + Length > FFerrataLanyard::EyeSeamCm)
+        {
+            const double Skip = FMath::Max(FFerrataLanyard::EyeSeamCm - DistanceFromEye, 0.0) / Length;
+            const FVector Start = FMath::Lerp(Centers[Index], Centers[Index-1], Skip);
+            const double Gap = FerrataCarabiner::MeasureWireGap(Closed, Start, Centers[Index-1], FFerrataLanyard::RopeRadiusCm);
+            Depth = FMath::Max(Depth, -Gap);
+        }
+        DistanceFromEye += Length;
+    }
+    return Depth;
+}
 
 bool MeshBlocksSight(UProceduralMeshComponent* Mesh, const FVector& Eye, const FVector& Target)
 {
@@ -185,9 +282,10 @@ void AFerrataPlaytest::BeginPlay()
     Scenario = Scenario.ToLower();
     bCanopyBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyBenchmark"));
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
+    bDetailedClipClearance = Scenario == TEXT("movement") && FParse::Param(FCommandLine::Get(), TEXT("VFClipClearanceDetail"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
-        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware")
+        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware") || Scenario == TEXT("clip-weight")
         || Scenario == TEXT("transfer") || Scenario == TEXT("tremor") || Scenario == TEXT("pandillo")
         || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section") || Scenario == TEXT("valdeon")
         || Scenario == TEXT("valdeon-preview") || Scenario == TEXT("valdeon-falls") || Scenario == TEXT("valdeon-section")
@@ -244,7 +342,7 @@ void AFerrataPlaytest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
 {
-    if (Pawn->GetActiveCourse() >= FerrataCourses::Socueva)
+    if (Pawn->GetActiveCourse() >= FerrataCourses::Socueva || Scenario == TEXT("clip-weight"))
     {
         const FKey Key = SendReplayInput(Command);
         if (!Key.IsValid()) { Finish(false, TEXT("Could not send a configured player input.")); return; }
@@ -974,12 +1072,13 @@ void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
     ClipContactError = ClipSupportError = ClipMaxGateAngle = ClipCarryTravel = 0;
     ClipMaxGateSeparation = ClipFinalGateSeparation = 0;
     ClipGateGeometrySamples = 0;
-    ClipMaxThumbGap = ClipMaxThumbPenetration = 0;
+    ClipMaxThumbGap = ClipMaxThumbPenetration = ClipMaxThumbTipBend = 0;
     ClipPreviousThumbLocal.Reset();
     ClipPreviousThumbElapsed = ClipMaxThumbLocalStep = ClipMaxThumbLocalSpeed = 0;
     ClipThumbContinuitySamples = 0;
     ClipThumbSurfaceSamples = ClipThumbPatchTriangles = 0;
     ClipThumbPoseDiagnostics.Reset();
+    ClipGloveClearanceSamples.Reset();
     ClipWorstThumbPose.Reset();
     bClipOtherAttached = true;
     bClipProbeStartedAttached = Pawn->Simulation().State().clips[Index] >= 0;
@@ -1040,6 +1139,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     ++ClipPhaseSamples[Phase];
     ClipSupportError = FMath::Max(ClipSupportError, FVector::Distance(Bones[1-ClipProbeIndex], ClipProbeSupportBone));
     bClipOtherAttached &= Pawn->Simulation().State().clips[1-ClipProbeIndex] >= 0;
+    SampleGloveClearance(Phase);
     if (Phase == 2)
     {
         // Mirror the measured middle-knuckle offset for the two imported hands.
@@ -1055,6 +1155,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
         const FProcMeshSection* Sleeve = ClipProbeMesh->GetProcMeshSection(2);
         if (!Arms || !Arms->GetThumbPadTriangles(ClipProbeIndex,Pad,&ThumbDiagnostic) || !Sleeve || Sleeve->ProcVertexBuffer.Num() != 20)
         { Finish(false, TEXT("Thumb surface check needs imported LOD0 CPU pad triangles and generated gate sleeve; rerun the arms importer.")); return; }
+        ClipMaxThumbTipBend = FMath::Max(ClipMaxThumbTipBend, FMath::Abs(ThumbDiagnostic.Angles.W));
         const double ThumbElapsed = Pawn->Simulation().State().elapsed;
         TArray<FVector> LocalPad;
         for (const FVector& Point : Pad) LocalPad.Add(Clip.InverseTransformPosition(Point));
@@ -1144,6 +1245,72 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     if (Phase == 0) CompleteClipProbe();
 }
 
+void AFerrataPlaytest::SampleGloveClearance(int32 Phase)
+{
+    TArray<FClearanceTube> ClipBodies[2], ClipGates[2], Lanyards, Wire;
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        FVector Body[FerrataCarabiner::BodyPointCount], Gate[2], Sleeve[2], Rope[FFerrataLanyard::RopePointCount];
+        UProceduralMeshComponent& Clip = *Pawn->Gear[Side];
+        if (!ReadTubeCenters(Clip, 0, Body) || !ReadTubeCenters(Clip, 1, Gate) || !ReadTubeCenters(Clip, 2, Sleeve)
+            || !ReadTubeCenters(*Pawn->Tethers[Side], 0, Rope)) return;
+        AppendClearanceTube(ClipBodies[Side], Body, FerrataCarabiner::BodyRadius);
+        AppendClearanceTube(ClipGates[Side], Gate, FerrataCarabiner::GateRadius);
+        AppendClearanceTube(ClipGates[Side], Sleeve, FerrataCarabiner::SleeveRadius);
+        AppendClearanceTube(Lanyards, Rope, FFerrataLanyard::RopeRadiusCm);
+    }
+    const auto& State = Pawn->Simulation().State();
+    const TSet<int32> NearbySpans{State.clips[0], State.clips[1], State.clipTargetSegment-1,
+                                 State.clipTargetSegment, State.clipTargetSegment+1};
+    for (int32 Index : NearbySpans)
+    {
+        const FFerrataCableSpan* Span = Pawn->Environment->GetCableSpan(Index);
+        if (!Span) continue;
+        FVector Centers[FFerrataCableSpan::Pieces+1];
+        for (int32 Point = 0; Point <= FFerrataCableSpan::Pieces; ++Point)
+            Centers[Point] = Span->Sample(static_cast<double>(Point) / FFerrataCableSpan::Pieces);
+        AppendClearanceTube(Wire, Centers, Span->RadiusCm);
+    }
+    const auto Sample = MakeShared<FJsonObject>();
+    Sample->SetNumberField(TEXT("phase"), Phase);
+    Sample->SetNumberField(TEXT("secondsSinceCommand"), State.elapsed-ClipProbeStarted);
+    if (Phase > 0 && bDetailedClipClearance)
+    {
+        const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
+        Sample->SetNumberField(TEXT("gateAngleDegrees"), Pawn->GetClipGateAngle(ClipProbeIndex));
+        Sample->SetArrayField(TEXT("nearbyWireInClipSpace"), NearbyClipSpaceTubes(Wire, Clip));
+        Sample->SetArrayField(TEXT("nearbyLanyardsInClipSpace"), NearbyClipSpaceTubes(Lanyards, Clip));
+    }
+    TArray<TSharedPtr<FJsonValue>> Gloves;
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        TArray<FVector> Skin;
+        if (!Pawn->ClimberArms->GetGloveSurface(Side, Skin)) return;
+        const FBox Bounds(Skin);
+        const auto Glove = MakeShared<FJsonObject>();
+        Glove->SetNumberField(TEXT("side"), Side);
+        Glove->SetNumberField(TEXT("clipGripBlend"), Pawn->ClipGripBlend[Side]);
+        Glove->SetNumberField(TEXT("ownFrameDepthCm"), GlovePenetration(Skin, Bounds, ClipBodies[Side]));
+        Glove->SetNumberField(TEXT("ownGateDepthCm"), GlovePenetration(Skin, Bounds, ClipGates[Side]));
+        Glove->SetNumberField(TEXT("otherClipDepthCm"), FMath::Max(GlovePenetration(Skin, Bounds, ClipBodies[1-Side]),
+                                                                 GlovePenetration(Skin, Bounds, ClipGates[1-Side])));
+        Glove->SetNumberField(TEXT("lanyardDepthCm"), GlovePenetration(Skin, Bounds, Lanyards));
+        FVector WireContact = FVector::ZeroVector;
+        const double WireDepth = GlovePenetration(Skin, Bounds, Wire, &WireContact);
+        Glove->SetNumberField(TEXT("wireDepthCm"), WireDepth);
+        if (bDetailedClipClearance && WireDepth > 0.0)
+        {
+            const FVector Local = Pawn->GetClipWorldPose(Side).InverseTransformPosition(WireContact);
+            TArray<TSharedPtr<FJsonValue>> Contact;
+            for (double Axis : {Local.X, Local.Y, Local.Z}) Contact.Add(MakeShared<FJsonValueNumber>(Axis));
+            Glove->SetArrayField(TEXT("deepestWireContactInClipSpace"), MoveTemp(Contact));
+        }
+        Gloves.Add(MakeShared<FJsonValueObject>(Glove));
+    }
+    Sample->SetArrayField(TEXT("gloves"), Gloves);
+    ClipGloveClearanceSamples.Add(MakeShared<FJsonValueObject>(Sample));
+}
+
 bool AFerrataPlaytest::CompleteClipProbe()
 {
     const double Duration = Pawn->Simulation().State().elapsed - ClipProbeStarted;
@@ -1152,7 +1319,9 @@ bool AFerrataPlaytest::CompleteClipProbe()
         && ClipFirstUnexpectedMotion <= 0.5 && ClipFirstUnexpectedRotation <= 0.5 && ClipFirstHandStep <= 12
         && ClipContactError <= 1 && ClipSupportError <= 1 && bClipOtherAttached
         && ClipMaxGateAngle > 10 && ClipCarryTravel > 5 && ClipMaxGateSeparation > 1 && ClipGateGeometrySamples >= 2
-        && ClipThumbSurfaceSamples >= 2 && ClipMaxThumbGap <= 0.5 && ClipMaxThumbPenetration <= 0.2
+        && ClipThumbSurfaceSamples >= 2 && ClipGloveClearanceSamples.Num() >= ClipPhaseSamples[2]
+        && ClipMaxThumbGap <= 0.5 && ClipMaxThumbPenetration <= 0.2
+        && ClipMaxThumbTipBend <= 45.0
         && ClipPhaseSamples[3] > 0 && ClipFinalGateSeparation <= 0.1
         && bClipProbeStartedAttached != bAttached;
     TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
@@ -1177,6 +1346,7 @@ bool AFerrataPlaytest::CompleteClipProbe()
     Check->SetNumberField(TEXT("generatedGatePoseSamples"), ClipGateGeometrySamples);
     Check->SetNumberField(TEXT("maxThumbPadSurfaceGapCm"), ClipMaxThumbGap);
     Check->SetNumberField(TEXT("maxSampledThumbPadPenetrationCm"), ClipMaxThumbPenetration);
+    Check->SetNumberField(TEXT("maxThumbTipBendFromRestDegrees"), ClipMaxThumbTipBend);
     Check->SetNumberField(TEXT("maxClipRelativeThumbVertexStepCm"),ClipMaxThumbLocalStep);
     Check->SetNumberField(TEXT("maxClipRelativeThumbVertexSpeedCmPerSecond"),ClipMaxThumbLocalSpeed);
     Check->SetNumberField(TEXT("thumbContinuityIntervals"),ClipThumbContinuitySamples);
@@ -1184,6 +1354,7 @@ bool AFerrataPlaytest::CompleteClipProbe()
     Check->SetNumberField(TEXT("thumbSurfacePoseSamples"), ClipThumbSurfaceSamples);
     Check->SetNumberField(TEXT("thumbPadTriangleCount"), ClipThumbPatchTriangles);
     Check->SetArrayField(TEXT("thumbPoseDiagnostics"),ClipThumbPoseDiagnostics);
+    Check->SetArrayField(TEXT("gloveClearanceSamples"), ClipGloveClearanceSamples);
     if (ClipWorstThumbPose) Check->SetObjectField(TEXT("thumbWorstGapPose"),ClipWorstThumbPose);
     Check->SetStringField(TEXT("thumbPatchSelection"), TEXT("Imported LOD0: thumb3 weight >= .5, distal segment fraction .25 to 1.25, reference normal facing the palm; no synthetic contact vertices."));
     Check->SetNumberField(TEXT("carryTravelCm"), ClipCarryTravel);
@@ -1191,7 +1362,8 @@ bool AFerrataPlaytest::CompleteClipProbe()
     Check->SetStringField(TEXT("limitation"), TEXT("Knuckle/spine and generated-gate checks plus selective UE CPU-skinned thumb-pad triangles versus generated sleeve triangles. Gap is triangle-to-triangle. Penetration samples pad vertices, edge midpoints and triangle centers against the sleeve radius."));
     MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
     bClipProbeActive = false;
-    if (!bValid)
+    bClipProbesPassed &= bValid;
+    if (!bValid && !bDetailedClipClearance)
     {
         // Preserve the failed measured result, then replay visually without collecting more quantitative samples.
         ClipFailureMessage = FString::Printf(TEXT("Clip visual contact/continuity check failed: %s"), *ClipProbeName);
@@ -1497,8 +1669,9 @@ void AFerrataPlaytest::DriveMovement()
     {
         if (!CheckSettledHands(TEXT("clip_right_visual_pass_return_to_rung"))) return;
         const auto& State = Pawn->Simulation().State();
-        Finish(State.row == EarlyVisibilityRow-1 && State.lean == 0 && State.falls == 0 && Pawn->Simulation().AttachedCount() == 2,
-            TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, queued clipping during movement and both gloves' carry contact."));
+        Finish(bClipProbesPassed && State.row == EarlyVisibilityRow-1 && State.lean == 0 && State.falls == 0 && Pawn->Simulation().AttachedCount() == 2,
+            bClipProbesPassed ? TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, queued clipping during movement and both gloves' carry contact.")
+                : TEXT("One or more measured glove transfers failed contact or continuity."));
     }
 }
 
@@ -3096,10 +3269,103 @@ void AFerrataPlaytest::DriveWetReach()
         TEXT("Mapped gamepad inputs verified wet grip loss, a recoverable clipped arrest and a later unclipped fall to terrain impact."));
 }
 
+void AFerrataPlaytest::DriveClipWeight()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0 || State.row > 2)
+    { Finish(false, TEXT("The clip weight replay requires a rested stance on the first cable.")); return; }
+    if (State.row < 2)
+    {
+        MoveAlongRoute(TEXT("climb_to_check_clip_weight"));
+        return;
+    }
+
+    switch (ScenarioStep)
+    {
+    case 0:
+        Input(TEXT("inspect_weighted_clips"), &AFerrataPawn::InspectGear);
+        NextActionAt = Now + 1.5;
+        break;
+    case 1:
+        {
+            const FFerrataCableSpan* Span = Pawn->Environment ? Pawn->Environment->GetCableSpan(State.clips[0]) : nullptr;
+            if (!Span || Sim.AttachedCount() != 2 || State.clips[0] != State.clips[1])
+            { Finish(false, TEXT("Both clips must sit on the first wire span.")); return; }
+            Record(TEXT("seated_clip_weight"));
+            const auto Entry = Actions.Last()->AsObject();
+            bSettledClipWeightPassed = true;
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const FTransform Clip = Pawn->GetClipWorldPose(Side);
+                const double Drop = Pawn->GetHarnessPin(Side).Z - Clip.GetLocation().Z;
+                const FFerrataClipPassagePose Closed{Clip, 0.0, false, true};
+                double Gap = TNumericLimits<double>::Max();
+                FVector Start = Span->Start;
+                for (int32 Piece = 1; Piece <= FFerrataCableSpan::Pieces; ++Piece)
+                {
+                    const FVector End = Span->Sample(static_cast<double>(Piece) / FFerrataCableSpan::Pieces);
+                    Gap = FMath::Min(Gap, FerrataCarabiner::MeasureWireGap(Closed, Start, End, Span->RadiusCm));
+                    Start = End;
+                }
+                Entry->SetNumberField(Side == 0 ? TEXT("leftWireGapCm") : TEXT("rightWireGapCm"), Gap);
+                Entry->SetNumberField(Side == 0 ? TEXT("leftBelowHarnessCm") : TEXT("rightBelowHarnessCm"), Drop);
+                bSettledClipWeightPassed &= Drop > 1.0 && Gap >= -0.025 && Gap <= 0.035;
+            }
+            Entry->SetBoolField(TEXT("passed"), bSettledClipWeightPassed);
+            Capture(TEXT("04_weighted_clips_on_wire"));
+            break;
+        }
+    case 2:
+        if (!RequestClipTransfer(TEXT("release_left_clip_to_lanyard"), 0)) return;
+        break;
+    case 3:
+        if (HasPendingClipTransfers()) return;
+        if (State.clips[0] >= 0 || State.clips[1] < 0)
+        { Finish(false, TEXT("The left clip must finish releasing while the right clip protects the stance.")); return; }
+        NextActionAt = Now + 1.5;
+        break;
+    case 4:
+        {
+            const FTransform Clip = Pawn->GetClipWorldPose(0);
+            const FVector Pin = Pawn->GetHarnessPin(0);
+            const FVector Eye = Clip.TransformPosition(FFerrataLanyard::HookEye());
+            const double Drop = Pin.Z - Eye.Z;
+            const double Slack = Pawn->Lanyards[0].GetRopeLength() - FVector::Distance(Pin, Eye);
+            const double Down = -Clip.GetUnitAxis(EAxis::Z).Z;
+            const bool bHanging = Drop > 38.0 && Down > 0.90 && FMath::Abs(Slack) <= 0.75;
+            Record(TEXT("released_clip_weight"));
+            const auto Entry = Actions.Last()->AsObject();
+            Entry->SetNumberField(TEXT("eyeBelowHarnessCm"), Drop);
+            Entry->SetNumberField(TEXT("clipDownAlignment"), Down);
+            Entry->SetNumberField(TEXT("settledLanyardSlackCm"), Slack);
+            Entry->SetBoolField(TEXT("passed"), bHanging);
+            bSettledClipWeightPassed &= bHanging;
+            Capture(TEXT("05_weighted_clip_on_lanyard"));
+            break;
+        }
+    case 5:
+        if (!RequestClipTransfer(TEXT("reattach_left_clip"), 0)) return;
+        break;
+    default:
+        if (HasPendingClipTransfers()) return;
+        Finish(bSettledClipWeightPassed && Sim.AttachedCount() == 2,
+            bSettledClipWeightPassed ? TEXT("Clips settled below the harness against the wire, and the released clip loaded its lanyard.")
+                : TEXT("The settled clip measurements show a wire gap, a high seat or excess lanyard slack."));
+        return;
+    }
+    ++ScenarioStep;
+}
+
 void AFerrataPlaytest::DriveClimb()
 {
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
+    if (Scenario == TEXT("clip-weight"))
+    {
+        DriveClipWeight();
+        return;
+    }
     if (Scenario == TEXT("hardware"))
     {
         if (Pawn->FittedHardware.Staples.IsEmpty() || Pawn->FittedHardware.Anchors.IsEmpty())
@@ -3689,19 +3955,12 @@ void AFerrataPlaytest::SampleLanyards()
     bool bSeated[2]={false,false};
     for (int32 Side=0; Side<2; ++Side)
     {
-        UProceduralMeshComponent* Mesh=Pawn->Tethers[Side].Get();
-        const FProcMeshSection* Rope=Mesh->GetProcMeshSection(0);
-        constexpr int32 RingSize=10;
-        if (!Rope || Rope->ProcVertexBuffer.Num()!=FFerrataLanyard::RopePointCount*RingSize)
-        { LanyardSamples.bFinite=false; continue; }
         FVector Points[FFerrataLanyard::RopePointCount];
+        if (!ReadTubeCenters(*Pawn->Tethers[Side], 0, Points))
+        { LanyardSamples.bFinite=false; continue; }
         double Length=0;
         for (int32 Ring=0; Ring<FFerrataLanyard::RopePointCount; ++Ring)
         {
-            FVector Center=FVector::ZeroVector;
-            for (int32 V=0; V<RingSize; ++V)
-                Center+=FVector(Rope->ProcVertexBuffer[Ring*RingSize+V].Position);
-            Points[Ring]=Mesh->GetComponentTransform().TransformPosition(Center/RingSize);
             LanyardSamples.bFinite &= !Points[Ring].ContainsNaN();
             if (Ring>0) Length+=FVector::Distance(Points[Ring-1],Points[Ring]);
         }
@@ -3729,6 +3988,9 @@ void AFerrataPlaytest::SampleLanyards()
         if (Span)
         {
             ++LanyardSamples.Attached;
+            if (Scenario == TEXT("clip-weight"))
+                LanyardSamples.MaxSeatedRopeClipDepth = FMath::Max(LanyardSamples.MaxSeatedRopeClipDepth,
+                    LanyardClipPenetration(Points, Hook));
             const FVector Pivot=Span->Sample(Solver.GetCableAlpha());
             CableDistances[Side]=Solver.GetCableDistance();
             bSeated[Side]=true;
@@ -3747,6 +4009,8 @@ void AFerrataPlaytest::SampleLanyards()
                 ++LanyardSamples.Loaded;
                 LanyardSamples.MaxLoadedChord=FMath::Max(LanyardSamples.MaxLoadedChord,Chord);
                 LanyardSamples.MinLoadedSlack=FMath::Min(LanyardSamples.MinLoadedSlack,Length-Chord);
+                LanyardSamples.MaxArrestedRopeClipDepth = FMath::Max(LanyardSamples.MaxArrestedRopeClipDepth,
+                    LanyardClipPenetration(Points, Hook));
             }
         }
         else if (State.clips[Side]<0)
@@ -3768,7 +4032,7 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     RestorePlayerView();
     bFinished = true;
     const bool bWetReach=Scenario==TEXT("socueva-wet") || Scenario==TEXT("penarruscos-wet");
-    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent")
+    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent") || Scenario==TEXT("clip-weight")
         || Scenario==TEXT("transfer") || Scenario==TEXT("pandillo") || Scenario==TEXT("sorrosal") || Scenario==TEXT("sorrosal-section")
         || bWetReach;
     const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer") || Scenario==TEXT("valdeon-falls")
@@ -3777,12 +4041,14 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
         && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9 && LanyardSamples.MinAnchorGap>=10
         && LanyardSamples.MaxRopeOverstretch<0.11
+        && (Scenario != TEXT("clip-weight") || LanyardSamples.MaxSeatedRopeClipDepth <= 0.1)
         && (!bExpectTraverse || (bTraverseCaptured && LanyardSamples.MaxTraverseDistance-LanyardSamples.MinTraverseDistance>100))
         && (!bExpectFree || (LanyardSamples.HangingFree>0 && LanyardSamples.MaxFreeDrop>30
                             && LanyardSamples.Releases>0 && LanyardSamples.MaxReleaseStep<12))
-        && (!bExpectLoaded || (LanyardSamples.Loaded>0 && LanyardSamples.MinLoadedSlack<3));
+        && (!bExpectLoaded || (LanyardSamples.Loaded>0 && LanyardSamples.MinLoadedSlack<3 && LanyardSamples.MaxArrestedRopeClipDepth<=0.1));
     bPassed = bSuccess && bLanyardPass;
-    ResultMessage = bSuccess && !bLanyardPass ? TEXT("Rendered lanyard geometry did not meet its cable, end connection, free-hang or loaded checks.") : Message;
+    ResultMessage = bSuccess && !bLanyardPass
+        ? TEXT("Rendered lanyard geometry failed a cable, connection, free hang, loaded length or clip clearance check.") : Message;
     FinishedAt = Now;
     Record(bPassed ? TEXT("scenario_passed") : TEXT("scenario_failed"));
     Capture(TEXT("05_result"));
@@ -3817,6 +4083,10 @@ void AFerrataPlaytest::WriteResultAndExit()
     Lanyard->SetNumberField(TEXT("maxRopeArcVsTargetErrorCm"),LanyardSamples.MaxRopeLengthError);
     Lanyard->SetNumberField(TEXT("maxRopeOvershootCm"),LanyardSamples.MaxRopeOverstretch);
     Lanyard->SetNumberField(TEXT("maxArrestedChordCm"),LanyardSamples.MaxLoadedChord);
+    if (Scenario == TEXT("clip-weight"))
+        Lanyard->SetNumberField(TEXT("maxSeatedRopeOverlapWithOwnClipCm"), LanyardSamples.MaxSeatedRopeClipDepth);
+    if (LanyardSamples.Loaded>0)
+        Lanyard->SetNumberField(TEXT("maxArrestedRopeOverlapWithOwnClipCm"), LanyardSamples.MaxArrestedRopeClipDepth);
     if (LanyardSamples.Attached>0)
         Lanyard->SetNumberField(TEXT("minClipAnchorGapCm"),LanyardSamples.MinAnchorGap);
     Lanyard->SetNumberField(TEXT("releasePoseSamples"),LanyardSamples.Releases);

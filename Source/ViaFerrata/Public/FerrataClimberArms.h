@@ -12,6 +12,7 @@ struct FFerrataThumbGate
     FVector Start = FVector::ZeroVector;
     FVector End = FVector::ZeroVector;
     float Radius = 0.75f;
+    float OpenDegrees = 0.f;
 };
 
 struct FFerrataThumbDiagnostic
@@ -45,6 +46,7 @@ public:
                     const FVector& HarnessCenter, const FQuat& BodyFacing);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
+    bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles);
 private:
     struct FSkinInfluence { int32 Bone; FVector BoneLocalPosition; double Weight; };
     struct FClothesVertex
@@ -87,6 +89,8 @@ private:
     struct FPadVertex { int32 RenderIndex; FVector ReferencePosition; TArray<FSkinInfluence> Influences; };
     TArray<FPadVertex> ThumbPads[2];
     TArray<FIntVector> ThumbPadTriangles[2];
+    TArray<int32> GloveVertices[2];
+    TArray<FIntVector> GloveTriangles[2];
     FIntVector ThumbContactTriangle[2];
     double ThumbFitAngles[2][4] = {{0,0,0,0}, {0,0,0,0}};
     FVector ThumbGateTargets[2] = {FVector::ZeroVector,FVector::ZeroVector};
@@ -101,7 +105,7 @@ private:
     void AimBone(int32 Index, int32 Child, const FVector& Direction);
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
                  const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw);
-    void CacheThumbPads();
+    void CacheHandSurfaces();
     FVector SkinPadVertex(int32 Side, int32 Index) const;
-    void FitThumbToGate(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
+    void PoseClipThumb(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
 };

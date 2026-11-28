@@ -69,6 +69,7 @@ private:
     double PriorOverhangGrip = 0.0;
     bool bSocuevaWalkHeld = false;
     bool bPenarruscosLockVerified = false;
+    bool bSettledClipWeightPassed = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -81,6 +82,7 @@ private:
         double MinSameCableSpacing = TNumericLimits<double>::Max();
         double MinTraverseDistance = TNumericLimits<double>::Max(), MaxTraverseDistance = 0;
         double MinLoadedSlack = TNumericLimits<double>::Max();
+        double MaxSeatedRopeClipDepth = 0, MaxArrestedRopeClipDepth = 0;
         bool bFinite = true;
     } LanyardSamples;
     uint32 LanyardPoseVersion = 0;
@@ -135,17 +137,20 @@ private:
     double ClipContactError = 0, ClipSupportError = 0, ClipMaxGateAngle = 0, ClipCarryTravel = 0;
     double ClipMaxGateSeparation = 0, ClipFinalGateSeparation = 0;
     int32 ClipGateGeometrySamples = 0;
-    double ClipMaxThumbGap = 0, ClipMaxThumbPenetration = 0;
+    double ClipMaxThumbGap = 0, ClipMaxThumbPenetration = 0, ClipMaxThumbTipBend = 0;
     TArray<FVector> ClipPreviousThumbLocal;
     double ClipPreviousThumbElapsed = 0, ClipMaxThumbLocalStep = 0, ClipMaxThumbLocalSpeed = 0;
     int32 ClipThumbContinuitySamples = 0;
     int32 ClipThumbSurfaceSamples = 0, ClipThumbPatchTriangles = 0;
     TArray<TSharedPtr<FJsonValue>> ClipThumbPoseDiagnostics;
+    TArray<TSharedPtr<FJsonValue>> ClipGloveClearanceSamples;
     TSharedPtr<FJsonObject> ClipWorstThumbPose;
     int32 ClipFailureVisualStep = 0;
     FString ClipFailureMessage;
     bool bClipOtherAttached = true;
     bool bClipProbeStartedAttached = false;
+    bool bDetailedClipClearance = false;
+    bool bClipProbesPassed = true;
 
     enum class ETransferReplayStep : uint8
     {
@@ -186,6 +191,7 @@ private:
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
     void DriveClimb();
+    void DriveClipWeight();
     void DriveCampaign();
     void DriveSorrosal();
     void DriveValdeon();
@@ -208,6 +214,7 @@ private:
     bool CheckSettledHands(const TCHAR* Name);
     void BeginClipProbe(const TCHAR* Name, int32 Index = 0);
     void SampleClipProbe(float DeltaSeconds);
+    void SampleGloveClearance(int32 Phase);
     bool CompleteClipProbe();
     bool CheckNeutralRungVisibility(const TCHAR* Name);
     double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;
