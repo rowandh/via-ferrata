@@ -2,6 +2,7 @@
 #include "FerrataCarabiner.h"
 #include "FerrataClimberArms.h"
 #include "FerrataEnvironment.h"
+#include "FerrataHarness.h"
 #include "FerrataScannedCliff.h"
 #include "FerrataSave.h"
 #include "FerrataPlaytest.h"
@@ -37,8 +38,8 @@ vf::AttemptCondition ConditionForAttempt()
         if (Scenario.Equals(TEXT("rockfall"), ESearchCase::IgnoreCase)) return Condition::Rockfall;
         if (Scenario.Equals(TEXT("insects"), ESearchCase::IgnoreCase)) return Condition::Insects;
         if (Scenario.Equals(TEXT("wet"), ESearchCase::IgnoreCase)) return Condition::Wet;
-        return Condition::Calm;
         if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
+        return Condition::Calm;
     }
     return vf::ClimbSimulation::SelectCondition(static_cast<std::uint32_t>(FMath::Rand()));
 }
@@ -141,6 +142,8 @@ AFerrataPawn::AFerrataPawn()
     Camera->SetRelativeLocation(ClimbingEyeOffset);
     ClimberArms = CreateDefaultSubobject<UFerrataClimberArms>(TEXT("ClimberArms"));
     ClimberArms->SetupAttachment(RootComponent);
+    Harness = CreateDefaultSubobject<UFerrataHarness>(TEXT("ClimberHarness"));
+    Harness->SetupAttachment(RootComponent);
     for(int32 I=0;I<2;++I)
     {
         auto* ClipMesh = CreateDefaultSubobject<UProceduralMeshComponent>(*FString::Printf(TEXT("Carabiner%d"),I));
@@ -377,6 +380,7 @@ void AFerrataPawn::StartClimb()
     bInspectGear=false; bViewVista=false;
     PreviousPhase=vf::ClimbPhase::Climbing;
     TraverseLean=0;
+    HeadPeek=FVector::ZeroVector;
     CameraPosition=HoldStance(*Climb.GetHold(0))+ClimbingEyeOffset;
     if (!FittedStances.IsEmpty()) CameraPosition = KeepHarnessClear(CameraPosition);
     FocusRoute(false);
@@ -394,7 +398,7 @@ void AFerrataPawn::LookHorizontal(float Value)
 {
     if((!bPlaytest || bReplayLookInput) && Screen==EFerrataScreen::Climbing && !FMath::IsNearlyZero(Value))
     {
-        if(bBlendLookPreset) { LookYaw=Camera->GetComponentRotation().Yaw; LookPitch=FMath::Clamp(Camera->GetComponentRotation().Pitch+12.f*FaceTuck,-80.f,80.f); }
+        if(bBlendLookPreset || bInspectGear) { LookYaw=Camera->GetComponentRotation().Yaw; LookPitch=FMath::Clamp(Camera->GetComponentRotation().Pitch+12.f*FaceTuck,-80.f,80.f); }
         bBlendLookPreset=false; bInspectGear=false; bViewVista=false;
         bFollowRouteView=false;
         LookYaw=FMath::Clamp(LookYaw+Value*LookSensitivity,-165.0f,165.0f);
@@ -538,8 +542,19 @@ void AFerrataPawn::InspectGear()
 {
     if(Screen!=EFerrataScreen::Climbing) return;
     bInspectGear=!bInspectGear; bViewVista=false;
-    if (bInspectGear) { bFollowRouteView=false; SetLookPreset(6,-22); }
+    if (bInspectGear) bFollowRouteView=false;
     else FocusRoute();
+}
+
+FRotator AFerrataPawn::GearView(const FVector& Eye) const
+{
+    const FVector Left = Gear[0]->GetComponentLocation();
+    const FVector Right = Gear[1]->GetComponentLocation();
+    const FVector Midpoint = (Left + Right) * 0.5;
+    // Keep both clips in view at rest and center the gate the glove is using.
+    const FVector Center = ClipTransfer.Hand == INDEX_NONE ? Midpoint
+        : FMath::Lerp(Midpoint, Gear[ClipTransfer.Hand]->GetComponentLocation(), 0.75);
+    return (Center - Eye).Rotation();
 }
 void AFerrataPawn::ViewVista()
 {
@@ -552,7 +567,7 @@ void AFerrataPawn::LookVertical(float Value)
 {
     if((!bPlaytest || bReplayLookInput) && Screen==EFerrataScreen::Climbing && !FMath::IsNearlyZero(Value))
     {
-        if(bBlendLookPreset) { LookYaw=Camera->GetComponentRotation().Yaw; LookPitch=FMath::Clamp(Camera->GetComponentRotation().Pitch+12.f*FaceTuck,-80.f,80.f); }
+        if(bBlendLookPreset || bInspectGear) { LookYaw=Camera->GetComponentRotation().Yaw; LookPitch=FMath::Clamp(Camera->GetComponentRotation().Pitch+12.f*FaceTuck,-80.f,80.f); }
         bBlendLookPreset=false; bInspectGear=false; bViewVista=false;
         bFollowRouteView=false;
         LookPitch=FMath::Clamp(LookPitch-Value*LookSensitivity,-80.0f,80.0f);
@@ -602,6 +617,7 @@ void AFerrataPawn::Tick(float Dt)
     const FVector Position=Hold?Point(Hold->position):FVector::ZeroVector;
     bool bMenu=Screen==EFerrataScreen::Region || Screen==EFerrataScreen::Courses;
     const bool bPaused=Screen==EFerrataScreen::Paused;
+    const double Tremor = !bMenu ? Climb.TremorStrength() : 0.0;
     if(!bPaused)
     {
         FVector Target=HoldStance(*Hold)+ClimbingEyeOffset
@@ -617,7 +633,6 @@ void AFerrataPawn::Tick(float Dt)
             {
                 Climb.ReportGroundImpact(FMath::Max(0.0, Position.Z - 150.0 - Impact.ImpactPoint.Z));
                 Target.Z = Impact.ImpactPoint.Z+EyeToFeet.Z;
-    const double Tremor = !bMenu ? Climb.TremorStrength() : 0.0;
                 CameraPosition = Target;
             }
         }
@@ -626,14 +641,40 @@ void AFerrataPawn::Tick(float Dt)
             CameraPosition = KeepHarnessClear(CameraPosition);
         float Sway=bCameraSway?FMath::Sin(S.elapsed*1.7)*0.15f+FMath::Sin(S.elapsed*14)*StepAnimation*0.5f:0;
         float Roll=bCameraSway && S.phase==vf::ClimbPhase::Arrested?FMath::Sin(S.elapsed*2)*2:0;
+        if (bCameraSway)
+        {
+            Sway += Tremor * 0.85 * FMath::Sin(S.elapsed * 46);
+            Roll += Tremor * 1.4 * FMath::Sin(S.elapsed * 31);
+        }
         FaceTuck=FMath::FInterpTo(FaceTuck,!bMenu && S.hazard==vf::HazardKind::Insects && S.braced?1.f:0.f,Dt,8.f);
         // A climber leans chest and head toward bare rock while the harness stays at the feet's stance.
         TraverseLean=FMath::FInterpTo(TraverseLean,bMenu?0.f:GetTraverseLean(),Dt,9.f);
-        Camera->SetWorldLocation(CameraPosition+FVector(TraverseLean,0,0));
-        const float TargetFov=!bMenu && bFollowRouteView && S.phase==vf::ClimbPhase::Climbing?RouteFov:BaseViewFov;
+        const bool bGearView = Screen == EFerrataScreen::Climbing && bInspectGear
+            && (S.phase == vf::ClimbPhase::Climbing || S.phase == vf::ClimbPhase::Arrested);
+        FVector Eye = CameraPosition + FVector(TraverseLean, 0, 0);
+        const FVector TargetPeek = bGearView ? FVector(18, ClipTransfer.Hand == 1 ? 10 : -10, 0) : FVector::ZeroVector;
+        HeadPeek = bMenu ? FVector::ZeroVector : FMath::VInterpTo(HeadPeek, TargetPeek, Dt, 9.f);
+        if (!HeadPeek.IsNearlyZero())
+        {
+            FHitResult Hit;
+            const FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataGearPeek), true, this);
+            const bool bBlocked = GetWorld()->SweepSingleByChannel(Hit, Eye, Eye + HeadPeek,
+                FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(10), Query);
+            Eye += bBlocked ? HeadPeek.GetClampedToMaxSize(FMath::Max(0.0, Hit.Distance - 0.5)) : HeadPeek;
+        }
+        Camera->SetWorldLocation(Eye);
+        if (bGearView)
+        {
+            const FRotator Focus = GearView(Eye);
+            LookYaw = Focus.Yaw;
+            LookPitch = Focus.Pitch;
+        }
+        float TargetFov = BaseViewFov;
+        if (bGearView) TargetFov = 68.f;
+        else if (!bMenu && bFollowRouteView && S.phase == vf::ClimbPhase::Climbing) TargetFov = RouteFov;
         Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,TargetFov,Dt,9.f));
         const FRotator DesiredView=bMenu?FRotator(-7,155,0):FRotator(FMath::Clamp(LookPitch+Sway-12.f*FaceTuck,-80.f,80.f),LookYaw,Roll);
-        const FRotator View=bBlendLookPreset && !bMenu?FMath::RInterpTo(Camera->GetComponentRotation(),DesiredView,Dt,12):DesiredView;
+        const FRotator View=(bBlendLookPreset || bGearView) && !bMenu?FMath::RInterpTo(Camera->GetComponentRotation(),DesiredView,Dt,12):DesiredView;
         Camera->SetWorldRotation(View);
         if(bBlendLookPreset && View.Equals(DesiredView,0.15f)) bBlendLookPreset=false;
         StepAnimation=FMath::Max(0.0f,StepAnimation-Dt*3);
@@ -641,12 +682,9 @@ void AFerrataPawn::Tick(float Dt)
     }
     for(const auto& M:Gear) M->SetVisibility(!bMenu);
     for(const auto& M:Tethers) M->SetVisibility(!bMenu);
-        if (bCameraSway)
-        {
-            Sway += Tremor * 0.85 * FMath::Sin(S.elapsed * 46);
-            Roll += Tremor * 1.4 * FMath::Sin(S.elapsed * 31);
-        }
-    ClimberArms->SetVisibility(!bMenu && S.phase!=vf::ClimbPhase::Dead);
+    const bool bClimberVisible = !bMenu && S.phase != vf::ClimbPhase::Dead;
+    ClimberArms->SetClimberVisible(bClimberVisible);
+    Harness->SetVisibility(bClimberVisible && ClimberArms->GetClothesMesh());
     if(Environment)
     {
         Environment->SetActorTickEnabled(!bPaused);
@@ -675,7 +713,7 @@ void AFerrataPawn::CreateGear()
 {
     auto* Steel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Steel.M_Steel"));
     RopeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Rope.M_Rope"));
-    ClimberArms->InitializeArms();
+    ClimberArms->InitializeArms(ScannedCliff.Get());
     for(int32 I=0;I<2;++I)
     {
         MakeCarabiner(Gear[I]);
@@ -980,12 +1018,16 @@ void AFerrataPawn::UpdateGear(float Dt)
     if (State.phase == vf::ClimbPhase::Climbing) StartQueuedClip();
 
     const bool bHanging = State.phase == vf::ClimbPhase::Falling || State.phase == vf::ClimbPhase::Arrested;
-    const FVector HarnessCenter = (GetHarnessPin(0) + GetHarnessPin(1)) * 0.5;
+    const bool bClimberVisible = Screen != EFerrataScreen::Region && Screen != EFerrataScreen::Courses
+        && State.phase != vf::ClimbPhase::Dead;
+    const FVector Pins[2] = {GetHarnessPin(0), GetHarnessPin(1)};
+    const FVector HarnessCenter = (Pins[0] + Pins[1]) * 0.5;
+    Harness->UpdatePose(Pins[0], Pins[1], bClimberVisible && ClimberArms->GetClothesMesh());
     FVector Targets[2];
     FFerrataThumbGate ThumbGates[2];
     for (int32 Hand = 0; Hand < 2; ++Hand)
     {
-        const FVector Pin = GetHarnessPin(Hand);
+        const FVector& Pin = Pins[Hand];
         const int32 PreviousSpan = State.clips[Hand];
         FVector HandTarget;
         const FTransform Pose = PoseClip(Hand, PoseDt, HarnessCenter, bHanging, HandTarget);
@@ -1009,12 +1051,11 @@ void AFerrataPawn::UpdateGear(float Dt)
             OnClipChanged(Hand, bAttached);
         }
     }
-    ClimberArms->UpdatePose(Camera->GetComponentLocation(), Targets[0], Targets[1],
-        ClipGripBlend[0], ClipGripBlend[1], bHanging,
-        Screen != EFerrataScreen::Region && Screen != EFerrataScreen::Courses && State.phase != vf::ClimbPhase::Dead,
+    ClimberArms->UpdatePose(CameraPosition + FVector(TraverseLean, 0, 0), Targets[0], Targets[1],
+        ClipGripBlend[0], ClipGripBlend[1], bHanging, bClimberVisible,
         HandRelease[0] * (1 - ClipGripBlend[0]), HandRelease[1] * (1 - ClipGripBlend[1]),
         Gear[0]->GetComponentQuat(), Gear[1]->GetComponentQuat(), ThumbGates[0], ThumbGates[1],
-        HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1]);
+        HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1], HarnessCenter);
     ++GearPoseVersion;
 }
 
@@ -1027,6 +1068,7 @@ void AFerrataPawn::TickSound()
     const float BuzzLevel=Screen==EFerrataScreen::Climbing && Climb.State().hazard==vf::HazardKind::Insects
         ? (Climb.State().braced?0.004f:0.009f) : 0.0f;
     const float RainLevel=Screen==EFerrataScreen::Climbing && Climb.State().condition==vf::AttemptCondition::Wet?0.022f:0.0f;
+    const double RumbleLevel = Screen == EFerrataScreen::Climbing ? Climb.TremorStrength() * 0.23 : 0.0;
     if(Screen!=EFerrataScreen::Climbing) Level*=0.5f;
     float Low=0;
     for(auto& Sample:PCM)
@@ -1059,4 +1101,3 @@ void AFerrataPawn::PlayClick(bool bAttached)
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*sizeof(int16));
     UGameplayStatics::SpawnSound2D(this,Wave,0.45f);
 }
-    const double RumbleLevel = Screen == EFerrataScreen::Climbing ? Climb.TremorStrength() * 0.23 : 0.0;

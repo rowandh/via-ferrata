@@ -3,6 +3,7 @@
 #include "FerrataPawn.h"
 #include "FerrataClimberArms.h"
 #include "FerrataEnvironment.h"
+#include "FerrataHarness.h"
 #include "FerrataScannedCliff.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
@@ -36,6 +37,28 @@ constexpr int32 ProtectedReleaseRow = vf::ClimbSimulation::AnchorPoints[1]-1;
 constexpr int32 EarlyVisibilityRow = ProtectedReleaseRow;
 constexpr double CanopyWarmupSeconds = 2.0;
 constexpr double CanopySamplingSeconds = 8.0;
+
+bool MeshBlocksSight(UProceduralMeshComponent* Mesh, const FVector& Eye, const FVector& Target)
+{
+    if (!Mesh || !Mesh->IsVisible()) return false;
+    const FTransform ToWorld = Mesh->GetComponentTransform();
+    const FVector From = ToWorld.InverseTransformPosition(Eye);
+    const FVector To = ToWorld.InverseTransformPosition(Target);
+    for (int32 Index = 0; Index < Mesh->GetNumSections(); ++Index)
+    {
+        const FProcMeshSection* Section = Mesh->GetProcMeshSection(Index);
+        if (!Section || !Section->bSectionVisible) continue;
+        const auto& V = Section->ProcVertexBuffer;
+        const auto& T = Section->ProcIndexBuffer;
+        for (int32 I = 0; I < T.Num(); I += 3)
+        {
+            FVector Point, Normal;
+            if (FMath::SegmentTriangleIntersection(From, To, V[T[I]].Position, V[T[I+1]].Position, V[T[I+2]].Position, Point, Normal))
+                return true;
+        }
+    }
+    return false;
+}
 
 TSharedRef<FJsonObject> IntervalStatistics(const TArray<double>& Intervals)
 {
@@ -1403,40 +1426,41 @@ bool AFerrataPlaytest::CheckInsectVisual(bool bActive)
     return true;
 }
 
-void AFerrataPlaytest::CaptureTransferGate(const FVector& AperturePoint)
+void AFerrataPlaytest::CaptureTransferGate(int32 Side, const FVector& AperturePoint)
 {
     APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
-    const UCameraComponent* PlayerCamera = Pawn->FindComponentByClass<UCameraComponent>();
-    if (!Controller || !PlayerCamera)
-    { Record(TEXT("gate_capture_camera_unavailable")); return; }
-    constexpr float ReviewFov = 45;
-    const FVector Eye = PlayerCamera->GetComponentLocation();
-    const FRotator Aim = (AperturePoint-Eye).Rotation();
-    FActorSpawnParameters Params;
-    Params.Owner = this;
-    Params.ObjectFlags |= RF_Transient;
-    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-    VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(Eye,Aim,Params);
-    if (!VisualReviewCamera)
-    { Record(TEXT("gate_capture_camera_unavailable")); return; }
-    UCameraComponent* ReviewCamera = VisualReviewCamera->GetCameraComponent();
-    ReviewCamera->SetFieldOfView(ReviewFov);
-    ReviewCamera->SetAspectRatio(PlayerCamera->AspectRatio);
-    ReviewCamera->bConstrainAspectRatio = PlayerCamera->bConstrainAspectRatio;
-    ReviewCamera->PostProcessSettings = PlayerCamera->PostProcessSettings;
-    ReviewCamera->PostProcessBlendWeight = PlayerCamera->PostProcessBlendWeight;
-    Controller->SetViewTarget(VisualReviewCamera);
-    // The aperture can close on the next frame. Update the view for this capture.
-    if (Controller->PlayerCameraManager) Controller->PlayerCameraManager->UpdateCamera(0);
-    Record(TEXT("visual_review_open_gate_from_player_eye"));
+    int32 Width = 0, Height = 0;
+    FVector2D GatePixel;
+    if (Controller) Controller->GetViewportSize(Width, Height);
+    const bool bProjected = Controller && Controller->GetViewTarget() == Pawn
+        && Pawn->bInspectGear && Width > 0 && Height > 0
+        && Controller->ProjectWorldLocationToScreen(AperturePoint, GatePixel);
+    const FVector2D GateInViewport = bProjected ? FVector2D(GatePixel.X / Width, GatePixel.Y / Height) : FVector2D(-1, -1);
+    if (!bProjected || GateInViewport.X < 0.1 || GateInViewport.X > 0.9
+        || GateInViewport.Y < 0.1 || GateInViewport.Y > 0.8)
+    {
+        Finish(false, TEXT("The ordinary gear inspection view did not frame the active gate."));
+        return;
+    }
+    const FVector Eye = Pawn->Camera->GetComponentLocation();
+    const FRotator Aim = Pawn->Camera->GetComponentRotation();
+    const bool bClothesBlock = MeshBlocksSight(Pawn->ClimberArms->GetClothesMesh(), Eye, AperturePoint);
+    const bool bHarnessBlocks = MeshBlocksSight(Pawn->Harness, Eye, AperturePoint);
+    bOpenGateVisible[Side] = !bClothesBlock && !bHarnessBlocks;
+    Record(TEXT("open_gate_framed_by_gear_inspection"));
     const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+    Entry->SetNumberField(TEXT("side"), Side);
     Entry->SetNumberField(TEXT("cameraXcm"),Eye.X);
     Entry->SetNumberField(TEXT("cameraYcm"),Eye.Y);
     Entry->SetNumberField(TEXT("cameraZcm"),Eye.Z);
     Entry->SetNumberField(TEXT("yawDegrees"),Aim.Yaw);
     Entry->SetNumberField(TEXT("pitchDegrees"),Aim.Pitch);
-    Entry->SetNumberField(TEXT("fieldOfViewDegrees"),ReviewFov);
-    Capture(TEXT("04_wire_at_open_gate"));
+    Entry->SetNumberField(TEXT("fieldOfViewDegrees"),Pawn->Camera->FieldOfView);
+    Entry->SetNumberField(TEXT("gateViewportX"),GateInViewport.X);
+    Entry->SetNumberField(TEXT("gateViewportY"),GateInViewport.Y);
+    Entry->SetBoolField(TEXT("clothesBlockGate"), bClothesBlock);
+    Entry->SetBoolField(TEXT("harnessBlocksGate"), bHarnessBlocks);
+    Capture(Side == 0 ? TEXT("04_wire_at_open_gate") : TEXT("04_right_wire_at_open_gate"));
 }
 
 void AFerrataPlaytest::SamplePhysicalTransfer()
@@ -1548,8 +1572,11 @@ void AFerrataPlaytest::SamplePhysicalTransfer()
         if (Along > 0 && Along < 1 && FMath::Abs(Axis.X) >= 0.8 && FMath::Abs(Last.GateOpening-Current.GateOpening) <= 0.1)
         {
             Transfer.CrossingClearance = CableClearanceAtGate(Mesh,Crossing,Axis);
-            if (TransferStep == ETransferReplayStep::CheckBurst && BurstCommits == 0 && Transfer.CrossingClearance > 0.025)
-                CaptureTransferGate(Clip.TransformPosition(Crossing));
+            if (TransferStep == ETransferReplayStep::CheckBurst && !Transfer.bAttaching && Transfer.CrossingClearance > 0.025)
+            {
+                CaptureTransferGate(Side, Clip.TransformPosition(Crossing));
+                if (bFinished) return;
+            }
         }
     }
     Transfer.Last = Current;
@@ -1623,12 +1650,10 @@ void AFerrataPlaytest::DriveTransferReplay()
             if (HasPendingClipTransfers()) return;
             if (BurstCommits != 4 || Sim.AttachedCount() != 2 || State.falls != 0)
             { Finish(false,TEXT("The four queued commands did not detach and reattach each clip in order.")); return; }
-            if (IsValid(VisualReviewCamera))
-            {
-                RestorePlayerView();
-                Record(TEXT("restore_player_view_after_gate_capture"));
-            }
+            if (!bOpenGateVisible[0] || !bOpenGateVisible[1])
+            { Finish(false,TEXT("Climber clothing or the harness blocked the open gate in the gear inspection view.")); return; }
             Record(TEXT("rapid_Q_Q_E_E_committed_in_order"));
+            Capture(TEXT("04_gear_at_rest"));
             TransferStep = ETransferReplayStep::DetachBoth;
             return;
 
@@ -1862,6 +1887,12 @@ void AFerrataPlaytest::DriveClimb()
             Finish(Sim.AttachedCount() > 0 && State.falls == 1, TEXT("Observed the warned hazard cause a fall and the attached lanyard arrest it."));
             return;
         }
+        if (Scenario == TEXT("tremor"))
+        {
+            Finish(ScenarioStep == 1 && bHazardObserved && State.falls == 1 && Sim.AttachedCount() == 2,
+                TEXT("The warned aftershock depleted grip and the seated clips arrested the fall."));
+            return;
+        }
         Finish(false, TEXT("Unexpected fall arrest while navigating the intended safe route."));
         return;
     }
@@ -1887,12 +1918,6 @@ void AFerrataPlaytest::DriveClimb()
     if (Scenario==TEXT("fatal") && (State.row>=vf::ClimbSimulation::FirstMissingRow-3 || ScenarioStep>0))
     {
         if (HasPendingClipTransfers()) return;
-        if (Scenario == TEXT("tremor"))
-        {
-            Finish(ScenarioStep == 1 && bHazardObserved && State.falls == 1 && Sim.AttachedCount() == 2,
-                TEXT("The warned aftershock depleted grip and the seated clips arrested the fall."));
-            return;
-        }
         if (ScenarioStep==0)
         {
             if (!RequestClipTransfer(TEXT("detach_left_clip"),0)) return;
@@ -2064,6 +2089,29 @@ void AFerrataPlaytest::DriveClimb()
     }
     if (State.hazard != vf::HazardKind::None)
     {
+        if (State.hazard == vf::HazardKind::Tremor)
+        {
+            if (Scenario != TEXT("tremor"))
+            {
+                if (!State.braced) Input(TEXT("brace_for_tremor"), &AFerrataPawn::Brace);
+                else NextActionAt = Now + 0.1;
+                return;
+            }
+            if (State.row != vf::ClimbSimulation::TremorRow)
+            { Finish(false, TEXT("The tremor started outside the authored rock stance.")); return; }
+            if (!bHazardObserved && Sim.TremorStrength() == 0)
+            {
+                bHazardObserved = true;
+                Capture(TEXT("04_tremor_warning"));
+            }
+            else if (ScenarioStep == 0 && Sim.TremorStrength() > 0.75 && Pawn->bRockfallVisualTriggered)
+            {
+                ScenarioStep = 1;
+                Capture(TEXT("04_aftershock_debris"));
+            }
+            else NextActionAt = Now + 0.1;
+            return;
+        }
         if (State.hazard == vf::HazardKind::Insects)
         {
             if (Scenario == TEXT("insects"))
@@ -2089,29 +2137,6 @@ void AFerrataPlaytest::DriveClimb()
                 Capture(TEXT("04_insect_face_tucked"));
                 InsectDefenseStep = 2;
             }
-        if (State.hazard == vf::HazardKind::Tremor)
-        {
-            if (Scenario != TEXT("tremor"))
-            {
-                if (!State.braced) Input(TEXT("brace_for_tremor"), &AFerrataPawn::Brace);
-                else NextActionAt = Now + 0.1;
-                return;
-            }
-            if (State.row != vf::ClimbSimulation::TremorRow)
-            { Finish(false, TEXT("The tremor started outside the authored rock stance.")); return; }
-            if (!bHazardObserved && Sim.TremorStrength() == 0)
-            {
-                bHazardObserved = true;
-                Capture(TEXT("04_tremor_warning"));
-            }
-            else if (ScenarioStep == 0 && Sim.TremorStrength() > 0.75 && Pawn->bRockfallVisualTriggered)
-            {
-                ScenarioStep = 1;
-                Capture(TEXT("04_aftershock_debris"));
-            }
-            else NextActionAt = Now + 0.1;
-            return;
-        }
             else NextActionAt = Now + 0.1;
             return;
         }
@@ -2443,7 +2468,7 @@ void AFerrataPlaytest::WriteResultAndExit()
         Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
         Report->SetNumberField(TEXT("queuedBurstCommitCount"),BurstCommits);
         Report->SetStringField(TEXT("transferGeometryMethod"),TEXT("The replay projects the rendered wire centreline into the plane of the actual generated gate rings. It interpolates two open poses bracketing each crossing and measures centreline-to-metal triangle distance minus the wire's enclosing radius. It separately verifies committed attachment against cable position and rendered gate closure. Clearance covers the sampled crossing, not continuous motion."));
-        Report->SetStringField(TEXT("transferVisualFraming"),TEXT("The optional close-up uses a temporary 45-degree review camera at the live player eye, aimed at the measured open aperture. The player view is restored before later commands. Geometry checks and Q/E input timing are independent of the review camera."));
+        Report->SetStringField(TEXT("transferVisualFraming"),TEXT("The public gear-inspection action aims the ordinary player camera. The replay projects the open aperture, checks the line of sight against the posed clothing and harness triangles, and captures that player view."));
     }
     TSharedRef<FJsonObject> Performance = IntervalStatistics(FrameIntervalsMs);
     Performance->SetStringField(TEXT("method"), TEXT("Raw wall-clock intervals between actor ticks while the climbing screen is active, after 3 seconds of gameplay warm-up and before scenario completion. These are not GPU render timings."));

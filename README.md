@@ -10,24 +10,25 @@ playable section. Pandillo has a native [terrain preview](research/pandillo-prev
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
-Flight Simulator 2020 is the visual reference. The soft aerial terrain and
-missing full-body art remain limiting, particularly when looking down the wall.
+Flight Simulator 2020 is the visual reference. Close ground and kit have their
+own geometry and textures. The soft aerial terrain and authored foot poses
+remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review13/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review14/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review13`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review14`.
 
-Review13 routes the wire through the open gate during each transfer. The release
-and attachment events follow the rendered gate and wire. Released clips swing
-from their lanyards. The fitted staples carry sharper raised ribs, and the wire
-rope's six outer strands wind around the core through the traverse.
+Review14 adds a waist harness, absorber pouch and clothed body with fitted
+upper sleeves. Both lanyards attach to the visible harness. The F view follows
+the clip in use and leans around the supporting arm. Contoured soil blends the
+base of the wall into the terrain. A rare tremor can tire your grip in two waves.
 [Hardware references](research/camaleno-hardware.md) · [Route spacing](research/route-layout.md)
 
 The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review13`. The scripted runs include the hardware
-close-ups, the ascent, falls before and after gate closure, and wet rock.
+`Saved/PackagedPlaytests/Review14`. The scripted runs include open-gate views
+on both sides, the ascent, falls before and after gate closure, and an aftershock.
 Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
@@ -72,10 +73,10 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | A / D | Traverse left or right where the route crosses the wall. Elsewhere, shift weight for a reach or rockfall dodge. |
 | Mouse | Look around, including down and back toward the valley |
 | Q / E | Detach or reattach the left / right carabiner |
-| Space | Brace against wind, or tuck your face during an insect swarm; hold still afterward |
+| Space | Brace against wind or shaking, or tuck your face during an insect swarm |
 | R | Recover after a protected fall arrests |
 | X | Deliberately release the hold; fatal if both clips are detached |
-| F / V | Inspect clipping gear / look toward the valley; moving ends the preset gear glance |
+| F / V | Follow the clips / look toward the valley. Climbing or manual look ends the gear view. |
 | Escape | Pause; from pause/results return to courses |
 
 Gamepad D-pad, shoulders, bottom/left face buttons, right stick and Start provide
@@ -92,10 +93,11 @@ and rest on sound steel to regain grip. You can stand and climb with both hooks
 free. An actual fall is fatal when both hooks are detached.
 
 Seventy percent of Camaleño attempts are calm. Each of the remaining attempts
-has one condition: crosswind, a rockfall, insects, or wet rock. Brace for wind,
-lean away from falling stone, and tuck your face for insects. A long reach on
-wet rock needs at least 45% grip. The climb is an authored game adaptation of
-Camaleño, with fictional equipment damage and encounters. [Route research](research/route-layout.md)
+has one condition. Wind, insects and wet rock each occur in 7.5% of attempts.
+Rockfall occurs in 6.5% and a tremor occurs in 1%. Brace through the shaking
+and the aftershock. A long reach on wet rock needs at least 45% grip. The climb
+is an authored game adaptation of Camaleño, with fictional equipment damage and
+encounters. [Route research](research/route-layout.md)
 links the first-hand and official references for the direction, traverse and rock holds.
 Q and E queue clip operations. One hand transfers its clip at a time, keeping
 the other hand on the route. Detaching takes about 0.6 seconds. Reattaching
@@ -126,6 +128,7 @@ python3 Scripts/project.py playtest --scenario loose
 python3 Scripts/project.py playtest --scenario wind
 python3 Scripts/project.py playtest --scenario rockfall
 python3 Scripts/project.py playtest --scenario insects
+python3 Scripts/project.py playtest --scenario tremor
 python3 Scripts/project.py playtest --scenario wet
 python3 Scripts/project.py playtest --scenario hardware
 

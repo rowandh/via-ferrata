@@ -9,6 +9,7 @@
 
 class UCameraComponent;
 class UFerrataClimberArms;
+class UFerrataHarness;
 class UProceduralMeshComponent;
 class UAudioComponent;
 class USoundWaveProcedural;
@@ -84,6 +85,7 @@ private:
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Gear;
     UPROPERTY() TArray<TObjectPtr<UProceduralMeshComponent>> Tethers;
     UPROPERTY() TObjectPtr<UFerrataClimberArms> ClimberArms;
+    UPROPERTY() TObjectPtr<UFerrataHarness> Harness;
     UPROPERTY() TObjectPtr<UAudioComponent> WindAudio;
     UPROPERTY() TObjectPtr<USoundWaveProcedural> WindWave;
     UPROPERTY() TObjectPtr<UMaterialInterface> RopeMaterial;
@@ -92,6 +94,7 @@ private:
     float LookPitch = -8;
     float RouteFov = 78;
     float TraverseLean = 0;
+    FVector HeadPeek = FVector::ZeroVector;
     float StepAnimation = 0;
     float FaceTuck = 0;
     enum class EClipPhase : uint8 { Reach, Carry, Return };
@@ -162,6 +165,7 @@ private:
     void LookStickVertical(float Value);
     void SetLookPreset(float Yaw, float Pitch);
     FRotator RouteView(float* RequiredFov = nullptr) const;
+    FRotator GearView(const FVector& Eye) const;
     float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
     void ApplyHardwarePlacement();

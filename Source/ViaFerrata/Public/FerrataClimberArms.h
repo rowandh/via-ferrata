@@ -4,6 +4,9 @@
 #include "Components/PoseableMeshComponent.h"
 #include "FerrataClimberArms.generated.h"
 
+class UProceduralMeshComponent;
+class AFerrataScannedCliff;
+
 struct FFerrataThumbGate
 {
     FVector Start = FVector::ZeroVector;
@@ -27,20 +30,59 @@ class VIAFERRATA_API UFerrataClimberArms : public UPoseableMeshComponent
     GENERATED_BODY()
 public:
     UFerrataClimberArms();
-    bool InitializeArms();
+    bool InitializeArms(AFerrataScannedCliff* Cliff);
+    void SetClimberVisible(bool bVisible);
+    UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
     // Grip yaw follows the staple's world angle about the upright axis in degrees.
     void UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,
                     float LeftTransfer, float RightTransfer, bool bHanging, bool bVisible,
-                    float LeftReachRelease=0, float RightReachRelease=0,
-                    const FQuat& LeftClipRotation=FQuat::Identity, const FQuat& RightClipRotation=FQuat::Identity,
-                    const FFerrataThumbGate& LeftGate=FFerrataThumbGate(), const FFerrataThumbGate& RightGate=FFerrataThumbGate(),
-                    float LeftRockBlend=0, float RightRockBlend=0, float LeftGripYaw=0, float RightGripYaw=0);
+                    float LeftReachRelease, float RightReachRelease,
+                    const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
+                    const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
+                    float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
+                    const FVector& HarnessCenter);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
 private:
-    struct FPadInfluence { int32 Bone; FVector BoneLocalPosition; double Weight; };
-    struct FPadVertex { int32 RenderIndex; FVector ReferencePosition; TArray<FPadInfluence> Influences; };
+    struct FSkinInfluence { int32 Bone; FVector BoneLocalPosition; double Weight; };
+    struct FClothesVertex
+    {
+        FVector Position;
+        FVector Normal;
+        FVector Tangent;
+        bool bFlipTangent;
+    };
+    struct FClothesSection
+    {
+        TArray<FClothesVertex> Reference;
+        TArray<FVector2D> UV;
+    };
+    struct FSleeveOpening
+    {
+        FClothesSection Ring;
+        TArray<TArray<FSkinInfluence>> RimSkin;
+        FVector IntoBody;
+    };
+    UPROPERTY(Transient) TObjectPtr<UProceduralMeshComponent> Clothes;
+    TArray<FClothesSection> ClothesSections;
+    FSleeveOpening SleeveOpenings[2];
+    struct FLegPose { double TiltDegrees = 0; double HipRetreatCm = 0; };
+    TWeakObjectPtr<AFerrataScannedCliff> ClothesCliff;
+    TArray<FVector> LegProbes[2];
+    FVector LastLegWaist = FVector::ZeroVector;
+    FLegPose LastLegPose;
+    bool bLegPoseReady = false;
+    bool bLastPoseHanging = false;
+    bool bClothesPosed = false;
+    void InitializeClothes();
+    void SampleSleeveOpenings();
+    void CacheLegProbes();
+    FLegPose ResolveLegPose(const FVector& Waist, bool bHanging);
+    void PoseClothes(const FVector& HarnessCenter, bool bHanging);
+    void PoseSleeveConnection(int32 Side, const FVector& Socket, const FVector& Waist);
+
+    struct FPadVertex { int32 RenderIndex; FVector ReferencePosition; TArray<FSkinInfluence> Influences; };
     TArray<FPadVertex> ThumbPads[2];
     TArray<FIntVector> ThumbPadTriangles[2];
     FIntVector ThumbContactTriangle[2];

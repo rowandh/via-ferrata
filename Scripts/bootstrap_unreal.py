@@ -40,6 +40,8 @@ def prepare():
     runpy.run_path(str(ROOT / "Scripts/import_vegetation.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_grass.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_arms.py"), run_name="__main__")
+    if (ROOT / "Assets/Generated/ClimberBody/body-manifest.json").is_file():
+        runpy.run_path(str(ROOT / "Scripts/import_climber_body.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/tune_clouds.py"), run_name="__main__")
     for folder in ("/Game/Maps", "/Game/Blueprints"):
         unreal.EditorAssetLibrary.make_directory(folder)

@@ -1,0 +1,19 @@
+{
+  "source": {
+    "name": "Daniel, 3D Person, Standing, casual",
+    "author": "Innerscene Corp, adapted from MakeHuman CC0 assets",
+    "page": "https://www.innerscene.com/tools/library/3d-parts/daniel-3d-person-standing-casual-f788af5a",
+    "download": "https://www.innerscene.com/api/library/daniel-3d-person-standing-casual-f788af5a/download",
+    "path": "Assets/Source/torso_donor/daniel-man.glb",
+    "sha256": "3e68ffc55382bd01e8a3ae52c3f22cdbd24d68e3e72ce6a21a5233903992d230",
+    "license": "CC0-1.0",
+    "license_url": "https://creativecommons.org/publicdomain/zero/1.0/"
+  },
+  "derivation": {
+    "prepare": "Scripts/prepare_climber_body.py",
+    "import": "Scripts/import_climber_body.py",
+    "asset": "/Game/Scans/ClimberBody/SM_ClimberBody",
+    "details": "Trimmed jacket sleeves and raised collar, added a closed liner, and retained the source trousers, shoes, fabric UVs and PBR textures. The live shoulder roots drive the chest. Sleeve joins follow the weighted perimeter of each original sleeve cap. The waist is fitted against the shared lanyard and harness attachment coordinates.",
+    "leg_motion": "The posed lower body bends toward the wall and relaxes while hanging. It can retreat and tilt outward when the scan projects underneath the hips. Foot planting is still a separate animation requirement."
+  }
+}

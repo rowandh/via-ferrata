@@ -157,6 +157,7 @@ private:
     int32 BurstCommits = 0;
     uint32 TransferPoseVersion = 0;
     bool bTrackTransfers = false, bRestartedTransferReplay = false, bReleasedProtected = false;
+    bool bOpenGateVisible[2] = {false, false};
 
     void Input(const TCHAR* Name, void (AFerrataPawn::*Command)());
     bool RequestClipTransfer(const TCHAR* Name, int32 Side);
@@ -182,7 +183,7 @@ private:
     void DriveMovement();
     void DriveTransferReplay();
     void SamplePhysicalTransfer();
-    void CaptureTransferGate(const FVector& AperturePoint);
+    void CaptureTransferGate(int32 Side, const FVector& AperturePoint);
     bool RunInputBindingChecks();
     bool CheckTransitionGeometry();
     void SampleLanyards();

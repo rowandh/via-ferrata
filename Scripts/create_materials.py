@@ -185,6 +185,30 @@ def rope_material():
     finish(mat)
 
 
+def harness_fabric_material():
+    mat = material("M_HarnessFabric")
+    if not mat:
+        return
+    uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -740, -140)
+    coordinates = unreal.CustomInput()
+    coordinates.set_editor_property("input_name", "ClothUV")
+    weave = node(mat, unreal.MaterialExpressionCustom, -470, -140,
+                 description="Fine weave for cloth measured in centimeters",
+                 output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3, inputs=[coordinates], code="""
+float2 phase = ClothUV * float2(106.81, 87.96);
+float fade = 1.0 - smoothstep(0.9, 2.9, max(fwidth(phase.x), fwidth(phase.y)));
+float warp = sin(phase.x) * (0.66 + 0.34 * cos(phase.y * 0.5));
+float weft = sin(phase.y) * (0.66 + 0.34 * cos(phase.x * 0.5));
+return normalize(float3(-0.18 * fade * float2(warp, weft), 1.0));
+""")
+    connect(uv, weave, "ClothUV")
+    output(weave, unreal.MaterialProperty.MP_NORMAL)
+    tint = node(mat, unreal.MaterialExpressionVertexColor, -470, 140)
+    output(tint, unreal.MaterialProperty.MP_BASE_COLOR)
+    output(scalar(mat, 0.81, -470, 360), unreal.MaterialProperty.MP_ROUGHNESS)
+    finish(mat)
+
+
 def mountain_material(rock, forest):
     mat = material("M_PicosMountain")
     if not mat:
@@ -289,12 +313,13 @@ def build_materials():
     solid_material("M_CarabinerRight", (0.035, 0.18, 0.24), 0.25, 0.85)
     solid_material("M_Vegetation", (0.2, 0.3, 0.1), 0.92, vertex_color=True)
     rope_material()
+    harness_fabric_material()
     rain = material("M_Rain", translucent=True)
     if rain:
         output(color(rain, (0.32, 0.40, 0.47), -300, 0), unreal.MaterialProperty.MP_EMISSIVE_COLOR)
         output(scalar(rain, 0.22, -300, 180), unreal.MaterialProperty.MP_OPACITY)
         finish(rain)
-    unreal.log("Camaleno materials ready: scanned rock/ground, wetness, steel, rope, glove, vegetation and rain.")
+    unreal.log("Camaleno materials ready: scanned rock/ground, wetness, steel, rope, harness, glove, vegetation and rain.")
 
 
 if __name__ == "__main__":

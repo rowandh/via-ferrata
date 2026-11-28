@@ -11,6 +11,11 @@ license with the game.
   these through Fab under the listing's terms and stage the indicated files.
 - The [arm manifest](arms.json) links the original Sketchfab archive and lists the
   FBX and four texture files to extract from it.
+- The [climber body manifest](climber-body.json) records the CC0 Innerscene source. Save its original
+  `daniel-man.glb` to `Assets/Source/torso_donor/daniel-man.glb` and run
+  `python3 Scripts/prepare_climber_body.py` with NumPy installed before `prepare`.
+  The script checks the pinned source hash and extracts the clothing and footwear.
+  [Innerscene source and license](https://www.innerscene.com/tools/library/3d-parts/daniel-3d-person-standing-casual-f788af5a)
 - The [tree manifest](vegetation.json) and [grass manifest](grass.json) list the
   free Poly Haven models, textures and byte checks. The `prepare` command centers
   the grass source using the pinned original and verifies the resulting file.

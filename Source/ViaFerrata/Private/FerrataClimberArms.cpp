@@ -1,9 +1,44 @@
 #include "FerrataClimberArms.h"
+#include "FerrataScannedCliff.h"
 #include "Engine/SkeletalMesh.h"
+#include "Engine/StaticMesh.h"
+#include "GameFramework/Actor.h"
 #include "Materials/MaterialInterface.h"
+#include "ProceduralMeshComponent.h"
 #include "Rendering/SkeletalMeshRenderData.h"
 #include "Rendering/SkeletalMeshLODRenderData.h"
 #include "Rendering/SkinWeightVertexBuffer.h"
+#include "StaticMeshResources.h"
+
+namespace
+{
+const FVector HipPivot(0, 0, -3.0);
+
+FVector RestLegPoint(FVector Point, bool bHanging)
+{
+    const double Leg = FMath::Clamp(-Point.Z / 84.0, 0., 1.);
+    Point.X += (bHanging ? -5 : 12) * FMath::SmoothStep(.25, 1., Leg)
+        + (bHanging ? 2 : 11) * FMath::Sin(UE_PI * Leg);
+    Point.Y += FMath::Sign(Point.Y) * (bHanging ? 5 : 8) * Leg;
+    Point.Z *= 1.035;
+    return Point;
+}
+
+double LegBlend(double Height)
+{
+    return FMath::SmoothStep(3.0, 8.0, -Height);
+}
+
+double HipBlend(double Height)
+{
+    return FMath::SmoothStep(2.75, 5.35, -Height);
+}
+
+FVector TiltLegPoint(const FVector& Point, const FQuat& Tilt, double Blend)
+{
+    return FMath::Lerp(Point, HipPivot + Tilt.RotateVector(Point - HipPivot), Blend);
+}
+}
 
 UFerrataClimberArms::UFerrataClimberArms()
 {
@@ -13,7 +48,7 @@ UFerrataClimberArms::UFerrataClimberArms()
     SetBoundsScale(3.0f);
 }
 
-bool UFerrataClimberArms::InitializeArms()
+bool UFerrataClimberArms::InitializeArms(AFerrataScannedCliff* Cliff)
 {
     USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Scans/Arms/SK_ClimberArms.SK_ClimberArms"));
     if (!Mesh)
@@ -59,7 +94,396 @@ bool UFerrataClimberArms::InitializeArms()
     }
     CacheThumbPads();
     bReady = true;
+    ClothesCliff = Cliff;
+    InitializeClothes();
     return true;
+}
+
+void UFerrataClimberArms::InitializeClothes()
+{
+    UStaticMesh* Source = LoadObject<UStaticMesh>(nullptr,
+        TEXT("/Game/Scans/ClimberBody/SM_ClimberBody.SM_ClimberBody"), nullptr, LOAD_NoWarn);
+    if (!Source || !GetOwner()) return;
+    const FStaticMeshRenderData* Data = Source->GetRenderData();
+    if (!Data || Data->LODResources.IsEmpty()) return;
+    const FStaticMeshLODResources& LOD = Data->LODResources[0];
+    const FPositionVertexBuffer& Positions = LOD.VertexBuffers.PositionVertexBuffer;
+    const FStaticMeshVertexBuffer& Attributes = LOD.VertexBuffers.StaticMeshVertexBuffer;
+    const FIndexArrayView SourceIndices = LOD.IndexBuffer.GetArrayView();
+    if (!Positions.GetVertexData() || !Attributes.GetTangentData() || !Attributes.GetTexCoordData()
+        || SourceIndices.Num() == 0)
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Climber clothes require retained CPU mesh data. Run import_climber_body.py."));
+        return;
+    }
+
+    Clothes = NewObject<UProceduralMeshComponent>(GetOwner(), TEXT("ClimberClothes"), RF_Transient);
+    GetOwner()->AddInstanceComponent(Clothes);
+    Clothes->SetupAttachment(this);
+    Clothes->SetAbsolute(true, true, true);
+    Clothes->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Clothes->SetGenerateOverlapEvents(false);
+    Clothes->SetCanEverAffectNavigation(false);
+    Clothes->SetCastShadow(false);
+    Clothes->SetReceivesDecals(false);
+    Clothes->SetVisibility(false);
+    Clothes->RegisterComponent();
+
+    // The source importer uses +Y forward. Use the same forward axis as the climbing rig.
+    const FQuat SourceFacing(FVector::UpVector, -UE_HALF_PI);
+    for (const FStaticMeshSection& Section : LOD.Sections)
+    {
+        const int32 SectionIndex = ClothesSections.AddDefaulted();
+        FClothesSection& Clothing = ClothesSections[SectionIndex];
+        TArray<int32> Remap;
+        Remap.Init(INDEX_NONE, Positions.GetNumVertices());
+        TArray<int32> Indices;
+        TArray<FVector> Points, Normals;
+        TArray<FProcMeshTangent> Tangents;
+        for (uint32 I = Section.FirstIndex; I < Section.FirstIndex + Section.NumTriangles * 3; ++I)
+        {
+            const uint32 Vertex = SourceIndices[I];
+            int32& Local = Remap[Vertex];
+            if (Local == INDEX_NONE)
+            {
+                const FVector4f SourceNormal = Attributes.VertexTangentZ(Vertex);
+                const FVector4f SourceTangent = Attributes.VertexTangentX(Vertex);
+                FClothesVertex Fit {
+                    SourceFacing.RotateVector(FVector(Positions.VertexPosition(Vertex))),
+                    SourceFacing.RotateVector(FVector(SourceNormal.X, SourceNormal.Y, SourceNormal.Z)),
+                    SourceFacing.RotateVector(FVector(SourceTangent.X, SourceTangent.Y, SourceTangent.Z)),
+                    SourceNormal.W < 0
+                };
+                const double Radius = FVector2D(Fit.Position.X / 14.5, Fit.Position.Y / 18.5).Size();
+                const double WaistBlend = 1 - FMath::SmoothStep(5.0, 16.0, FMath::Abs(Fit.Position.Z));
+                const double Cinch = FMath::Lerp(1., 1. / FMath::Max(1., Radius), WaistBlend);
+                Fit.Position.X *= Cinch;
+                Fit.Position.Y *= Cinch;
+                Local = Clothing.Reference.Add(Fit);
+                Clothing.UV.Add(FVector2D(Attributes.GetVertexUV(Vertex, 0)));
+                Points.Add(Fit.Position);
+                Normals.Add(Fit.Normal);
+                Tangents.Emplace(Fit.Tangent, Fit.bFlipTangent);
+            }
+            Indices.Add(Local);
+        }
+        Clothes->CreateMeshSection_LinearColor(SectionIndex, Points, Indices, Normals, Clothing.UV, {}, Tangents, false);
+        Clothes->SetMaterial(SectionIndex, Source->GetMaterial(Section.MaterialIndex));
+    }
+    SampleSleeveOpenings();
+    CacheLegProbes();
+    UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: fitted textured climber clothes from %d authored material sections with %d and %d sleeve samples"),
+        ClothesSections.Num(), SleeveOpenings[0].Ring.Reference.Num(), SleeveOpenings[1].Ring.Reference.Num());
+}
+
+void UFerrataClimberArms::CacheLegProbes()
+{
+    for (int32 Pose = 0; Pose < 2; ++Pose)
+    {
+        TMap<FIntPoint, FVector> Front;
+        for (const FClothesSection& Section : ClothesSections)
+            for (const FClothesVertex& Vertex : Section.Reference)
+            {
+                if (Vertex.Position.Z >= 0) continue;
+                const FVector Point = RestLegPoint(Vertex.Position, Pose != 0);
+                const FIntPoint Cell(FMath::Clamp(FMath::FloorToInt32((Point.Y + 25) / 12.5), 0, 3),
+                    FMath::FloorToInt32(FMath::Max(-Point.Z-3.0, 0.0) / 9.0));
+                FVector* Existing = Front.Find(Cell);
+                if (!Existing || Point.X > Existing->X) Front.Add(Cell, Point);
+            }
+        Front.GenerateValueArray(LegProbes[Pose]);
+    }
+}
+
+UFerrataClimberArms::FLegPose UFerrataClimberArms::ResolveLegPose(const FVector& Waist, bool bHanging)
+{
+    const AFerrataScannedCliff* Cliff = ClothesCliff.Get();
+    if (!Cliff || LegProbes[bHanging].IsEmpty()) return {};
+    // Stationary poses repeat across many frames. Avoid resampling a fixed set of rays.
+    if (bLegPoseReady && bLastPoseHanging == bHanging && FVector::DistSquared(Waist, LastLegWaist) < FMath::Square(.35))
+        return LastLegPose;
+
+    FLegPose Best{0, TNumericLimits<double>::Max()};
+    for (int32 Angle = 0; Angle <= 70; Angle += 5)
+    {
+        const FQuat Tilt(FVector::RightVector, FMath::DegreesToRadians(static_cast<double>(Angle)));
+        double Retreat = 0;
+        for (const FVector& Probe : LegProbes[bHanging])
+        {
+            const double Weight = HipBlend(Probe.Z);
+            const FVector Point = Waist + TiltLegPoint(Probe, Tilt, LegBlend(Probe.Z));
+            float RockX = 0;
+            if (!Cliff->SampleRockX(Point.Y, Point.Z, RockX)) continue;
+            // The query mesh approximates the visible Raw edge. Leave clearance for its protrusions.
+            const double Clearance = FMath::Lerp(1., 9., Weight);
+            Retreat = FMath::Max(Retreat, (Point.X + Clearance - RockX) / FMath::Max(Weight, .065));
+        }
+        if (Retreat < Best.HipRetreatCm) Best = {static_cast<double>(Angle), Retreat};
+        if (Retreat <= 17.0) break;
+    }
+    Best.HipRetreatCm = FMath::Min(24.0, Best.HipRetreatCm);
+    bLegPoseReady = true;
+    bLastPoseHanging = bHanging;
+    LastLegWaist = Waist;
+    LastLegPose = Best;
+    return Best;
+}
+
+void UFerrataClimberArms::SampleSleeveOpenings()
+{
+    const FSkeletalMeshRenderData* Data = GetSkinnedAsset()->GetResourceForRendering();
+    const FSkinWeightVertexBuffer* Weights = GetSkinWeightBuffer(0);
+    if (!Data || Data->LODRenderData.IsEmpty() || !Weights) return;
+    const FSkeletalMeshLODRenderData& LOD = Data->LODRenderData[0];
+    const auto& Positions = LOD.StaticVertexBuffers.PositionVertexBuffer;
+    const auto& Attributes = LOD.StaticVertexBuffers.StaticMeshVertexBuffer;
+    const auto* Indices = LOD.MultiSizeIndexContainer.GetIndexBuffer();
+    if (!Positions.GetVertexData() || !Attributes.GetTangentData() || !Attributes.GetTexCoordData()
+        || !Weights->GetDataVertexBuffer()->GetWeightData() || !Indices) return;
+
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const FTransform& Root = ReferenceComponent[ArmBones[Side][0]];
+        const FVector Out = (ReferenceComponent[ArmBones[Side][1]].GetLocation() - Root.GetLocation()).GetSafeNormal();
+        TArray<FVector> CapVertices;
+        TMap<FIntPoint, int32> CapEdges;
+        FVector CapNormal = FVector::ZeroVector;
+        for (int32 I = 0; I + 2 < Indices->Num(); I += 3)
+        {
+            const FVector A(Positions.VertexPosition(Indices->Get(I)));
+            const FVector B(Positions.VertexPosition(Indices->Get(I + 1)));
+            const FVector C(Positions.VertexPosition(Indices->Get(I + 2)));
+            if (FVector::DistSquared((A + B + C) / 3, Root.GetLocation()) > FMath::Square(16.0)) continue;
+            if (FMath::Max3(FVector::DotProduct(A - Root.GetLocation(), Out),
+                FVector::DotProduct(B - Root.GetLocation(), Out), FVector::DotProduct(C - Root.GetLocation(), Out)) > 10.5)
+                continue;
+            const FVector Normal = FVector::CrossProduct(C - A, B - A);
+            // The authored cap is oblique to the upper bone, so a perpendicular plane would cut the rim.
+            const double Alignment = FVector::DotProduct(Normal.GetSafeNormal(), Out);
+            if (FMath::Abs(Alignment) <= .70) continue;
+            CapNormal += Alignment < 0 ? Normal : -Normal;
+
+            int32 Triangle[3];
+            int32 Corner = 0;
+            for (const FVector& Point : {A, B, C})
+            {
+                int32 Local = CapVertices.IndexOfByPredicate([&Point](const FVector& Existing) {
+                    return Existing.Equals(Point, .003);
+                });
+                if (Local == INDEX_NONE) Local = CapVertices.Add(Point);
+                Triangle[Corner++] = Local;
+            }
+            for (int32 Edge = 0; Edge < 3; ++Edge)
+            {
+                const int32 AIndex = Triangle[Edge], BIndex = Triangle[(Edge + 1) % 3];
+                ++CapEdges.FindOrAdd(FIntPoint(FMath::Min(AIndex, BIndex), FMath::Max(AIndex, BIndex)));
+            }
+        }
+        TArray<int32> Boundary;
+        TArray<int32> Degrees;
+        Degrees.SetNumZeroed(CapVertices.Num());
+        for (const auto& Edge : CapEdges)
+        {
+            if (Edge.Value != 1) continue;
+            Boundary.AddUnique(Edge.Key.X);
+            Boundary.AddUnique(Edge.Key.Y);
+            ++Degrees[Edge.Key.X];
+            ++Degrees[Edge.Key.Y];
+        }
+        if (Boundary.Num() < 8 || Boundary.ContainsByPredicate([&Degrees](int32 I) { return Degrees[I] != 2; }))
+        {
+            UE_LOG(LogTemp, Warning, TEXT("Climber sleeve %d has no closed authored cap boundary"), Side);
+            continue;
+        }
+        FVector Center = FVector::ZeroVector;
+        for (const int32 Vertex : Boundary) Center += CapVertices[Vertex];
+        Center /= Boundary.Num();
+        const FVector In = CapNormal.GetSafeNormal();
+        const FVector Axis = FVector::VectorPlaneProject(CapVertices[Boundary[0]] - Center, In).GetSafeNormal();
+        const FVector Perp = FVector::CrossProduct(In, Axis);
+        const auto Angle = [&](int32 I) {
+            const FVector Delta = CapVertices[I] - Center;
+            return FMath::Atan2(FVector::DotProduct(Delta, Perp), FVector::DotProduct(Delta, Axis));
+        };
+        Boundary.Sort([&Angle](int32 A, int32 B) { return Angle(A) < Angle(B); });
+        FSleeveOpening& Opening = SleeveOpenings[Side];
+        Opening.IntoBody = Root.InverseTransformVectorNoScale(In);
+        for (const int32 RimVertex : Boundary)
+        {
+            const FVector Point = CapVertices[RimVertex];
+            const FVector Radial = FVector::VectorPlaneProject(Point - Center, In).GetSafeNormal();
+            uint32 Vertex = 0;
+            double BestNormal = -2;
+            const FSkelMeshRenderSection* SourceSection = nullptr;
+            // Use the unbroken side-facing UV at a welded seam, rather than the capped face UV.
+            for (const FSkelMeshRenderSection& Section : LOD.RenderSections)
+                for (uint32 I = Section.BaseVertexIndex; I < Section.BaseVertexIndex + Section.NumVertices; ++I)
+                {
+                    if (!FVector(Positions.VertexPosition(I)).Equals(Point, .003)) continue;
+                    const FVector4f N = Attributes.VertexTangentZ(I);
+                    const double Score = FVector::DotProduct(FVector(N.X, N.Y, N.Z), Radial);
+                    if (Score <= BestNormal) continue;
+                    BestNormal = Score;
+                    Vertex = I;
+                    SourceSection = &Section;
+                }
+            if (!SourceSection) continue;
+            const FVector4f Normal = Attributes.VertexTangentZ(Vertex);
+            const FVector4f Tangent = Attributes.VertexTangentX(Vertex);
+            Opening.Ring.Reference.Add({Root.InverseTransformPosition(Point),
+                Root.InverseTransformVectorNoScale(FVector(Normal.X, Normal.Y, Normal.Z)),
+                Root.InverseTransformVectorNoScale(FVector(Tangent.X, Tangent.Y, Tangent.Z)), Normal.W < 0});
+            Opening.Ring.UV.Add(FVector2D(Attributes.GetVertexUV(Vertex, 0)));
+            TArray<FSkinInfluence>& Influences = Opening.RimSkin.AddDefaulted_GetRef();
+            for (int32 I = 0; I < Weights->GetMaxBoneInfluences(); ++I)
+            {
+                const double Weight = Weights->GetBoneWeight(Vertex, I) / 65535.0;
+                const int32 Index = Weights->GetBoneIndex(Vertex, I);
+                if (Weight <= 0 || !SourceSection->BoneMap.IsValidIndex(Index)) continue;
+                const int32 Bone = SourceSection->BoneMap[Index];
+                Influences.Add({Bone, ReferenceComponent[Bone].InverseTransformPosition(Point), Weight});
+            }
+        }
+    }
+}
+
+void UFerrataClimberArms::PoseSleeveConnection(int32 Side, const FVector& Socket, const FVector& Waist)
+{
+    const FSleeveOpening& Opening = SleeveOpenings[Side];
+    const int32 Count = Opening.Ring.Reference.Num();
+    if (!Count) return;
+    const FTransform Upper = PoseComponent[ArmBones[Side][0]] * GetComponentTransform();
+    TArray<FVector> Rim;
+    FVector Begin = FVector::ZeroVector;
+    for (int32 I = 0; I < Count; ++I)
+    {
+        FVector Position = FVector::ZeroVector;
+        for (const FSkinInfluence& Influence : Opening.RimSkin[I])
+            Position += PoseComponent[Influence.Bone].TransformPosition(Influence.BoneLocalPosition) * Influence.Weight;
+        const FVector World = GetComponentTransform().TransformPosition(Position) - Waist;
+        Rim.Add(World);
+        Begin += World;
+    }
+    Begin /= Count;
+    const FVector IntoBody = Upper.TransformVectorNoScale(Opening.IntoBody);
+    const FVector RimCenter = Begin;
+    Begin -= IntoBody * .18;
+    const double Handle = FMath::Clamp(FVector::Distance(Begin, Socket) * .26, 2.8, 8.0);
+    const FVector NearArm = Begin + IntoBody * Handle;
+    const FVector NearSocket = Socket + FVector::RightVector * (Side == 0 ? -Handle : Handle);
+
+    constexpr int32 Rings = 8;
+    TArray<FVector> Points, Normals;
+    TArray<FVector2D> UV;
+    TArray<FProcMeshTangent> Tangents;
+    for (int32 Ring = 0; Ring <= Rings; ++Ring)
+    {
+        const double T = static_cast<double>(Ring) / Rings;
+        const double U = 1.0 - T;
+        const FVector Center = Begin * U * U * U + NearArm * (3.0 * U * U * T)
+            + NearSocket * (3.0 * U * T * T) + Socket * T * T * T;
+        const FVector Direction = ((NearArm - Begin) * U * U + (NearSocket - NearArm) * (2.0 * U * T)
+            + (Socket - NearSocket) * T * T).GetSafeNormal(UE_SMALL_NUMBER, IntoBody);
+        const FQuat Bend = FQuat::FindBetweenNormals(IntoBody, Direction);
+        const double Shape = FMath::Lerp(1.016, .91, FMath::SmoothStep(0.0, 1.0, T));
+        for (int32 I = 0; I < Count; ++I)
+        {
+            const FClothesVertex& Source = Opening.Ring.Reference[I];
+            const FVector Offset = Rim[I] - RimCenter;
+            Points.Add(Center + Bend.RotateVector(Offset) * Shape);
+            Normals.Add(Bend.RotateVector(Upper.TransformVectorNoScale(Source.Normal)));
+            Tangents.Emplace(Bend.RotateVector(Upper.TransformVectorNoScale(Source.Tangent)), Source.bFlipTangent);
+            UV.Add(Opening.Ring.UV[I] + FVector2D(0, -.014 * T));
+        }
+    }
+    const int32 Index = ClothesSections.Num() + Side;
+    if (Clothes->GetProcMeshSection(Index))
+    {
+        Clothes->UpdateMeshSection_LinearColor(Index, Points, Normals, UV, {}, Tangents);
+        return;
+    }
+    TArray<int32> Triangles;
+    for (int32 Ring = 0; Ring < Rings; ++Ring)
+        for (int32 I = 0; I < Count; ++I)
+        {
+            const int32 A = Ring * Count + I, B = Ring * Count + (I + 1) % Count;
+            Triangles.Append({A, A + Count, B, B, A + Count, B + Count});
+        }
+    Clothes->CreateMeshSection_LinearColor(Index, Points, Triangles, Normals, UV, {}, Tangents, false);
+    Clothes->SetMaterial(Index, GetMaterial(0));
+}
+
+void UFerrataClimberArms::SetClimberVisible(bool bVisible)
+{
+    SetVisibility(bReady && bVisible);
+    if (Clothes) Clothes->SetVisibility(bVisible && bClothesPosed);
+}
+
+void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHanging)
+{
+    if (!Clothes) return;
+    const FVector Waist = HarnessCenter - FVector(15, 0, 0);
+    const FTransform& ArmsToWorld = GetComponentTransform();
+    const FVector Left = ArmsToWorld.TransformPosition(PoseComponent[ArmBones[0][0]].GetLocation());
+    const FVector Right = ArmsToWorld.TransformPosition(PoseComponent[ArmBones[1][0]].GetLocation());
+    const FVector Across = Right - Left;
+    FVector Shoulder = (Left + Right) * .5 - Waist - FVector(1.0, 0, 1.4);
+    // The eyes project in front of the chest during a look down the wall.
+    Shoulder.X = FMath::Min(Shoulder.X, ArmsToWorld.GetLocation().X - Waist.X - 7.0);
+    const FQuat ShoulderRotation = FRotationMatrix::MakeFromYX(
+        Across.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector), FVector::ForwardVector).ToQuat();
+    const double Width = FMath::Clamp(Across.Size() / 39.0, .80, 1.35);
+    const FLegPose LowerPose = ResolveLegPose(Waist, bHanging);
+    const FQuat LegRotation(FVector::RightVector, FMath::DegreesToRadians(LowerPose.TiltDegrees));
+    constexpr double SourceShoulderHeight = 41.7;
+    Clothes->SetWorldLocation(Waist);
+
+    for (int32 Index = 0; Index < ClothesSections.Num(); ++Index)
+    {
+        const FClothesSection& Section = ClothesSections[Index];
+        TArray<FVector> Points, Normals;
+        TArray<FProcMeshTangent> Tangents;
+        Points.Reserve(Section.Reference.Num());
+        Normals.Reserve(Section.Reference.Num());
+        Tangents.Reserve(Section.Reference.Num());
+        for (const FClothesVertex& Vertex : Section.Reference)
+        {
+            FVector Point = Vertex.Position;
+            FQuat Frame = FQuat::Identity;
+            if (Point.Z > 0)
+            {
+                // Keep the hem at the harness while the chest rolls toward each reach.
+                constexpr double StableBeltHeight = 4.8;
+                const double Upper = FMath::Clamp((Point.Z - StableBeltHeight) /
+                    (SourceShoulderHeight - StableBeltHeight), 0., 1.);
+                const double Blend = FMath::SmoothStep(0., 1., Upper);
+                Frame = FQuat::Slerp(FQuat::Identity, ShoulderRotation, Blend);
+                Point.X *= FMath::Lerp(1., .84, Blend);
+                Point.Y *= FMath::Lerp(1., Width, Blend);
+                Point.Z -= Upper * SourceShoulderHeight;
+                Point = Upper * Shoulder + Frame.RotateVector(Point);
+            }
+            else
+            {
+                Point = RestLegPoint(Point, bHanging);
+                const double Weight = LegBlend(Point.Z);
+                const double Retreat = LowerPose.HipRetreatCm * HipBlend(Point.Z);
+                Point = TiltLegPoint(Point, LegRotation, Weight) - FVector(Retreat, 0, 0);
+                Frame = FQuat::Slerp(FQuat::Identity, LegRotation, Weight);
+            }
+            Points.Add(Point);
+            Normals.Add(Frame.RotateVector(Vertex.Normal));
+            Tangents.Emplace(Frame.RotateVector(Vertex.Tangent), Vertex.bFlipTangent);
+        }
+        Clothes->UpdateMeshSection_LinearColor(Index, Points, Normals, Section.UV, {}, Tangents);
+    }
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const double Sign = Side == 0 ? -1.0 : 1.0;
+        const FVector Socket = Shoulder + ShoulderRotation.RotateVector(FVector(0, Sign * Width * 8.5, -5.0));
+        PoseSleeveConnection(Side, Socket, Waist);
+    }
+    bClothesPosed = true;
 }
 
 void UFerrataClimberArms::CacheThumbPads()
@@ -142,7 +566,7 @@ void UFerrataClimberArms::CacheThumbPads()
 FVector UFerrataClimberArms::SkinPadVertex(int32 Side, int32 Index) const
 {
     FVector Position = FVector::ZeroVector;
-    for (const FPadInfluence& Influence : ThumbPads[Side][Index].Influences)
+    for (const FSkinInfluence& Influence : ThumbPads[Side][Index].Influences)
         Position += PoseComponent[Influence.Bone].TransformPosition(Influence.BoneLocalPosition)*Influence.Weight;
     return Position;
 }
@@ -500,10 +924,14 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
                                     float LeftReachRelease, float RightReachRelease,
                                     const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
                                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
-                                    float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw)
+                                    float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
+                                    const FVector& HarnessCenter)
 {
-    SetVisibility(bReady && bVisible);
-    if (!bReady || !bVisible) return;
+    if (!bReady || !bVisible)
+    {
+        SetClimberVisible(false);
+        return;
+    }
     SetWorldLocationAndRotation(Eye, FRotator::ZeroRotator);
     SetWorldScale3D(FVector(1.15));
     BoneSpaceTransforms = ReferenceLocal;
@@ -519,4 +947,6 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
     PoseArm(1, RightGrip, RightTransfer, bHanging, RightReachRelease, RightClipRotation, RightGate, RightRockBlend, RightGripYaw);
     MarkRefreshTransformDirty();
     RefreshBoneTransforms();
+    PoseClothes(HarnessCenter, bHanging);
+    SetClimberVisible(true);
 }
