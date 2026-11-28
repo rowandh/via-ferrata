@@ -63,5 +63,5 @@ namespace FerrataCarabiner
 {
     // Positive separation between the wire and the body, gate or lock sleeve.
     double MeasureWireGap(const FFerrataClipPassagePose& Pose, const FVector& WireStart, const FVector& WireEnd,
-                          double WireRadiusCm, FVector* ContactNormal = nullptr);
+                          double WireRadiusCm, FVector* ContactNormal = nullptr, FVector* ClipSurface = nullptr);
 }

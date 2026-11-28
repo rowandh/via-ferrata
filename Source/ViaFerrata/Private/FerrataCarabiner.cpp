@@ -5,7 +5,7 @@ namespace
 {
 constexpr double NoseDegrees = 38.0;
 constexpr double HingeDegrees = 328.0;
-constexpr double SeatClearance = 0.06;
+constexpr double SeatClearance = 0.012;
 constexpr double SideClearance = 0.035;
 constexpr double AlignEnd = 0.16;
 constexpr double StraightStart = 0.55;
@@ -79,9 +79,18 @@ double SpringClosure(double T)
 
 FVector FerrataCarabiner::BodyPoint(int32 Index)
 {
-    const double Angle = FMath::DegreesToRadians(FMath::Lerp(NoseDegrees, HingeDegrees,
-        static_cast<double>(Index) / (BodyPointCount - 1)));
-    return FVector(0, FMath::Cos(Angle) * BodyHalfWidth, FMath::Sin(Angle) * BodyHalfHeight);
+    static const auto Outline = []
+    {
+        std::array<FVector, BodyPointCount> Points;
+        for (int32 I = 0; I < BodyPointCount; ++I)
+        {
+            const double Angle = FMath::DegreesToRadians(FMath::Lerp(NoseDegrees, HingeDegrees,
+                static_cast<double>(I) / (BodyPointCount - 1)));
+            Points[I] = FVector(0, FMath::Cos(Angle) * BodyHalfWidth, FMath::Sin(Angle) * BodyHalfHeight);
+        }
+        return Points;
+    }();
+    return Outline[Index];
 }
 
 FerrataCarabiner::FGate FerrataCarabiner::GetGate(double OpenDegrees)
@@ -94,16 +103,45 @@ FerrataCarabiner::FGate FerrataCarabiner::GetGate(double OpenDegrees)
 FVector FerrataCarabiner::SeatPoint(double WireNormalAlignment, double WireRadiusCm)
 {
     const double Alignment = FMath::Max(WireNormalAlignment, 0.1);
-    return FVector(0, 0, BodyHalfHeight - (WireRadiusCm + BodyRadius + SeatClearance) / Alignment);
+    const double ContactRadius = WireRadiusCm + BodyRadius + SeatClearance;
+    double BearingHeight = BodyHalfHeight * Alignment;
+    // In the wire's cross-section the outline projects to (Y, Z * Alignment).
+    // Find the lowest point of the expanded crown tubes directly above Y = 0.
+    // A wire seated there bears on the actual faceted outline under gravity.
+    for (int32 I = 1; I < BodyPointCount; ++I)
+    {
+        const FVector A = BodyPoint(I - 1);
+        const FVector B = BodyPoint(I);
+        if (FMath::Max(A.Z, B.Z) <= 0.0 || FMath::Min(A.Y, B.Y) > ContactRadius
+            || FMath::Max(A.Y, B.Y) < -ContactRadius)
+            continue;
+        const double Across = B.Y - A.Y;
+        const double Rise = (B.Z - A.Z) * Alignment;
+        double Station = Rise < 0.0 ? 1.0 : 0.0;
+        if (FMath::Abs(Across) > SMALL_NUMBER)
+        {
+            const double Enter = (-ContactRadius - A.Y) / Across;
+            const double Exit = (ContactRadius - A.Y) / Across;
+            const double LimitY = -ContactRadius * Rise * FMath::Sign(Across)
+                / FMath::Sqrt(Across * Across + Rise * Rise);
+            Station = FMath::Clamp((LimitY - A.Y) / Across, FMath::Max(0.0, FMath::Min(Enter, Exit)),
+                FMath::Min(1.0, FMath::Max(Enter, Exit)));
+        }
+        const double Y = A.Y + Across * Station;
+        const double RadiusAtCenter = FMath::Sqrt(FMath::Max(0.0, ContactRadius * ContactRadius - Y * Y));
+        BearingHeight = FMath::Min(BearingHeight, A.Z * Alignment + Rise * Station - RadiusAtCenter);
+    }
+    return FVector(0, 0, BearingHeight / Alignment);
 }
 
 double FerrataCarabiner::MeasureWireGap(const FFerrataClipPassagePose& Pose,
-    const FVector& WireStart, const FVector& WireEnd, double WireRadiusCm, FVector* ContactNormal)
+    const FVector& WireStart, const FVector& WireEnd, double WireRadiusCm, FVector* ContactNormal, FVector* ClipSurface)
 {
     const FVector Start = Pose.Clip.InverseTransformPosition(WireStart);
     const FVector End = Pose.Clip.InverseTransformPosition(WireEnd);
     double Minimum = TNumericLimits<double>::Max();
     FVector Normal = FVector::ZeroVector;
+    FVector Surface = FVector::ZeroVector;
     const auto Measure = [&](const FVector& A, const FVector& B, double Radius) {
         FVector OnWire, OnClip;
         FMath::SegmentDistToSegmentSafe(Start, End, A, B, OnWire, OnClip);
@@ -112,7 +150,8 @@ double FerrataCarabiner::MeasureWireGap(const FFerrataClipPassagePose& Pose,
         if (Gap < Minimum)
         {
             Minimum = Gap;
-            if (ContactNormal) Normal = Separation.GetSafeNormal();
+            if (ContactNormal || ClipSurface) Normal = Separation.GetSafeNormal();
+            if (ClipSurface) Surface = OnClip - Normal * Radius;
         }
     };
     const FGate Gate = GetGate(Pose.GateAngleDegrees);
@@ -126,6 +165,7 @@ double FerrataCarabiner::MeasureWireGap(const FFerrataClipPassagePose& Pose,
         Previous = Current;
     }
     if (ContactNormal) *ContactNormal = Pose.Clip.TransformVectorNoScale(Normal);
+    if (ClipSurface) *ClipSurface = Pose.Clip.TransformPosition(Surface);
     return Minimum;
 }
 

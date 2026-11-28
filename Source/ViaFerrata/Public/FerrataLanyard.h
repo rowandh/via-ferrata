@@ -11,6 +11,9 @@ class FFerrataLanyard
 public:
     static constexpr int32 RopePointCount = 13;
     static constexpr double FreeLengthCm = 45.0;
+    static constexpr double RopeRadiusCm = 0.65;
+    // The end stitches wrap around the lower bar and join the metal at the eye.
+    static constexpr double EyeSeamCm = 1.45;
     static FVector HookEye();
 
     void Reset();
@@ -21,7 +24,8 @@ public:
                      const FVector& EyeVelocity = FVector::ZeroVector,
                      const FFerrataCableSpan* PreviousSpan = nullptr, const FFerrataCableSpan* NextSpan = nullptr);
     void StepRope(float DeltaSeconds, const FVector& Harness, const FTransform& RenderedHook,
-                  bool bLoaded, TArray<FVector>& Points);
+                  bool bLoaded, TArray<FVector>& Points, double GateAngleDegrees = 0.0,
+                  const FFerrataCableSpan* CarrySpan = nullptr);
 
     double GetCableAlpha() const { return CableAlpha; }
     double GetCableDistance() const { return CableDistance; }
@@ -60,6 +64,8 @@ private:
     FVector RopeVelocity[RopePointCount];
     FVector LastRopeHarness = FVector::ZeroVector;
     FVector LastRopeEye = FVector::ZeroVector;
+    FQuat LastRopeOrientation = FQuat::Identity;
+    double LastRopeGate = 0.0;
     double RopeLength = 0;
     double RopeTargetLength = 0;
     bool bRopeInitialized = false;

@@ -20,10 +20,13 @@ struct FFerrataCableSpan
 {
     static constexpr int32 Pieces = 14;
     static constexpr double OuterRadiusCm = 0.60;
+    static constexpr double PostRadiusCm = 1.5;
     FVector Start;
     FVector End;
     double RadiusCm = OuterRadiusCm;
     double VerticalSagCm = 0.0;
+    TOptional<FVector> StartMount;
+    TOptional<FVector> EndMount;
     FVector Sample(double T) const;
     FVector Tangent(double T) const;
 };

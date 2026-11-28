@@ -9,6 +9,9 @@ constexpr double Gravity = 981.0;
 constexpr double MaxSubstep = 1.0 / 120.0;
 constexpr double AttachedRestLength = 54.0;
 constexpr double PivotAboveEye = 10.0;
+// Even during rethreading the pivot is at most 5.25 cm from the clip center.
+constexpr double PostClearance = 5.25 + FerrataCarabiner::BodyHalfHeight + FerrataCarabiner::SleeveRadius
+    + FFerrataCableSpan::PostRadiusCm;
 const FVector DownwardAcceleration = -FVector::UpVector * Gravity;
 
 double SimulatedTime(float Elapsed)
@@ -77,7 +80,144 @@ struct FCableContactPath
         }
         return Distance;
     }
+
+    double PostStop(const FVector& Mount, int32 Endpoint, int32 Direction) const
+    {
+        const FVector& Root = Points[Endpoint];
+        // Find the furthest section intercepted by the anchor's clearance
+        // capsule, even when the wire curves back toward a sloping post.
+        for (int32 Offset = Pieces - 1; Offset >= 0; --Offset)
+        {
+            const int32 A = Endpoint + Offset * Direction;
+            const int32 B = A + Direction;
+            const double Length = FMath::Abs(Distances[B] - Distances[A]);
+            if (Length <= SMALL_NUMBER) continue;
+            FVector OnPath, OnPost;
+            FMath::SegmentDistToSegmentSafe(Points[A], Points[B], Root, Mount, OnPath, OnPost);
+            if (FVector::DistSquared(OnPath, OnPost) > PostClearance * PostClearance) continue;
+            if (FMath::PointDistToSegmentSquared(Points[B], Root, Mount) <= PostClearance * PostClearance)
+                return Distances[B];
+            double Inside = FVector::Distance(OnPath, Points[A]) / Length;
+            double Outside = 1.0;
+            for (int32 Iteration = 0; Iteration < 10; ++Iteration)
+            {
+                const double Mid = (Inside + Outside) * 0.5;
+                if (FMath::PointDistToSegmentSquared(FMath::Lerp(Points[A], Points[B], Mid), Root, Mount)
+                    <= PostClearance * PostClearance)
+                    Inside = Mid;
+                else Outside = Mid;
+            }
+            return FMath::Lerp(Distances[A], Distances[B], Outside);
+        }
+        return Distances[Endpoint];
+    }
 };
+
+struct FCableMember { FVector Start, End; double Radius; };
+
+template<class Visitor>
+void VisitCableMembers(const FFerrataCableSpan& Span, const Visitor& Visit)
+{
+    FVector Start = Span.Start;
+    for (int32 Piece = 1; Piece <= FFerrataCableSpan::Pieces; ++Piece)
+    {
+        const FVector End = Span.Sample(static_cast<double>(Piece) / FFerrataCableSpan::Pieces);
+        Visit(FCableMember{Start, End, Span.RadiusCm});
+        Start = End;
+    }
+    if (Span.StartMount.IsSet()) Visit(FCableMember{Span.Start, Span.StartMount.GetValue(), Span.PostRadiusCm});
+    if (Span.EndMount.IsSet()) Visit(FCableMember{Span.End, Span.EndMount.GetValue(), Span.PostRadiusCm});
+}
+
+bool SeparateRopeLink(FVector& A, FVector& B, const FCableMember& Metal, const FVector& FallbackNormal,
+                      double UnstitchedFraction, bool bFirst, bool bLast, const FVector* ClipFace = nullptr)
+{
+    const double Clearance = Metal.Radius + FFerrataLanyard::RopeRadiusCm + 0.02;
+    const FVector Edge = B - A;
+    const double LengthSquared = Edge.SizeSquared();
+    if (LengthSquared <= SMALL_NUMBER) return false;
+    const FVector End = A + Edge * UnstitchedFraction;
+    // A bounding sphere rejects the majority of wire and carabiner segments.
+    if (FMath::PointDistToSegmentSquared((Metal.Start + Metal.End) * 0.5, A, End)
+        > FMath::Square(0.5 * FVector::Distance(Metal.Start, Metal.End) + Clearance))
+        return false;
+
+    FVector OnRope, OnMetal;
+    FMath::SegmentDistToSegmentSafe(A, End, Metal.Start, Metal.End, OnRope, OnMetal);
+    const FVector Separation = OnRope - OnMetal;
+    if (Separation.SizeSquared() >= Clearance * Clearance) return false;
+    const double Along = FMath::Clamp(FVector::DotProduct(OnRope - A, Edge) / LengthSquared, 0.0, 1.0);
+    const double WeightA = bFirst ? 0.0 : 1.0 - Along;
+    const double WeightB = bLast ? 0.0 : Along;
+    const double Weight = (1.0 - Along) * WeightA + Along * WeightB;
+    if (Weight <= SMALL_NUMBER) return false;
+
+    FVector Correction;
+    if (ClipFace)
+    {
+        // A rope in the plane of the basket wraps around a face of the metal.
+        const double IntoFace = FVector::DotProduct(Separation, *ClipFace);
+        const FVector Direction = IntoFace < -0.05 ? -*ClipFace : *ClipFace;
+        const double Across = FVector::DotProduct(Separation, Direction);
+        const double Move = FMath::Sqrt(FMath::Max(0.0, Clearance * Clearance - (Separation.SizeSquared() - Across * Across))) - Across;
+        Correction = Direction * Move;
+    }
+    else
+    {
+        const double Length = Separation.Size();
+        Correction = Separation.GetSafeNormal(SMALL_NUMBER, FallbackNormal) * (Clearance - Length);
+    }
+    A += Correction * (WeightA / Weight);
+    B += Correction * (WeightB / Weight);
+    return true;
+}
+
+bool ResolveRopeContact(FVector* Points, const FTransform& Clip, double GateAngle, const FCableMember* Members,
+                        int32 MemberCount, const FVector& Outward)
+{
+    constexpr int32 Last = FFerrataLanyard::RopePointCount - 1;
+    const FVector Normal = Clip.GetUnitAxis(EAxis::X);
+    const FVector Facing = Normal * FMath::Sign(FVector::DotProduct(Points[0] - Clip.GetLocation(), Normal));
+    const auto Gate = FerrataCarabiner::GetGate(GateAngle);
+    FCableMember ClipMembers[FerrataCarabiner::BodyPointCount + 1];
+    ClipMembers[0] = {Clip.TransformPosition(Gate.Hinge), Clip.TransformPosition(Gate.Tip), FerrataCarabiner::GateRadius};
+    ClipMembers[1] = {Clip.TransformPosition(Gate.SleeveStart), Clip.TransformPosition(Gate.SleeveEnd), FerrataCarabiner::SleeveRadius};
+    FVector Previous = Clip.TransformPosition(FerrataCarabiner::BodyPoint(0));
+    for (int32 I = 1; I < FerrataCarabiner::BodyPointCount; ++I)
+    {
+        const FVector Current = Clip.TransformPosition(FerrataCarabiner::BodyPoint(I));
+        ClipMembers[I + 1] = {Previous, Current, FerrataCarabiner::BodyRadius};
+        Previous = Current;
+    }
+
+    bool bContact = false;
+    for (int32 Pass = 0; Pass < 8; ++Pass)
+    {
+        double SeamRemaining = FFerrataLanyard::EyeSeamCm;
+        bool bAdjusted = false;
+        for (int32 I = Last - 1; I >= 0; --I)
+        {
+            FVector& A = Points[I];
+            FVector& B = Points[I + 1];
+            const bool bFirst = I == 0;
+            const bool bLast = I + 1 == Last;
+            for (int32 Member = 0; Member < MemberCount; ++Member)
+                bAdjusted |= SeparateRopeLink(A, B, Members[Member], Outward, 1.0, bFirst, bLast);
+            const double LinkLength = FVector::Distance(A, B);
+            if (LinkLength > SeamRemaining && LinkLength > SMALL_NUMBER
+                && FMath::PointDistToSegmentSquared(Clip.GetLocation(), A, B) < FMath::Square(7.5))
+            {
+                const double Fraction = 1.0 - SeamRemaining / LinkLength;
+                for (const FCableMember& Member : ClipMembers)
+                    bAdjusted |= SeparateRopeLink(A, B, Member, Facing, Fraction, bFirst, bLast, &Facing);
+            }
+            SeamRemaining = FMath::Max(0.0, SeamRemaining - FVector::Distance(A, B));
+        }
+        if (!bAdjusted) break;
+        bContact = true;
+    }
+    return bContact;
+}
 
 FVector TetherPull(const FVector& ToPin, const FVector& RelativeVelocity, double RestLength,
                    double Stiffness, double Damping)
@@ -254,24 +394,18 @@ void FFerrataLanyard::StepFree(double Dt, const FVector& Pin, const FVector& Pin
 
 void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
 {
-    constexpr int32 Pieces = FFerrataCableSpan::Pieces;
-    struct FWirePiece { FVector Start, End; double Radius; };
-    FWirePiece Nearby[3 * Pieces];
+    FCableMember Nearby[3 * (FFerrataCableSpan::Pieces + 2)];
     int32 Count = 0;
     for (const FFerrataCableSpan* Wire : ReleasedSpans)
     {
         if (!Wire) continue;
-        FVector Start = Wire->Start;
-        const double ApproachRadius = FerrataCarabiner::BodyHalfHeight + FerrataCarabiner::SleeveRadius + Wire->RadiusCm + 0.15;
-        for (int32 Piece = 0; Piece < Pieces; ++Piece)
-        {
-            const FVector End = Wire->Sample(static_cast<double>(Piece + 1) / Pieces);
+        VisitCableMembers(*Wire, [&](const FCableMember& Member) {
+            const double ApproachRadius = FerrataCarabiner::BodyHalfHeight + FerrataCarabiner::SleeveRadius + Member.Radius + 0.15;
             FVector OnSweep, OnWire;
-            FMath::SegmentDistToSegmentSafe(Before.GetLocation(), Hook.GetLocation(), Start, End, OnSweep, OnWire);
+            FMath::SegmentDistToSegmentSafe(Before.GetLocation(), Hook.GetLocation(), Member.Start, Member.End, OnSweep, OnWire);
             if (FVector::DistSquared(OnSweep, OnWire) < ApproachRadius * ApproachRadius)
-                Nearby[Count++] = {Start, End, Wire->RadiusCm};
-            Start = End;
-        }
+                Nearby[Count++] = Member;
+        });
     }
     if (Count == 0) return;
 
@@ -311,35 +445,49 @@ void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
         const FVector Center = Hook.GetLocation();
         FVector Normal = FVector::ZeroVector;
         FVector WireAxis = FVector::UpVector;
+        FVector ContactPoint = ImpactEye;
         double Gap = TNumericLimits<double>::Max();
         const FFerrataClipPassagePose ClosedClip{Hook, 0.0, true, false};
         for (int32 I = 0; I < Count; ++I)
         {
             FVector Direction;
+            FVector Surface;
             const double Distance = FerrataCarabiner::MeasureWireGap(ClosedClip, Nearby[I].Start, Nearby[I].End,
-                Nearby[I].Radius, &Direction);
+                Nearby[I].Radius, &Direction, &Surface);
             if (Distance < Gap)
             {
                 Gap = Distance;
                 Normal = Direction;
                 WireAxis = (Nearby[I].End - Nearby[I].Start).GetSafeNormal();
+                ContactPoint = Surface;
             }
         }
-        const double ImpactSpeed = FMath::Min(FVector::DotProduct(FreeVelocity, Normal), 0.0);
-        FreeVelocity -= 1.10 * ImpactSpeed * Normal;
-        AngularVelocity *= 0.4;
+        // The contact impulse changes both translation and spin about the eye.
+        // A glancing blow on the nose can roll the clip off the steel.
+        constexpr double InverseInertia = 1.0 / (5.8 * 5.8);
+        const FVector Moment = FVector::CrossProduct(ContactPoint - ImpactEye, Normal);
+        const double NormalSpeed = FVector::DotProduct(FreeVelocity, Normal) + FVector::DotProduct(AngularVelocity, Moment);
+        const double Impulse = -1.10 * FMath::Min(NormalSpeed, 0.0) / (1.0 + InverseInertia * Moment.SizeSquared());
+        FreeVelocity += Normal * Impulse;
+        AngularVelocity = (AngularVelocity + Moment * (Impulse * InverseInertia)) * 0.80;
         // Keep moving down or around the cable after the impact. Holding the
         // whole pose at first contact would make the ring stick to the wire.
         const FVector Unblocked = Remaining - Normal * FMath::Min(0.0, FVector::DotProduct(Remaining, Normal));
         const FVector Around = FVector::CrossProduct(WireAxis, Normal);
         const double Outside = FVector::DotProduct(Around, -BodyForward);
         const FVector Bias = FMath::Sign(Outside) * 0.08 * Around + 0.035 * Normal;
-        for (double Fraction : {1.0, 0.5, 0.25})
+        // At a corner, a second steel member can block the combined slide.
+        // Try the sideways escape and normal separation on their own as well.
+        for (const FVector& Movement : {Unblocked + Bias, Bias, Normal * 0.12})
         {
-            const FTransform Slide(Hook.GetRotation(), Center + (Unblocked + Bias) * Fraction);
-            if (Obstructed(Slide)) continue;
-            Hook = Slide;
-            break;
+            for (double Fraction : {1.0, 0.5, 0.25})
+            {
+                const FTransform Slide(Hook.GetRotation(), Center + Movement * Fraction);
+                if (Obstructed(Slide)) continue;
+                Hook = Slide;
+                FreeEye = Hook.TransformPosition(HookEye());
+                return;
+            }
         }
         FreeEye = Hook.TransformPosition(HookEye());
         return;
@@ -384,10 +532,16 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
 
     const FCableContactPath Path(*Span);
     const double Margin = FMath::Min(12.0, Path.Length() * 0.2);
+    const double SafeStart = Span->StartMount.IsSet() ? Path.PostStop(Span->StartMount.GetValue(), 0, 1) : Margin;
+    const double SafeEnd = Span->EndMount.IsSet() ? Path.PostStop(Span->EndMount.GetValue(), FCableContactPath::Pieces, -1)
+        : Path.Length() - Margin;
+    const double Midpoint = (SafeStart + SafeEnd) * 0.5;
+    const double Start = FMath::Min(SafeStart, Midpoint);
+    const double End = FMath::Max(SafeEnd, Midpoint);
     // Keep the clips apart whenever the seats fit between the two anchor stops.
-    const double Gap = FMath::Min(15.0, Path.Length() - 2.0 * Margin);
-    double Min = Margin + (Side == 0 ? 0.0 : Gap);
-    double Max = Path.Length() - Margin - (Side == 0 ? Gap : 0.0);
+    const double Gap = FMath::Min(15.0, End - Start);
+    double Min = Start + (Side == 0 ? 0.0 : Gap);
+    double Max = End - (Side == 0 ? Gap : 0.0);
     if (Adjacent && Adjacent->ActiveSpan == Span)
     {
         // The left clip occupies the earlier seat in progression order. The
@@ -406,13 +560,14 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         SetSeatedPose(*Span, 0.0, 0.0, bFalling, false);
     }
     const FVector InitialEye = Hook.TransformPosition(HookEye());
-    constexpr double RestLength = AttachedRestLength - 6.0;
     for (int32 Step = 1; Step <= Steps; ++Step)
     {
         const FVector Axis = Span->Tangent(CableAlpha).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
         const FVector Pin = FMath::Lerp(LastHarness, Harness, static_cast<double>(Step) / Steps);
         const FVector ToPin = Pin - Hook.TransformPosition(HookEye());
-        const FVector Pull = TetherPull(ToPin, PinVelocity - Axis * CableSpeed, RestLength, 155.0, 9.0);
+        // The line must reach the same length in the force and rope solvers
+        // before it pulls a weighted clip back uphill.
+        const FVector Pull = TetherPull(ToPin, PinVelocity - Axis * CableSpeed, AttachedRestLength, 155.0, 9.0);
         const FVector Force = DownwardAcceleration + Pull;
         const double Along = FVector::DotProduct(Force, Axis);
         const double Normal = (Force - Axis * Along).Size();
@@ -435,7 +590,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         const FQuat Swing = SwingStep(AngularVelocity, -SwingLift,
             DownwardAcceleration + Reaction + 0.64 * Pull, 7.7, 13.0, Dt);
         SwingLift = Swing.RotateVector(SwingLift).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
-        const double Load = FMath::SmoothStep(RestLength, RestLength + 20.0, ToPin.Size());
+        const double Load = FMath::SmoothStep(AttachedRestLength, AttachedRestLength + 20.0, ToPin.Size());
         SetSeatedPose(*Span, Load, Dt, bFalling, true);
     }
     if (Time > SMALL_NUMBER) AttachedEyeVelocity = (Hook.TransformPosition(HookEye()) - InitialEye) / Time;
@@ -448,7 +603,8 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
 }
 
 void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const FTransform& RenderedHook,
-                              bool bLoaded, TArray<FVector>& Points)
+                              bool bLoaded, TArray<FVector>& Points, double GateAngleDegrees,
+                              const FFerrataCableSpan* CarrySpan)
 {
     const FVector Eye = RenderedHook.TransformPosition(HookEye());
     const double Time = SimulatedTime(DeltaSeconds);
@@ -456,12 +612,14 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
     // An elastic lanyard hangs in a loop when slack, and pays out as the attached
     // clip takes load. Favor the real endpoints over an impossible fixed length.
     const double Nominal = ActiveSpan ? AttachedRestLength : FreeLengthCm;
-    const double Slack = bLoaded ? 0.45 : FMath::Clamp(Nominal - Chord, 1.2, 15.0);
+    const double Slack = bLoaded ? 0.20 : FMath::Clamp(Nominal - Chord, 0.10, 15.0);
     const double Target = Chord + Slack;
     if (!bRopeInitialized)
     {
         LastRopeHarness = Harness;
         LastRopeEye = Eye;
+        LastRopeOrientation = RenderedHook.GetRotation();
+        LastRopeGate = GateAngleDegrees;
         RopeTargetLength = Target;
         const FVector Axis = (Eye - Harness).GetSafeNormal(SMALL_NUMBER, BodyForward);
         const FVector Bow = FVector::VectorPlaneProject(-FVector::UpVector, Axis).GetSafeNormal(SMALL_NUMBER, -BodyForward);
@@ -473,6 +631,22 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
             RopeVelocity[I] = FVector::ZeroVector;
         }
         bRopeInitialized = true;
+    }
+    const FFerrataCableSpan* Spans[] = {ActiveSpan, CarrySpan, ReleasedSpans[0], ReleasedSpans[1], ReleasedSpans[2]};
+    FCableMember Members[UE_ARRAY_COUNT(Spans) * (FFerrataCableSpan::Pieces + 2)];
+    int32 MemberCount = 0;
+    for (int32 I = 0; I < UE_ARRAY_COUNT(Spans); ++I)
+    {
+        const FFerrataCableSpan* Span = Spans[I];
+        if (!Span) continue;
+        bool bVisited = false;
+        for (int32 J = 0; J < I; ++J) bVisited |= Span == Spans[J];
+        if (bVisited) continue;
+        VisitCableMembers(*Span, [&](const FCableMember& Member) {
+            FVector OnRope, OnCable;
+            FMath::SegmentDistToSegmentSafe(Harness, Eye, Member.Start, Member.End, OnRope, OnCable);
+            if (FVector::DistSquared(OnRope, OnCable) <= FMath::Square(45.0)) Members[MemberCount++] = Member;
+        });
     }
     const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Time / MaxSubstep));
     const double Dt = Time / Steps;
@@ -543,12 +717,24 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
             for (int32 I = 1; I < Last; ++I)
                 RopePoints[I] = FMath::Lerp(Pin + ChordLink * I, RopePoints[I], Keep);
         }
+        const FQuat Rotation = FQuat::Slerp(LastRopeOrientation, RenderedHook.GetRotation(), T).GetNormalized();
+        const FTransform Clip(Rotation, End - Rotation.RotateVector(HookEye()));
+        const double Gate = FMath::Lerp(LastRopeGate, GateAngleDegrees, T);
+        if (ResolveRopeContact(RopePoints, Clip, Gate, Members, MemberCount, -BodyForward))
+        {
+            // A loaded wrap takes more lanyard to reach the same two pins.
+            double WrappedLength = 0.0;
+            for (int32 I = 0; I < Last; ++I) WrappedLength += FVector::Distance(RopePoints[I], RopePoints[I + 1]);
+            RopeTargetLength = FMath::Max(RopeTargetLength, WrappedLength - 0.10);
+        }
         if (Dt > 0)
             for (int32 I = 1; I < Last; ++I)
                 RopeVelocity[I] = ((RopePoints[I] - Before[I]) / Dt).GetClampedToMaxSize(900.0);
     }
     LastRopeHarness = Harness;
     LastRopeEye = Eye;
+    LastRopeOrientation = RenderedHook.GetRotation();
+    LastRopeGate = GateAngleDegrees;
     Points.SetNumUninitialized(RopePointCount);
     RopeLength = 0;
     for (int32 I = 0; I < RopePointCount; ++I)

@@ -1848,6 +1848,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
     if (!Loose.Triangles.IsEmpty()) Loose.Finish(LooseStaples, false);
 
     FVector Previous;
+    TOptional<FVector> PreviousMount;
     bool bHasPrevious = false;
     const double CableRadiusCm = SceneCourseIndex == FerrataCourses::Pandillo ? 0.50 : FFerrataCableSpan::OuterRadiusCm;
     for (int32 Index : Anchors)
@@ -1866,18 +1867,21 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         const bool bBridgePortal = SceneCourseIndex == FerrataCourses::Valdeon
             && (Index == vf::valdeon::BridgeFirst(0) || Index == vf::valdeon::BridgeLast(0)
                 || Index == vf::valdeon::BridgeFirst(1) || Index == vf::valdeon::BridgeLast(1));
+        TOptional<FVector> Mount;
         if (!bBridgePortal)
         {
-            AddTube(Hardware, CablePoint, Embed, 1.5f);
+            Mount = Embed;
+            AddTube(Hardware, CablePoint, Embed, FFerrataCableSpan::PostRadiusCm);
             AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
         }
         if (bHasPrevious)
         {
             const int32 SpanIndex = CableSpans.Num();
             const double Sag = SpanSagCm.IsValidIndex(SpanIndex) ? SpanSagCm[SpanIndex] : 0.0;
-            CableSpans.Add({Previous, CablePoint, CableRadiusCm, Sag});
+            CableSpans.Add({Previous, CablePoint, CableRadiusCm, Sag, PreviousMount, Mount});
         }
         Previous = CablePoint;
+        PreviousMount = Mount;
         bHasPrevious = true;
     }
     FRopeFrame RopeFrame;

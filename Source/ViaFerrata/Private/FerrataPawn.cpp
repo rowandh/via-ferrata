@@ -1489,10 +1489,13 @@ void AFerrataPawn::UpdateGear(float Dt)
         ThumbGates[Hand].Start = Pose.TransformPosition(Gate.SleeveStart);
         ThumbGates[Hand].End = Pose.TransformPosition(Gate.SleeveEnd);
         TArray<FVector> Rope;
-        Lanyards[Hand].StepRope(PoseDt, Pin, Pose, bHanging && State.clips[Hand] >= 0, Rope);
+        const FFerrataCableSpan* TransferSpan = ClipTransfer.Hand == Hand && Environment
+            ? Environment->GetCableSpan(ClipTransfer.Span) : nullptr;
+        Lanyards[Hand].StepRope(PoseDt, Pin, Pose, bHanging && State.clips[Hand] >= 0, Rope,
+            ClipGateAngles[Hand], TransferSpan);
         const FTransform TetherTransform = Tethers[Hand]->GetComponentTransform();
         for (FVector& Point : Rope) Point = TetherTransform.InverseTransformPosition(Point);
-        Tube(Tethers[Hand], Rope, 0.65f);
+        Tube(Tethers[Hand], Rope, FFerrataLanyard::RopeRadiusCm);
         if (bHanging) HandTarget = CameraPosition + BodyFacing.RotateVector(FVector(35, Hand == 0 ? -24 : 24, -30));
         Targets[Hand] = HandPoseTargets[Hand] = HandTarget;
         if (PreviousSpan != State.clips[Hand])
