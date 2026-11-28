@@ -1274,8 +1274,12 @@ void AFerrataPlaytest::DriveMovement()
         if (const UCameraComponent* Camera = Pawn->FindComponentByClass<UCameraComponent>())
         {
             MovementInspectionView = Camera->GetComponentRotation();
-            bMovementInspectionViewObserved = FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Yaw-6)) <= 0.25
-                && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Pitch+22)) <= 0.5;
+            const FVector ClipCenter = (Pawn->GetClipWorldPose(0).GetLocation() + Pawn->GetClipWorldPose(1).GetLocation()) * 0.5;
+            FRotator GearAim = (ClipCenter - Camera->GetComponentLocation()).Rotation();
+            GearAim.Pitch = FMath::Clamp(GearAim.Pitch, -80.0, 80.0);
+            bMovementInspectionViewObserved = Pawn->bInspectGear
+                && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Yaw - GearAim.Yaw)) <= 0.25
+                && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Pitch - GearAim.Pitch)) <= 0.5;
         }
         Input(TEXT("visual_reach_down"), &AFerrataPawn::MoveDown);
         MovementVisualStarted = Pawn->Simulation().State().elapsed;
@@ -1287,6 +1291,7 @@ void AFerrataPlaytest::DriveMovement()
         const FRotator View = Camera ? Camera->GetComponentRotation() : FRotator::ZeroRotator;
         const FRotator Focus=Pawn->RouteView();
         const bool bCameraReturned = Camera && bMovementInspectionViewObserved
+            && !Pawn->bInspectGear && Pawn->bFollowRouteView && Pawn->HeadPeek.Size() <= 0.2
             && FMath::Abs(FRotator::NormalizeAxis(View.Yaw-Focus.Yaw)) <= 0.25
             && FMath::Abs(FRotator::NormalizeAxis(View.Pitch-Focus.Pitch)) <= 0.5;
         TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
@@ -1296,6 +1301,8 @@ void AFerrataPlaytest::DriveMovement()
         Check->SetNumberField(TEXT("inspectionPitchDegrees"), MovementInspectionView.Pitch);
         Check->SetNumberField(TEXT("settledYawDegrees"), View.Yaw);
         Check->SetNumberField(TEXT("settledPitchDegrees"), View.Pitch);
+        Check->SetBoolField(TEXT("inspectionAimedAtGear"), bMovementInspectionViewObserved);
+        Check->SetNumberField(TEXT("remainingHeadPeekCm"), Pawn->HeadPeek.Size());
         MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
         if (!bCameraReturned)
         { Finish(false,TEXT("Accepted movement did not return the actual camera from gear inspection to normal gameplay framing.")); return; }
