@@ -1,0 +1,108 @@
+{
+  "course": "Valdeón, Cordiñanes de Valdeón, León",
+  "checked_date": "2026-11-29",
+  "status": "Four IGN source rasters are staged and verified locally.",
+  "origin_crs84": {
+    "longitude": -4.9012673,
+    "latitude": 43.1736765,
+    "elevation_m": 701.065,
+    "source": "https://www.openstreetmap.org/way/1329127735",
+    "precision_note": "Approximate west landing of the first bridge at the bilinearly sampled MDT05 ground height. Deck elevation requires separate placement."
+  },
+  "section_to_geography": {
+    "yaw_degrees": 0,
+    "translation_cm": [0, 0, 0],
+    "axes": {"x": "east", "y": "south", "z": "up"}
+  },
+  "imagery_and_elevation_license": {
+    "identifier": "CC BY 4.0",
+    "producer_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "official_attribution_table": "https://www.scne.es/tablaProductos.php",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "requirement": "Show the applicable producer credits with the terrain and retain them in source and derivative metadata. Prefix derived credits with 'Obra derivada de'."
+  },
+  "downloaded_sources": [
+    {
+      "path": "Assets/Geography/Valdeon/MDT05_Valdeon_5m.tif",
+      "product": "IGN MDT05 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28343640%2C347175%29&SUBSET=y%284779515%2C4784385%29&FORMAT=image%2Ftiff",
+      "service_record": "https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1",
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [343640, 4779515, 347175, 4784385],
+      "width": 707,
+      "height": 974,
+      "pixel_spacing_m": [5, 5],
+      "valid_samples": 688618,
+      "elevation_range_m": [548, 2160],
+      "size_bytes": 1379252,
+      "sha256": "b87578dea82f721bfe1d9572d84ea9033c6bc1f4a8ba574b3a2c37a8f6c0d49e",
+      "attribution": "MDT05-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Valdeon/MDT25_Valdeon_region.tif",
+      "product": "IGN MDT25 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_25&SUBSET=x%28339425%2C351700%29&SUBSET=y%284778050%2C4789075%29&FORMAT=image%2Ftiff",
+      "service_record": "https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1",
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [339425, 4778050, 351700, 4789075],
+      "width": 491,
+      "height": 441,
+      "pixel_spacing_m": [25, 25],
+      "valid_samples": 216531,
+      "elevation_range_m": [358, 2648],
+      "size_bytes": 433966,
+      "sha256": "4d682c26776b4044681605e20696fd13486f3f08feda1f301a22565aa39eadd0",
+      "attribution": "MDT25-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Valdeon/PNOA_Valdeon_valley.jpg",
+      "product": "PNOA Máxima Actualidad, Picos de Europa and Cares valley",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-4.974%2C43.141%2C-4.827%2C43.237&STYLES=&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&TRANSPARENT=FALSE",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-4.974, 43.141, -4.827, 43.237],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 3757524,
+      "sha256": "e29fab64153d2f7653497d0e19b52a93ef160b4cb379529a76ff5c964ad47fe2",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Valdeon/PNOA_Valdeon_near.jpg",
+      "product": "PNOA Máxima Actualidad, Cordiñanes climbing spur",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-4.9062%2C43.1685%2C-4.893%2C43.1768&STYLES=&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&TRANSPARENT=FALSE",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-4.9062, 43.1685, -4.893, 43.1768],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 2464464,
+      "sha256": "6329a363b3adacd211c475756dc0014d6588abaa7042431248fdf260d0f2dcd8",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    }
+  ],
+  "imagery_vintage_verification": {
+    "official_status": "https://pnoa.ign.es/pnoa-imagen/estado-del-proyecto",
+    "sampled_pixels_ij_in_both_images": [[16, 16], [2048, 16], [4079, 16], [16, 2048], [2048, 2048], [4079, 2048], [16, 4079], [2048, 4079], [4079, 4079]],
+    "valley": {
+      "example_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-4.974%2C43.141%2C-4.827%2C43.237&STYLES=&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=3&I=16&J=16",
+      "properties_by_sample": [
+        {"Fecha": "2023-06", "Resolucion": "0.25", "pixels_ij": [[16, 4079], [2048, 4079]]},
+        {"Fecha": "2023-08", "Resolucion": "0.15", "pixels_ij": [[4079, 4079]]},
+        {"Fecha": "2023-09", "Resolucion": "0.25", "pixels_ij": [[16, 16], [2048, 16], [4079, 16], [16, 2048], [2048, 2048], [4079, 2048]]}
+      ]
+    },
+    "near": {
+      "example_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-4.9062%2C43.1685%2C-4.893%2C43.1768&STYLES=&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=3&I=16&J=16",
+      "properties_returned_at_all_samples": {"Fecha": "2023-06", "Resolucion": "0.25"}
+    },
+    "note": "Replace I and J in the example queries for each recorded sample. Resolucion describes native source resolution in metres. The JPEG bounds come from the GetMap requests. Output pixel spacing is about 2.92 by 2.60 m in the valley and 0.26 by 0.23 m near the spur."
+  },
+  "elevation_verification": {
+    "vertical_units": "orthometric metres",
+    "matching_samples_in_mdt05_probe": 85173,
+    "probe_url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28344815%2C346410%29&SUBSET=y%284781305%2C4782640%29&FORMAT=image%2Ftiff",
+    "probe_sha256": "51f079c33ba9791c235663e4088498a32f394c933da82b5b3a85c68372d0910d",
+    "note": "The production MDT05 cells match all overlapping probe samples. The bridge drop discussed in valdeon-geography.md requires a close gorge model or finer site data."
+  }
+}
