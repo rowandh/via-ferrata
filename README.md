@@ -22,6 +22,13 @@ Flight Simulator 2020 is the visual reference. Close ground and kit have their
 own geometry and textures. The soft aerial terrain and authored foot poses
 remain limiting in long look-downs.
 
+## Screenshots
+
+| On the route | Views from the climb |
+| --- | --- |
+| ![First-person view of a gloved climber transferring a carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring a clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
+| ![A narrow suspended bridge and its safety cables above the pool at Sorrosal](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
+
 ## Local macOS review build
 
 Open `Builds/Mac-Review19/ViaFerrata.app` and press Enter twice to start Camaleño.
