@@ -1,0 +1,117 @@
+{
+  "course": "Socueva — K5 direct variant, Arredondo, Cantabria",
+  "checked_date": "2026-11-29",
+  "status": "The four IGN terrain and aerial image inputs are staged and verified locally.",
+  "origin_crs84": {
+    "longitude": -3.6143612,
+    "latitude": 43.2655408,
+    "elevation_m": 437.633,
+    "source": "https://www.openstreetmap.org/way/1270595301",
+    "precision_note": "Approximate mapped first-wall toe, checked against the orthophoto and sampled in MDT05. The mapped line ends above wall one and is flagged for trace review."
+  },
+  "section_to_geography": {
+    "yaw_degrees": 0,
+    "translation_cm": [0, 0, 0],
+    "axes": {"x": "east", "y": "south", "z": "up"}
+  },
+  "imagery_and_elevation_license": {
+    "identifier": "CC BY 4.0",
+    "producer_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "official_attribution_table": "https://www.scne.es/tablaProductos.php",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "requirement": "Show the applicable producer credits with the terrain and retain them in source and derivative metadata. Prefix derived credits with 'Obra derivada de'."
+  },
+  "downloaded_sources": [
+    {
+      "path": "Assets/Geography/Socueva/MDT05_Socueva_5m.tif",
+      "product": "IGN MDT05 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28447930%2C452490%29&SUBSET=y%284788270%2C4792915%29&FORMAT=image%2Ftiff",
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [447930, 4788270, 452490, 4792915],
+      "pixel_spacing_m": [5, 5],
+      "width": 912,
+      "height": 929,
+      "valid_samples": 847248,
+      "elevation_range_m": [143, 1300],
+      "size_bytes": 1696816,
+      "sha256": "e481249474331b551d76c6cfb57c79109aa2f45892dcd6943c82ef7d459f2b0a",
+      "attribution": "MDT05-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Socueva/MDT25_Socueva_region.tif",
+      "product": "IGN MDT25 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_25&SUBSET=x%28444550%2C456425%29&SUBSET=y%284784225%2C4795525%29&FORMAT=image%2Ftiff",
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [444550, 4784225, 456425, 4795525],
+      "pixel_spacing_m": [25, 25],
+      "width": 475,
+      "height": 452,
+      "valid_samples": 214700,
+      "elevation_range_m": [112, 1439],
+      "size_bytes": 430312,
+      "sha256": "27a3d3928d21d15d6a4e6d2cc59456831f629e83d9fe2a088e814228b30d81dc",
+      "attribution": "MDT25-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Socueva/PNOA_Socueva_ason.jpg",
+      "product": "PNOA Máxima Actualidad, Asón regional skyline",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-3.682%2C43.21%2C-3.538%2C43.31&STYLES=&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&TRANSPARENT=FALSE",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-3.682, 43.21, -3.538, 43.31],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 3747830,
+      "sha256": "f46f5571987c0ef37dde853ce661919a940d514dbc126a3332ef814894969676",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Socueva/PNOA_Socueva_near.jpg",
+      "product": "PNOA Máxima Actualidad, Socueva cliff and meadows",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-3.621%2C43.263%2C-3.608%2C43.2712&STYLES=&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&TRANSPARENT=FALSE",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-3.621, 43.263, -3.608, 43.2712],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 4566051,
+      "sha256": "2b00c275fc33153f622e432c39551d101bf4886e0af94b7110a5ddcd40051f8e",
+      "attribution": "PNOA 2023 CC-BY 4.0 scne.es"
+    }
+  ],
+  "imagery_vintage_verification": {
+    "sampled_pixels_ij_in_both_images": [[16, 16], [2048, 16], [4079, 16], [16, 2048], [2048, 2048], [4079, 2048], [16, 4079], [2048, 4079], [4079, 4079]],
+    "properties_returned_at_all_samples": {"Fecha": "2023-08", "Resolucion": "0.15"},
+    "example_regional_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-3.682%2C43.21%2C-3.538%2C43.31&STYLES=&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=3&I=2048&J=2048",
+    "example_near_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&BBOX=-3.621%2C43.263%2C-3.608%2C43.2712&STYLES=&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=3&I=2048&J=2048",
+    "note": "Substitute I and J for each sample. Regional pixel 4079,16 used FEATURE_COUNT=1 on retry. The JPEGs’ CRS84 footprints come from the GetMap requests. Native source resolution is 0.15 m. Near output spacing is approximately 0.26 by 0.22 m."
+  },
+  "elevation_verification": {
+    "vertical_units": "orthometric metres",
+    "matching_samples_in_mdt05_probe": 98496,
+    "probe_url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28449300%2C450740%29&SUBSET=y%284789850%2C4791560%29&FORMAT=image%2Ftiff",
+    "probe_sha256": "916d1257dbe5bd2c0a8e0bc1a1d61c719aaa767d503dad566f42fe1339f9c645"
+  },
+  "finer_terrain": {
+    "status": "The indexed provisional V1 tile footprint contains the complete near orthophoto. Official regional publication is confirmed. File delivery and the local silhouette comparison remain unverified.",
+    "tile_filename": "MDT50CM-ETRS89-H30-0059-6-4-COB3-V1.tif",
+    "tile_bounds_epsg25830_west_south_east_north_m": [447520, 4788700, 451030, 4791150],
+    "catalog": "https://centrodedescargas.cnig.es/CentroDescargas/modelo-digital-terreno-mdt50cm",
+    "official_index": "https://centrodedescargas.cnig.es/CentroDescargas/documentos/Informacion_Auxiliar_MDT50cm.zip",
+    "index_sha256": "229467bd1ea8f9f114c19bca0ed2f0ffb56e32096eb005eb9de800f7bc34d612",
+    "index_layer_member": "Informacion_Auxiliar/Cantabria/Entornos_MDTv1_CANT_25830.gpkg",
+    "regional_mdt50cm_v1_publication": "2026-08-25",
+    "regional_npc03_publication_notice": "2026-08-24",
+    "publication_notice": "https://www.idee.es/noticias",
+    "classified_cloud_catalog": "https://centrodedescargas.cnig.es/CentroDescargas/lidar-tercera-cobertura",
+    "delivery_check": {
+      "checked_date": "2026-11-29",
+      "web_catalog_status_both_products": "HTTP 502 Bad Gateway",
+      "direct_anonymous_status_both_products_and_index_range": "cURL code 52, empty reply and no HTTP response",
+      "alternate_hostname_status": "cURL code 6, could not resolve centrodescargas.cnig.es",
+      "wcs_capabilities": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCapabilities",
+      "finest_wcs_grid_m": 5
+    },
+    "attribution": "MDT50cm-cob3 2022-2025 CC-BY 4.0 scne.es"
+  }
+}
