@@ -23,21 +23,23 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review17/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review18-Fit/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review17`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review18-Fit`.
 
-Review 17 adds Valdeón’s 35 m timber crossing and 30 m steel crossing, spaced
-treads with real gaps and foot collision, and a bridge that flexes under load.
-The independent safety lines use twisted steel strands. Grip drains faster on
-the K4 overhang. Press V on the first bridge to look down at the Cares and F to
-follow the active clip.
-[Valdeón sources](research/valdeon-playable.md) · [Hardware references](research/camaleno-hardware.md)
+Review 18 brings the circuit to five playable courses. Socueva follows the
+direct K5 variant from the first wall to the Buzulucueva path. The line has
+twisted steel strands, spaced ribbed staples, rock grips and resting footholds.
+The meadow crest has a dedicated cable support. Native falls continue through
+to lanyard arrest or terrain impact. Press V to look across the Asón valley and
+F to follow the active clip.
+[Socueva sources](research/socueva-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
-The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review17`. The scripted runs include gate clearance,
-loaded bridge footing, wet-deck slips and the progression through Valdeón.
-Physical-controller feel still needs manual testing.
+The local evidence is under `Saved/Playtests`, `Saved/PackagedPlaytests/Review18`
+and `Saved/PackagedPlaytests/Review18Fit`. Socueva is exercised through the
+configured keyboard and gamepad bindings, with measured gate clearance,
+walking support, grip drain on the overhang and wet slips. A hands-on controller
+pass remains open.
 
 ## Setup on macOS
 
