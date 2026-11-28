@@ -84,7 +84,7 @@ def prepare():
         if not level.save_current_level():
             raise RuntimeError(f"Could not save {map_path}")
     unreal.EditorAssetLibrary.save_directory("/Game", only_if_is_dirty=True, recursive=True)
-    required = [*maps, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain",
+    required = [*maps, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain", "/Game/Materials/M_CamalenoForeground",
                 "/Game/Materials/M_Steel", "/Game/Materials/M_StapleSteel", "/Game/Materials/M_WireRope",
                 "/Game/Materials/M_Rope", "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography",
                 "/Game/Sorrosal/Materials/M_SorrosalGeography", "/Game/Sorrosal/Materials/M_SorrosalFlysch",

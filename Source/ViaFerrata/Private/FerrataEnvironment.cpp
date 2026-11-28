@@ -1,5 +1,6 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
+#include "FerrataCamalenoDressing.h"
 #include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
@@ -53,6 +54,7 @@ namespace
     constexpr double StartingLedgeMaxX = 70.0;
     constexpr double StartingLedgeHalfWidth = 220.0;
     constexpr double StartingLedgeHeight = -150.0;
+    constexpr int32 StartingGroundSide = 81;
 
     FVector2D ImageryUV(double Longitude, double Latitude, const FVector4& Bounds)
     {
@@ -231,7 +233,7 @@ namespace
         constexpr double MinX = -640.0;
         constexpr double MinY = -600.0;
         constexpr double Step = 15.0;
-        constexpr int32 Side = 81;
+        constexpr int32 Side = StartingGroundSide;
         constexpr double TransitionWidth = 125.0;
         FSurface Ground;
         const auto& Vertices = Terrain.Vertices;
@@ -310,6 +312,14 @@ namespace
         {
             const FVector Geography = SectionToGeography.TransformPosition(FVector(X, Y, 0));
             return AtGeography(Geography.X, Geography.Y, Sample);
+        }
+
+        bool HeightAtSection(double X, double Y, double& Height) const
+        {
+            FSurveySample Sample;
+            if (!AtSection(X, Y, Sample)) return false;
+            Height = Sample.Position.Z;
+            return true;
         }
 
         bool AtGeography(double X, double Y, FSurveySample& Sample) const
@@ -1261,9 +1271,10 @@ void AFerrataEnvironment::BuildEnvironment()
     Close.Finish(NewSurface(TEXT("HandScaleLimestone"), LimestoneMaterial), false);
 
     }
-    BuildGeography();
+    FGrassInstances DressingGrass;
+    BuildGeography(&DressingGrass);
     BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/camaleno_trees.json"));
-    BuildGrass(TEXT("grass.json"), 3000, 8001.0);
+    BuildGrass(TEXT("grass.json"), 3000, 8001.0, &DressingGrass);
     UMaterialInterface* Vegetation = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Vegetation.M_Vegetation"));
 
     FSurface Ledge;
@@ -1301,7 +1312,7 @@ void AFerrataEnvironment::BuildEnvironment()
     Grass.Finish(NewSurface(TEXT("LedgeGrasses"), Vegetation), false);
 }
 
-void AFerrataEnvironment::BuildGeography()
+void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
 {
     FString Source;
     TSharedPtr<FJsonObject> Data;
@@ -1515,10 +1526,7 @@ void AFerrataEnvironment::BuildGeography()
             const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
             const auto GroundHeight = [&Survey](double X, double Y, double& Z)
             {
-                FSurveySample Sample;
-                if (!Survey.AtSection(X, Y, Sample)) return false;
-                Z = Sample.Position.Z;
-                return true;
+                return Survey.HeightAtSection(X, Y, Z);
             };
             bFittedTerrainBuilt = Surface->GetNumSections() == 1 && FerrataPenarruscosRiver::Build(*this,
                 Directory / TEXT("Geography/penarruscos_deva.json"), TerrainSha1, [&GroundHeight](double X, double Y)
@@ -1554,6 +1562,9 @@ void AFerrataEnvironment::BuildGeography()
     }
     UMaterialInterface* Material = nullptr;
     const bool bUpperSection = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
+    UMaterialInterface* Foreground = ScannedCliff && !bUpperSection
+        ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoForeground.M_CamalenoForeground"))
+        : nullptr;
     bool bJoinedTransition=false;
     if (bUpperSection && ScannedCliff && ScannedCliff->HasTransition())
     {
@@ -1567,6 +1578,7 @@ void AFerrataEnvironment::BuildGeography()
     }
     if (bUpperSection && !bJoinedTransition)
         Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoUpperRockTrial.M_CamalenoUpperRockTrial"));
+    if (Foreground) Material = Foreground;
     if (!Material)
         Material = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoGeographyDetail.M_CamalenoGeographyDetail"));
     UProceduralMeshComponent* Surface = NewSurface(TEXT("RealCamalenoGeography"), Material);
@@ -1575,23 +1587,48 @@ void AFerrataEnvironment::BuildGeography()
             Trial->SetScalarParameterValue(TEXT("SectionRockStrength"), 1.f);
     // Finish derives normals AND UV-aligned tangents from the transformed geometry.
     Terrain.Finish(Surface, true);
-    if (ScannedCliff && !bUpperSection)
-        if (UMaterialInterface* GroundMaterial = LoadObject<UMaterialInterface>(nullptr,
-            TEXT("/Game/Materials/M_CamalenoStartingGround.M_CamalenoStartingGround")))
-        {
-            FSurface Ground = BuildStartingGround(Terrain, Width, Height);
-            if (!Ground.Vertices.IsEmpty())
-            {
-                UProceduralMeshComponent* GroundMesh = NewSurface(TEXT("StartingGroundSurface"), GroundMaterial);
-                GroundMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-                GroundMesh->SetCastShadow(false);
-                Ground.Finish(GroundMesh, false);
-                bStartingGroundBuilt = true;
-                UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: contoured starting ground built with %d triangles"),
-                    Ground.Triangles.Num() / 3);
-            }
-        }
     UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
+    if (!ScannedCliff || bUpperSection) return;
+
+    UMaterialInterface* GroundMaterial = Foreground ? Foreground : LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/M_CamalenoStartingGround.M_CamalenoStartingGround"));
+    if (!GroundMaterial) return;
+    FSurface Ground = BuildStartingGround(Terrain, Width, Height);
+    if (Ground.Vertices.IsEmpty()) return;
+
+    UProceduralMeshComponent* GroundMesh = NewSurface(TEXT("StartingGroundSurface"), GroundMaterial);
+    GroundMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    GroundMesh->SetCastShadow(false);
+    if (Foreground)
+        if (UMaterialInstanceDynamic* GroundInstance = Cast<UMaterialInstanceDynamic>(GroundMesh->GetMaterial(0)))
+            GroundInstance->SetScalarParameterValue(TEXT("StartingGroundCoverage"), 1.f);
+    Ground.Finish(GroundMesh, false);
+    bStartingGroundBuilt = true;
+    UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: contoured starting ground built with %d triangles"), Ground.Triangles.Num() / 3);
+
+    if (Foreground && DressingGrass)
+    {
+        UMaterialInterface* StoneMaterial = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Penarruscos/Materials/M_PenarruscosLimestone.M_PenarruscosLimestone"));
+        UProceduralMeshComponent* Stones = NewSurface(TEXT("CamalenoLimestoneScree"),
+            StoneMaterial ? StoneMaterial : LimestoneMaterial.Get());
+        Stones->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+        const FTerrainSurvey TerrainSurvey(Terrain, Width, Height, GeographyToSection);
+        const FTerrainSurvey StartingSurvey(Ground, StartingGroundSide, StartingGroundSide, FTransform::Identity);
+        const auto TerrainHeight = [&TerrainSurvey](double X, double Y, double& Z)
+        {
+            return TerrainSurvey.HeightAtSection(X, Y, Z);
+        };
+        const auto StartingGroundHeight = [&StartingSurvey](double X, double Y, double& Z)
+        {
+            return StartingSurvey.HeightAtSection(X, Y, Z);
+        };
+        FerrataCamalenoDressing::Build(*Stones, TerrainHeight, StartingGroundHeight,
+            [this](double Y, double Z, float& X)
+            {
+                return ScannedCliff->SampleRockX(static_cast<float>(Y), static_cast<float>(Z), X);
+            }, *DressingGrass);
+    }
 }
 
 void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
@@ -1698,7 +1735,7 @@ void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
     UE_LOG(LogTemp, Display, TEXT("PNOA woodland: %d authored tree instances"), Instances.Num());
 }
 
-void AFerrataEnvironment::BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm)
+void AFerrataEnvironment::BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm, FGrassInstances* DressingGrass)
 {
     FString Source;
     TSharedPtr<FJsonObject> Data;
@@ -1729,11 +1766,14 @@ void AFerrataEnvironment::BuildGrass(const TCHAR* Filename, int32 MaxInstances, 
             GeographyToSection.TransformRotation(FRotator(0, Yaw, 0).Quaternion()),
             GeographyToSection.TransformPosition(FVector(X,Y,Z)), FVector(Scale)));
     }
+    if (DressingGrass)
+        for (int32 Variant = 0; Variant < 3; ++Variant)
+            Instances[Variant].Append(MoveTemp((*DressingGrass)[Variant]));
     AddGrassInstances(Instances);
     UE_LOG(LogTemp, Display, TEXT("%s: %d terrain-fitted grass tufts"), Filename, Entries->Num());
 }
 
-void AFerrataEnvironment::AddGrassInstances(const TArray<FTransform> (&Instances)[3])
+void AFerrataEnvironment::AddGrassInstances(const FGrassInstances& Instances)
 {
     for (int32 Variant = 0; Variant < 3; ++Variant)
     {

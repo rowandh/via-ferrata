@@ -19,8 +19,9 @@ license with the game.
 - The [tree manifest](vegetation.json) and [grass manifest](grass.json) list the
   free Poly Haven models, textures and byte checks. The `prepare` command centers
   the grass source using the pinned original and verifies the resulting file.
-- The [imagery manifest](geography-imagery.json) and [near image manifest](geography-near.json)
-  record exact requests and geographic bounds. The current imagery service can
+- The [imagery manifest](geography-imagery.json), [near image manifest](geography-near.json)
+  and [north-facing midfield tile](geography-midfield.json) record the exact requests,
+  sizes and geographic bounds for Camaleño. The current imagery service can
   return a newer mosaic. Keep the pinned images with their world files for a
   byte-for-byte rebuild, or verify the new imagery and regenerate placements.
 - The [elevation manifest](geography-dem.json) and [near elevation manifest](geography-mdt05.json)

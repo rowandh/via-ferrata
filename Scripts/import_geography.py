@@ -24,6 +24,11 @@ scalar = HELPERS["scalar"]
 finish = HELPERS["finish"]
 color = HELPERS["color"]
 
+FOREGROUND_MATERIAL = "M_CamalenoForeground"
+FOREGROUND_VERSION = "1"
+FOREGROUND_TAG = "VF.CamalenoForegroundVersion"
+FOREGROUND_SOURCE_TAG = "VF.NearImageSHA256"
+
 
 def import_geographic_texture(source, name, *, folder="/Game/Textures"):
     # Geographic bounds and pixels must change together; preserving stale imagery shifts landmarks.
@@ -65,7 +70,20 @@ def prepare_orthophoto(source, name, attribution=None, *, folder="/Game/Textures
     return texture
 
 
-def add_ground_detail(mat, near_image):
+def custom_expression(mat, label, code, inputs, output_type, x, y):
+    fields = []
+    for name, _, _ in inputs:
+        field = unreal.CustomInput()
+        field.set_editor_property("input_name", name)
+        fields.append(field)
+    expression = node(mat, unreal.MaterialExpressionCustom, x, y,
+                      description=label, code=code, output_type=output_type, inputs=fields)
+    for name, source, pin in inputs:
+        connect(source, expression, name, pin)
+    return expression
+
+
+def add_ground_detail(mat, near_image, *, save=True):
     """Add only surface response; the licensed geographic base color stays intact."""
     parameter = "GroundDetailMetres"
     if parameter in {str(name) for name in unreal.MaterialEditingLibrary.get_scalar_parameter_names(mat)}:
@@ -149,8 +167,10 @@ def add_ground_detail(mat, near_image):
     connect(roughness, roughness_mix, "B", "R")
     connect(blend, roughness_mix, "Alpha")
     output(roughness_mix, unreal.MaterialProperty.MP_ROUGHNESS)
-    finish(mat)
-    unreal.log("Geography ground detail added: green mask, 1.5m scan repeat, fade from 100m to 200m.")
+    if save:
+        finish(mat)
+        unreal.log("Geography ground detail added: green mask, 1.5m scan repeat, fade from 100m to 200m.")
+    return uv, normal, roughness
 
 
 def build_upper_rock_trial(source_material):
@@ -180,23 +200,11 @@ def build_upper_rock_trial(source_material):
                   edit.get_material_property_input_node_output_name(mat, p)) for p in properties]
     library.set_metadata_tag(mat, "VF.GeographyBaselineSHA256", baseline_digest)
 
-    def custom(label, code, inputs, output_type, x, y):
-        fields = []
-        for name, _, _ in inputs:
-            field = unreal.CustomInput()
-            field.set_editor_property("input_name", name)
-            fields.append(field)
-        expression = node(mat, unreal.MaterialExpressionCustom, x, y,
-                          description=label, code=code, output_type=output_type, inputs=fields)
-        for name, source, pin in inputs:
-            connect(source, expression, name, pin)
-        return expression
-
     world = node(mat, unreal.MaterialExpressionWorldPosition, -2600, 5700)
     geometry_normal = node(mat, unreal.MaterialExpressionVertexNormalWS, -2600, 5900)
     metres = node(mat, unreal.MaterialExpressionScalarParameter, -2600, 6100,
                   parameter_name="SectionRockMetres", default_value=2.0)
-    uv = custom("Section rock physical scale", "return Position / max(Metres * 100.0, 1.0);",
+    uv = custom_expression(mat, "Section rock physical scale", "return Position / max(Metres * 100.0, 1.0);",
                 [("Position", world, ""), ("Metres", metres, "")],
                 unreal.CustomMaterialOutputType.CMOT_FLOAT3, -2350, 5700)
 
@@ -220,19 +228,19 @@ def build_upper_rock_trial(source_material):
             projected.append(sample)
         samples.append(projected)
 
-    weights = custom("Section rock projection weights",
+    weights = custom_expression(mat, "Section rock projection weights",
                      "float3 w = pow(abs(normalize(N)), 4.0); return w / max(dot(w, float3(1,1,1)), 0.0001);",
                      [("N", geometry_normal, "")], unreal.CustomMaterialOutputType.CMOT_FLOAT3, -1550, 5400)
     rock_outputs = []
     for kind, label in ((0, "color"), (2, "roughness")):
-        rock_outputs.append(custom("Section rock " + label,
+        rock_outputs.append(custom_expression(mat, "Section rock " + label,
             "return X * W.x + Y * W.y + Z * W.z;",
             [("X", samples[0][kind], "RGB" if kind == 0 else "R"),
              ("Y", samples[1][kind], "RGB" if kind == 0 else "R"),
              ("Z", samples[2][kind], "RGB" if kind == 0 else "R"), ("W", weights, "")],
             unreal.CustomMaterialOutputType.CMOT_FLOAT3 if kind == 0 else unreal.CustomMaterialOutputType.CMOT_FLOAT1,
             -1300, 5700 + kind * 450))
-    world_normal = custom("Section rock world normal", """
+    world_normal = custom_expression(mat, "Section rock world normal", """
 float3 n = normalize(N);
 // Whiteout each projection against the geometry: flat normal maps return N exactly.
 float3 nx = float3(n.x * X.z, n.y + X.x, n.z + X.y);
@@ -249,7 +257,7 @@ return normalize(nx * W.x + ny * W.y + nz * W.z);
 
     strength = node(mat, unreal.MaterialExpressionScalarParameter, -1300, 7200,
                     parameter_name=parameter_name, default_value=0.0)
-    mask = custom("Section rock bounded mask", """
+    mask = custom_expression(mat, "Section rock bounded mask", """
 float slope = 1.0 - smoothstep(0.3746066, 0.5735764, abs(normalize(N).z));
 float region_weight = 1.0 - smoothstep(3500.0, 4500.0, length(Position - float3(0,0,400)));
 float green = smoothstep(1.05, 1.25, Photo.g / max(max(Photo.r, Photo.b), 0.005));
@@ -274,8 +282,8 @@ return saturate(Strength) * slope * region_weight * (1.0 - green);
     unreal.log("Created separate upper-section rock trial; accepted geography material unchanged.")
 
 
-def wire_orthophotos(mat, textures):
-    """Use UV0 for the base image and one successive UV channel per detail image."""
+def wire_orthophotos(mat, textures, *, midfield=None):
+    """Blend nested orthophotos, optionally registering the Camaleño midfield crop to UV2."""
     mat.set_editor_property("shading_model", unreal.MaterialShadingModel.MSM_DEFAULT_LIT)
     mat.set_editor_property("blend_mode", unreal.BlendMode.BLEND_OPAQUE)
 
@@ -283,9 +291,19 @@ def wire_orthophotos(mat, textures):
     base = node(mat, unreal.MaterialExpressionTextureSample, -1030, -350, texture=textures[0])
     connect(uv, base, "")
     base_pin = "RGB"
-    for index, texture in enumerate(textures[1:], start=1):
-        y = (index - 1) * 1400
-        uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -1500, y, coordinate_index=index)
+    layers = [(texture, channel, None) for channel, texture in enumerate(textures[1:], start=1)]
+    if midfield is not None:
+        texture, scale, offset = midfield
+        layers.insert(1, (texture, 2, (scale, offset)))
+    for row, (texture, channel, registration) in enumerate(layers):
+        y = row * 1400
+        uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -1750, y, coordinate_index=channel)
+        if registration is not None:
+            scale, offset = registration
+            uv = custom_expression(mat, "Midfield image registered against the near crop",
+                                   f"return NearUV * float2({scale[0]:.9f},{scale[1]:.9f}) + "
+                                   f"float2({offset[0]:.9f},{offset[1]:.9f});", [("NearUV", uv, "")],
+                                   unreal.CustomMaterialOutputType.CMOT_FLOAT2, -1500, y)
         clamped = node(mat, unreal.MaterialExpressionSaturate, -1260, y)
         connect(uv, clamped, "")
         detail = node(mat, unreal.MaterialExpressionTextureSample, -1030, y, texture=texture)
@@ -311,6 +329,14 @@ def wire_orthophotos(mat, textures):
         connect(scalar(mat, 1.0 / 0.02, -550, y + 680), fade, "B")
         alpha = node(mat, unreal.MaterialExpressionSaturate, -100, y + 450)
         connect(fade, alpha, "")
+        if registration is not None:
+            strength = node(mat, unreal.MaterialExpressionScalarParameter, -105, y + 660,
+                            parameter_name="MidfieldStrength", default_value=1.0)
+            weighted = custom_expression(mat, "Independent midfield image strength",
+                                         "return Coverage * saturate(Strength);",
+                                         [("Coverage", alpha, ""), ("Strength", strength, "")],
+                                         unreal.CustomMaterialOutputType.CMOT_FLOAT1, 150, y + 450)
+            alpha = weighted
 
         blended = node(mat, unreal.MaterialExpressionLinearInterpolate, 150, y)
         connect(base, blended, "A", base_pin)
@@ -380,28 +406,259 @@ def build_starting_ground(textures):
     adjust_starting_soil(mat)
 
 
+def wire_camaleno_foreground(mat, textures, near, forest_color, rock, *, midfield=None):
+    properties = unreal.MaterialProperty
+    edit = unreal.MaterialEditingLibrary
+    types = unreal.CustomMaterialOutputType
+    samplers = unreal.MaterialSamplerType
+    wire_orthophotos(mat, textures, midfield=midfield)
+    forest_uv, forest_normal, forest_roughness = add_ground_detail(mat, textures[2], save=False)
+    base_outputs = (properties.MP_BASE_COLOR, properties.MP_NORMAL,
+                    properties.MP_ROUGHNESS)
+    base = [(edit.get_material_property_input_node(mat, prop),
+             edit.get_material_property_input_node_output_name(mat, prop)) for prop in base_outputs]
+
+    world = node(mat, unreal.MaterialExpressionWorldPosition, -2050, 5300)
+    eye = node(mat, unreal.MaterialExpressionCameraPositionWS, -2050, 5470)
+    normal = node(mat, unreal.MaterialExpressionVertexNormalWS, -2050, 5640)
+    paint = node(mat, unreal.MaterialExpressionVertexColor, -2050, 5810)
+    strength = node(mat, unreal.MaterialExpressionScalarParameter, -2050, 5980,
+                    parameter_name="ForegroundStrength", default_value=1.0)
+    cover = node(mat, unreal.MaterialExpressionScalarParameter, -2050, 6200,
+                 parameter_name="StartingGroundCoverage", default_value=0.0)
+    uv2 = node(mat, unreal.MaterialExpressionTextureCoordinate, -2050, 6460, coordinate_index=near["uvChannel"])
+    west, south, east, north = near["bboxWestSouthEastNorth"]
+    origin_u = (near["origin"]["longitude"] - west) / (east - west)
+    origin_v = (north - near["origin"]["latitude"]) / (north - south)
+    width_m = near["pixels"][0] * near["outputMetersPerPixel"]["east"]
+    height_m = near["pixels"][1] * near["outputMetersPerPixel"]["south"]
+    site = custom_expression(mat, "Metres east and south of the Camaleño PNOA origin",
+        f"return (UV-float2({origin_u:.9f},{origin_v:.9f}))*float2({width_m:.7f},{height_m:.7f});",
+        [("UV", uv2, "")], types.CMOT_FLOAT2, -1800, 6460)
+    macro_photo = node(mat, unreal.MaterialExpressionTextureSample, -1790, 6740, texture=textures[2],
+                       mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_LEVEL, const_mip_value=5,
+                       automatic_view_mip_bias=False)
+    connect(uv2, macro_photo, "")
+    variation = custom_expression(mat, "Meadow variation at two metre-scale frequencies", """
+struct ValueNoise
+{
+    float Hash(float2 Q)
+    {
+        float3 h = frac(Q.xyx * float3(.1031,.11369,.13787));
+        h += dot(h,h.yzx + 19.19);
+        return frac((h.x+h.y)*h.z);
+    }
+    float Sample(float2 Q)
+    {
+        float2 i = floor(Q);
+        float2 f = frac(Q);
+        f = f*f*(3.0-2.0*f);
+        return lerp(lerp(Hash(i),Hash(i+float2(1,0)),f.x),
+                    lerp(Hash(i+float2(0,1)),Hash(i+float2(1,1)),f.x),f.y);
+    }
+};
+ValueNoise noise;
+return float2(noise.Sample(Site/4.7 + float2(33,57)),
+              noise.Sample(Site/12.6 + float2(90,26)));
+""", [("Site", site, "")], types.CMOT_FLOAT2, -1500, 6230)
+    surface = custom_expression(mat, "Camaleño gravel track and open hillside masks", """
+float x = Site.x, y = Site.y;
+// The curved eastern edge of the paved junction, measured from its painted PNOA curb.
+float pavedEdge = -22.0 + .152*max(y+45.0,0.0) + .264*max(y+31.0,0.0)
+                + .045*max(y+23.0,0.0) + .174*max(-y-48.0,0.0);
+float beyondRoad = smoothstep(.45,2.25,x-pavedEdge);
+float north = max(-y,0.0);
+// Approximate gravel-track centerline between the visible bends in the same crop.
+float trailX = -1.55 + .455*north - .295*min(north,12.0) + .18*max(y,0.0);
+float across = x - trailX;
+float trail = 1.0-smoothstep(1.05,2.28,abs(across + .58*(Variation.x-.5)));
+float starter = saturate(Coverage) * saturate(Overlay);
+trail = max(trail,.85*starter);
+
+float nearRange = 1.0-smoothstep(28.0,61.0,distance(P,Eye)*.01);
+float zone = smoothstep(-58.0,-40.0,y)*(1.0-smoothstep(15.0,26.0,y))
+           * (1.0-smoothstep(16.5,29.5,x));
+float woodland = smoothstep(5.0,15.0,across) * smoothstep(10.0,24.0,x);
+float crop = smoothstep(0.0,.02,min(min(UV.x,UV.y),1.0-max(UV.x,UV.y)));
+float blend = beyondRoad * nearRange * zone * (1.0-woodland) * crop * saturate(Strength);
+
+float green = smoothstep(-.008,.077,Macro.g-max(Macro.r,.83*Macro.b));
+float litTone = dot(Macro,float3(.2126,.7152,.0722));
+float nearTrees = 1.0-smoothstep(.030,.193,litTone);
+float openWest = 1.0-smoothstep(.65,7.0,across);
+float level = abs(normalize(N).z);
+float turf = saturate(.21 + .30*openWest + .31*green - .22*nearTrees
+                    + .31*(Variation.x-.5));
+float scree = saturate((1.0-openWest) * (.12+.40*(1.0-green))
+                     + .63*(1.0-smoothstep(.63,.92,level)) + .28*(Variation.y-.5));
+return float4(blend,turf,trail,scree);
+""", [("Site", site, ""), ("P", world, ""), ("Eye", eye, ""), ("N", normal, ""),
+      ("UV", uv2, ""), ("Macro", macro_photo, "RGB"), ("Variation", variation, ""),
+      ("Coverage", paint, "A"), ("Overlay", cover, ""), ("Strength", strength, "")],
+        types.CMOT_FLOAT4, -1200, 5990)
+
+    litter_uv = custom_expression(mat, "Forest litter clusters at 3.45 metres", """
+float2 turned = float2(dot(P.xy,float2(.78,.625)),dot(P.xy,float2(-.625,.78)));
+return turned/345.0 + float2(.37,.71) + .26*(Variation.yx-.5);
+""", [("P", world, ""), ("Variation", variation, "")], types.CMOT_FLOAT2, -1770, 7280)
+    stone_uv = custom_expression(mat, "Weathered limestone at 78 centimetres", """
+float2 turned = float2(dot(P.xy,float2(.936,.352)),dot(P.xy,float2(-.352,.936)));
+return turned/78.0 + float2(.63,.21) + .31*(Variation-.5);
+""", [("P", world, ""), ("Variation", variation, "")], types.CMOT_FLOAT2, -1770, 7620)
+    layers = []
+    for row, (texture, sampler, uv) in enumerate((
+            (forest_color, samplers.SAMPLERTYPE_COLOR, forest_uv),
+            (forest_color, samplers.SAMPLERTYPE_COLOR, litter_uv),
+            (rock[0], samplers.SAMPLERTYPE_COLOR, stone_uv),
+            (rock[1], samplers.SAMPLERTYPE_NORMAL, stone_uv),
+            (rock[2], samplers.SAMPLERTYPE_MASKS, stone_uv))):
+        sample = node(mat, unreal.MaterialExpressionTextureSample, -1450, 7050 + 285*row,
+                      texture=texture, sampler_type=sampler)
+        connect(uv, sample, "")
+        layers.append(sample)
+    litter, broad, stone, stone_normal, stone_roughness = layers
+
+    base_color = custom_expression(mat, "Scanned litter, pasture soil and calcareous gravel", """
+float3 weights = float3(.2126,.7152,.0722);
+float litterLight = dot(Forest,weights);
+float tuftLight = dot(Broad,weights);
+float forestContrast = clamp(2.65*(litterLight-.238)+1.80*(tuftLight-.241),-.43,.52);
+float3 soil = lerp(float3(.136,.097,.061),float3(.197,.149,.095),Variation.y);
+float3 turf = lerp(float3(.083,.126,.047),float3(.165,.163,.077),Variation.y);
+float tuft = saturate(1.42*Kind.y + 1.38*(tuftLight-.24));
+float3 forest = lerp(soil,turf,tuft)*(1.0+forestContrast);
+forest += .13*(Forest-litterLight.xxx)*(1.0-.7*tuft);
+
+float rockLight = dot(Limestone,weights);
+float gravelContrast = clamp(1.62*(rockLight-.343)+.60*(litterLight-.238),-.42,.52);
+float3 gravel = lerp(float3(.197,.160,.119),float3(.309,.265,.196),Variation.x);
+gravel *= 1.0 + gravelContrast;
+float3 stone = lerp(float3(.83,.85,.84),float3(.97,.90,.77),Variation.y)
+             * clamp(.79*rockLight,.082,.48);
+float3 rebuilt = lerp(forest,stone,Kind.w);
+rebuilt = lerp(rebuilt,gravel,Kind.z);
+// Keep subdued geographic field tone while removing baked tree silhouettes from the floor.
+return saturate(lerp(Photo,rebuilt,Kind.x*.94));
+""", [("Photo", *base[0]), ("Forest", litter, "RGB"), ("Broad", broad, "RGB"),
+      ("Limestone", stone, "RGB"), ("Kind", surface, ""), ("Variation", variation, "")],
+        types.CMOT_FLOAT3, -730, 5690)
+    surface_normal = custom_expression(mat, "Turf and gravel relief in terrain tangent space", """
+float2 gravel = float2(.936*Stone.x-.352*Stone.y,.352*Stone.x+.936*Stone.y);
+float rock = max(.75*Kind.z,Kind.w);
+float2 bump = lerp(Forest.xy*.76,gravel*.61,rock);
+return normalize(lerp(Previous,normalize(float3(bump,1.0)),Kind.x*.97));
+""", [("Previous", *base[1]), ("Forest", forest_normal, "RGB"), ("Stone", stone_normal, "RGB"),
+      ("Kind", surface, "")], types.CMOT_FLOAT3, -730, 6200)
+    roughness = custom_expression(mat, "Matte soil and weathered limestone roughness", """
+float rock = max(.67*Kind.z,Kind.w);
+float rough = lerp(.875+.116*Forest,.786+.157*Stone,rock);
+return lerp(Previous,rough,Kind.x);
+""", [("Previous", *base[2]), ("Forest", forest_roughness, "R"), ("Stone", stone_roughness, "R"),
+      ("Kind", surface, "")], types.CMOT_FLOAT1, -730, 6540)
+    for expression, prop in zip((base_color, surface_normal, roughness), base_outputs):
+        output(expression, prop)
+
+
+def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest="none"):
+    library, edit = unreal.EditorAssetLibrary, unreal.MaterialEditingLibrary
+    path = "/Game/Materials/" + FOREGROUND_MATERIAL
+    inputs = (unreal.MaterialProperty.MP_BASE_COLOR, unreal.MaterialProperty.MP_NORMAL,
+              unreal.MaterialProperty.MP_ROUGHNESS, unreal.MaterialProperty.MP_SPECULAR)
+    mat = unreal.load_asset(path) if library.does_asset_exist(path) else None
+    if mat is not None:
+        if not isinstance(mat, unreal.Material):
+            raise RuntimeError("Expected generated Camaleño foreground material at " + path)
+        revision = library.get_metadata_tag(mat, FOREGROUND_TAG)
+        if revision not in ("building", FOREGROUND_VERSION):
+            raise RuntimeError("Existing Camaleño foreground has no generator version")
+        parameters = {str(p) for p in edit.get_scalar_parameter_names(mat)}
+        expected_parameters = {"ForegroundStrength", "StartingGroundCoverage"}
+        if midfield is not None:
+            expected_parameters.add("MidfieldStrength")
+        if (revision == FOREGROUND_VERSION and
+                library.get_metadata_tag(mat, FOREGROUND_SOURCE_TAG) == near["sha256"] and
+                library.get_metadata_tag(mat, "VF.MidfieldImageSHA256") == midfield_digest and
+                expected_parameters <= parameters and
+                all(edit.get_material_property_input_node(mat, prop) for prop in inputs)):
+            return
+
+    forest_color = unreal.load_asset("/Game/Textures/T_ForestGround_BaseColor")
+    rock = [unreal.load_asset("/Game/Textures/T_Limestone_" + channel)
+            for channel in ("BaseColor", "Normal", "Roughness")]
+    if not all(isinstance(texture, unreal.Texture2D) for texture in (forest_color, *rock)):
+        raise RuntimeError("Camaleño foreground needs the existing Forest Ground and Rock Boulder Dry scans")
+    if mat is None:
+        mat = material(FOREGROUND_MATERIAL)
+    else:
+        # Unreal mutates its expression array as each connection is removed.
+        for expression in list(edit.get_material_expressions(mat)):
+            edit.delete_material_expression(mat, expression)
+    library.set_metadata_tag(mat, FOREGROUND_TAG, "building")
+    wire_camaleno_foreground(mat, textures, near, forest_color, rock, midfield=midfield)
+    for tag, value in {
+            FOREGROUND_SOURCE_TAG: near["sha256"],
+            "VF.SourceAttribution": near["attribution"],
+            "VF.GroundSourceAttribution": "Forest Ground 01 by Rob Tuytel / Poly Haven / CC0",
+            "VF.RockSourceAttribution": "Rock Boulder Dry by Dimitrios Savva and Rico Cilliers / Poly Haven / CC0",
+            "VF.MidfieldImageSHA256": midfield_digest,
+            FOREGROUND_TAG: FOREGROUND_VERSION}.items():
+        library.set_metadata_tag(mat, tag, value)
+    finish(mat)
+    unreal.log("Camaleño foreground ready with registered gravel, turf and limestone detail.")
+
+
+def prepare_camaleno_midfield(root, near):
+    manifest = root / "research/geography-midfield.json"
+    if not manifest.is_file():
+        return None, "none"
+    record = json.loads(manifest.read_text(encoding="utf-8"))
+    digest = record["sha256"]
+    source = root / record["path"]
+    name = "T_CamalenoPNOA_Midfield"
+    library = unreal.EditorAssetLibrary
+    destination = "/Game/Textures/" + name
+    texture = unreal.load_asset(destination) if library.does_asset_exist(destination) else None
+    if source.is_file():
+        raw = source.read_bytes()
+        if len(raw) != record["bytes"] or hashlib.sha256(raw).hexdigest() != digest:
+            raise RuntimeError("Unverified Camaleño midfield orthophoto")
+    if not (isinstance(texture, unreal.Texture2D) and library.get_metadata_tag(texture, "VF.SourceSHA256") == digest):
+        if not source.is_file():
+            return None, "none"
+        texture = prepare_orthophoto(record["path"], name, record["attribution"])
+    west, south, east, north = record["bboxWestSouthEastNorth"]
+    near_west, near_south, near_east, near_north = near["bboxWestSouthEastNorth"]
+    scale = ((near_east-near_west)/(east-west), (near_north-near_south)/(north-south))
+    offset = ((near_west-west)/(east-west), (north-near_north)/(north-south))
+    return (texture, scale, offset), digest
+
+
 def build_geography():
     library = unreal.EditorAssetLibrary
     for folder in ("/Game/Textures", "/Game/Materials"):
         library.make_directory(folder)
-    textures = [prepare_orthophoto(source, name) for source, name in (
-        ("Assets/Geography/camaleno_pnoa_region_12km_4k.jpg", "T_CamalenoPNOA_Region"),
-        ("Assets/Geography/camaleno_pnoa_local_2km_4k.jpg", "T_CamalenoPNOA_Local"),
-        ("Assets/Geography/camaleno_pnoa_near_500m_4k.jpg", "T_CamalenoPNOA_Near"),
+    root = Path(unreal.Paths.project_dir()).resolve()
+    near = json.loads((root / "research/geography-near.json").read_text(encoding="utf-8"))
+    raw = (root / near["path"]).read_bytes()
+    if len(raw) != near["bytes"] or hashlib.sha256(raw).hexdigest() != near["sha256"]:
+        raise RuntimeError("Camaleño foreground requires the verified PNOA near crop")
+    textures = [prepare_orthophoto(source, name, attribution) for source, name, attribution in (
+        ("Assets/Geography/camaleno_pnoa_region_12km_4k.jpg", "T_CamalenoPNOA_Region", None),
+        ("Assets/Geography/camaleno_pnoa_local_2km_4k.jpg", "T_CamalenoPNOA_Local", None),
+        (near["path"], near["texture"], near["attribution"]),
     )]
 
     mat = material("M_CamalenoGeographyDetail")
-    if not mat:
-        existing = unreal.load_asset("/Game/Materials/M_CamalenoGeographyDetail")
-        add_ground_detail(existing, textures[2])
-        build_upper_rock_trial(existing)
-        build_starting_ground(textures)
-        return
-    wire_orthophotos(mat, textures)
-    finish(mat)
+    if mat is None:
+        mat = unreal.load_asset("/Game/Materials/M_CamalenoGeographyDetail")
+    else:
+        wire_orthophotos(mat, textures)
+        finish(mat)
     add_ground_detail(mat, textures[2])
     build_upper_rock_trial(mat)
     build_starting_ground(textures)
+    midfield, digest = prepare_camaleno_midfield(root, near)
+    build_camaleno_foreground(textures, near, midfield=midfield, midfield_digest=digest)
     unreal.log("PNOA detail geography ready: regional UV0, local UV1 and near UV2, each detail layer clamped with a 0.02 edge blend.")
 
 

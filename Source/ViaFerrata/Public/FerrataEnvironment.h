@@ -92,12 +92,14 @@ protected:
     virtual void BeginPlay() override;
 
 private:
+    using FGrassInstances = TArray<FTransform>[3];
+
     void BuildEnvironment();
     void BuildSocuevaAlternateCable();
-    void BuildGeography();
+    void BuildGeography(FGrassInstances* DressingGrass = nullptr);
     void BuildWoodland(const FString& PlacementPath);
-    void BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm);
-    void AddGrassInstances(const TArray<FTransform> (&Instances)[3]);
+    void BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm, FGrassInstances* DressingGrass = nullptr);
+    void AddGrassInstances(const FGrassInstances& Instances);
     void UpdateInsects(float DeltaSeconds);
     void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);
     UProceduralMeshComponent* NewSurface(FName Name, UMaterialInterface* Material);
