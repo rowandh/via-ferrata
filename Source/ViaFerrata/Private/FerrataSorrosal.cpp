@@ -343,8 +343,8 @@ namespace
             {
                 const double Across = 2.0 * Col / Columns - 1.0;
                 const double Width = Mix(93.0, 149.0, Ease(0, 0.86, Away))
-                    + 14 * Noise(Away * 4.7, Across * 1.55);
-                const double Surface = Noise(Away * 7.5, Across * 4.25);
+                    + 14 * Site::Noise(Away * 4.7, Across * 1.55);
+                const double Surface = Site::Noise(Away * 7.5, Across * 4.25);
                 const FVector P = Center + Side * (Across * Width)
                     + FVector::UpVector * (-7.0 + 4.0 * Surface + 11.0 * FMath::Square(Across));
                 Rock.Vertex(P, RockColor(P, 0.32), FVector2D(P.X / 150, P.Y / 150));
@@ -372,7 +372,7 @@ namespace
             {
                 const FVector RimPoint = Rock.Vertices[SurfaceRim[I]];
                 const FVector Out = (RimPoint - Middle).GetSafeNormal2D();
-                const double Fracture = Noise((RimPoint.X + RimPoint.Y) / 99, Drop / 31 + (bFar ? 11 : 19));
+                const double Fracture = Site::Noise((RimPoint.X + RimPoint.Y) / 99, Drop / 31 + (bFar ? 11 : 19));
                 const FVector P = RimPoint + Out * (6 + 13.5 * Fracture + 0.050 * Drop)
                     - FVector::UpVector * (Drop + 7.0 * Fracture);
                 Below.Add(Rock.Vertex(P, RockColor(P, Ease(10, 290, Drop) * 0.5 + 0.17), FVector2D(I * 0.17, P.Z / 110)));

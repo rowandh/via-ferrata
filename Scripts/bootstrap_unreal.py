@@ -46,6 +46,7 @@ def prepare():
     runpy.run_path(str(ROOT / "Scripts/import_sorrosal_water.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_valdeon.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_valdeon_bridges.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_socueva.py"), run_name="__main__")
     if (ROOT / "Assets/Generated/ClimberBody/body-manifest.json").is_file():
         runpy.run_path(str(ROOT / "Scripts/import_climber_body.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/tune_clouds.py"), run_name="__main__")
@@ -69,7 +70,7 @@ def prepare():
         unreal.EditorAssetLibrary.save_asset("/Game/Blueprints/" + name)
 
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    maps = ["/Game/Maps/Camaleno", "/Game/Maps/Pandillo", "/Game/Maps/Sorrosal", "/Game/Maps/Valdeon"]
+    maps = ["/Game/Maps/Camaleno", "/Game/Maps/Pandillo", "/Game/Maps/Sorrosal", "/Game/Maps/Valdeon", "/Game/Maps/Socueva"]
     for map_path in maps:
         if unreal.EditorAssetLibrary.does_asset_exist(map_path):
             continue
@@ -86,7 +87,9 @@ def prepare():
                 "/Game/Sorrosal/Materials/M_SorrosalGeography", "/Game/Sorrosal/Materials/M_SorrosalFlysch",
                 "/Game/Sorrosal/Materials/M_SorrosalFall", "/Game/Sorrosal/Materials/M_SorrosalWaterSurface",
                 "/Game/Sorrosal/Materials/M_SorrosalSpray", "/Game/Valdeon/Materials/M_ValdeonGeography",
-                "/Game/Valdeon/Materials/M_ValdeonLimestone", "/Game/Materials/M_ValdeonBridgeTimber"]
+                "/Game/Valdeon/Materials/M_ValdeonLimestone", "/Game/Materials/M_ValdeonBridgeTimber",
+                "/Game/Socueva/Materials/M_SocuevaGeography", "/Game/Socueva/Materials/M_SocuevaLimestone",
+                "/Game/Socueva/Materials/M_SocuevaChapelDetails"]
     for path in required:
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"Required content missing after bootstrap: {path}")
@@ -104,4 +107,4 @@ except Exception as error:
 else:
     STATUS.parent.mkdir(parents=True, exist_ok=True)
     STATUS.write_text(json.dumps(result, indent=2))
-    unreal.log("VIA FERRATA: Camaleno, Pandillo, Sorrosal and Valdeon content prepared.")
+    unreal.log("VIA FERRATA: Camaleno, Pandillo, Sorrosal, Valdeon and Socueva content prepared.")

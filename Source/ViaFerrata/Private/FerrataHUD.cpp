@@ -2,6 +2,7 @@
 
 #include "FerrataPawn.h"
 #include "FerrataProgress.h"
+#include "FerrataSocuevaLayout.h"
 #include "FerrataSorrosalLayout.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
@@ -265,7 +266,12 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
     }
     else if (State.stamina < 25)
     {
-        Label(TEXT("LOW GRIP · Rest on a sound hold"), 49, 759, 17, Amber);
+        Label(Sim.GripRecoveryRate() < 0.0 ? TEXT("LOW GRIP · Move to a resting stance")
+                                          : TEXT("LOW GRIP · Rest on this hold"), 49, 759, 17, Amber);
+    }
+    else if (State.phase == vf::ClimbPhase::Climbing && Sim.GripRecoveryRate() < 0.0)
+    {
+        Label(TEXT("OVERHANG · Grip drains while hanging"), 49, 759, 17, Amber);
     }
     Label(TEXT("F  gear    V  view    Esc  pause"), 1284, 840, 16, White, true);
 
@@ -296,16 +302,18 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
             Box(1256, 132, 310, 42, Glass);
             Label(TEXT("LOOSE STAPLE AHEAD · Move quickly"), 1272, 144, 16, Amber);
         }
+        else if (Pawn.GetActiveCourse() == FerrataCourses::Socueva && State.row == vf::socueva::ForkRow())
+        {
+            Box(1256, 132, 310, 42, Glass);
+            Label(TEXT("W · Take the direct K5 line"), 1272, 144, 16, Cyan);
+        }
         else if (Pawn.IsWalkingSection())
         {
             Box(1256, 132, 310, 42, Glass);
             const TCHAR* Instruction = TEXT("W · Follow the safety cable");
-            if (Pawn.GetActiveCourse() == FerrataCourses::Valdeon)
-            {
-                if (Sim.GetHold(State.row)->narrowFooting && State.condition == vf::AttemptCondition::Wet)
-                    Instruction = TEXT("W · Keep centred on the wet treads");
-                else Instruction = TEXT("Hold W · Follow the safety cable");
-            }
+            if (Sim.IsWalking(State.row))
+                Instruction = Sim.GetHold(State.row)->narrowFooting && bWet
+                    ? TEXT("W · Keep centred on the wet treads") : TEXT("Hold W · Follow the safety cable");
             else if (vf::sorrosal::IsBridge(State.row)) Instruction = TEXT("W · Step along the foot cable");
             else if (vf::sorrosal::IsTunnel(State.row)) Instruction = TEXT("W · Walk through the tunnel");
             Label(Instruction, 1272, 144, 16, Cyan);
@@ -475,7 +483,7 @@ void AFerrataHUD::DrawHUD()
     const TCHAR* GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
     if (Pawn->GetActiveCourse() == FerrataCourses::Sorrosal)
         GeographyCredit = TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
-    else if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon)
+    else if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon || Pawn->GetActiveCourse() == FerrataCourses::Socueva)
         GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 / MDT25-cob1 2008-2015 · CC BY 4.0 · scne.es");
     Label(GeographyCredit, 800, 876, 12, White, true);
 }

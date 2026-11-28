@@ -6,7 +6,7 @@
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
-namespace
+namespace ValdeonBridgeMesh
 {
     namespace Site = vf::valdeon;
 
@@ -408,45 +408,46 @@ namespace
 
 bool FerrataValdeonBridges::Build(AActor& Owner, UMaterialInterface& SteelMaterial, FSpan (&Spans)[2])
 {
+    namespace Geometry = ValdeonBridgeMesh;
     if (Spans[0].Deck && Spans[1].Deck) return true;
     auto* TimberMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_ValdeonBridgeTimber.M_ValdeonBridgeTimber"));
     if (!TimberMaterial || !Owner.GetRootComponent()) return false;
 
     const TCHAR* DeckNames[] = {TEXT("ValdeonTimberBridge"), TEXT("ValdeonGratingBridge")};
     const TCHAR* SuspensionNames[] = {TEXT("ValdeonTimberSuspension"), TEXT("ValdeonGratingSuspension")};
-    FMesh Portals;
+    Geometry::FMesh Portals;
     for (int32 Index = 0; Index < 2; ++Index)
     {
-        FMesh Deck, Suspension;
+        Geometry::FMesh Deck, Suspension;
         if (Index == 0)
-            BuildTimber(Deck);
+            Geometry::BuildTimber(Deck);
         else
-            BuildGrating(Deck);
-        BuildSuspension(Suspension, Index);
-        BuildPortals(Portals, Index);
+            Geometry::BuildGrating(Deck);
+        Geometry::BuildSuspension(Suspension, Index);
+        Geometry::BuildPortals(Portals, Index);
 
         FSpan& Span = Spans[Index];
         Span.Index = Index;
-        Span.Deck = Install(Owner, DeckNames[Index], Index == 0 ? *TimberMaterial : SteelMaterial, Deck, true);
-        Span.Suspension = Install(Owner, SuspensionNames[Index], SteelMaterial, Suspension, false);
+        Span.Deck = Geometry::Install(Owner, DeckNames[Index], Index == 0 ? *TimberMaterial : SteelMaterial, Deck, true);
+        Span.Suspension = Geometry::Install(Owner, SuspensionNames[Index], SteelMaterial, Suspension, false);
         Span.DeckRest = MoveTemp(Deck.Vertices);
         Span.SuspensionRest = MoveTemp(Suspension.Vertices);
         Span.DeckWeights = MoveTemp(Deck.Weights);
         Span.SuspensionWeights = MoveTemp(Suspension.Weights);
     }
-    Install(Owner, TEXT("ValdeonBridgePortals"), SteelMaterial, Portals, false);
+    Geometry::Install(Owner, TEXT("ValdeonBridgePortals"), SteelMaterial, Portals, false);
     return true;
 }
 
 double FerrataValdeonBridges::SetDeflection(FSpan& Span, double DisplacementCm)
 {
     if (!Span.Deck || !Span.Suspension || !FMath::IsFinite(DisplacementCm)) return Span.DeflectionCm;
-    const double Displacement = Site::BridgeDeflection(Span.Index, DisplacementCm);
+    const double Displacement = vf::valdeon::BridgeDeflection(Span.Index, DisplacementCm);
     if (FMath::Abs(Span.DeflectionCm - Displacement) < 0.08 && Displacement != 0) return Span.DeflectionCm;
     if (Span.DeflectionCm == Displacement) return Displacement;
 
-    Displace(*Span.Deck, Span.DeckRest, Span.DeckWeights, Span.Scratch, Displacement);
-    Displace(*Span.Suspension, Span.SuspensionRest, Span.SuspensionWeights, Span.Scratch, Displacement);
+    ValdeonBridgeMesh::Displace(*Span.Deck, Span.DeckRest, Span.DeckWeights, Span.Scratch, Displacement);
+    ValdeonBridgeMesh::Displace(*Span.Suspension, Span.SuspensionRest, Span.SuspensionWeights, Span.Scratch, Displacement);
     Span.DeflectionCm = Displacement;
     return Displacement;
 }

@@ -21,7 +21,7 @@ namespace
         {TEXT("VALDEÓN"), TEXT("CORDIÑANES / LEÓN"), TEXT("K4"),
             TEXT("Two suspended bridges lead to a sustained overhang and an exposed Picos ridge."), TEXT("/Game/Maps/Valdeon")},
         {TEXT("SOCUEVA"), TEXT("ARREDONDO / CANTABRIA"), TEXT("K5 HARD VARIANT"),
-            TEXT("Three limestone walls. Natural holds and widely spaced rungs on the demanding variant."), nullptr},
+            TEXT("Follow the direct limestone overhang, then cross open meadows to two upper walls above the Asón valley."), TEXT("/Game/Maps/Socueva")},
         {TEXT("PEÑARRUSCOS"), TEXT("LA HERMIDA / CANTABRIA"), TEXT("K6"),
             TEXT("Sustained, technical climbing high above the dramatic La Hermida gorge."), nullptr}
     };

@@ -261,6 +261,11 @@ double ClimbSimulation::TremorStrength() const {
     return 0.68 * pulse(1.0, 1.45) + pulse(2.95, 2.05);
 }
 
+double ClimbSimulation::GripRecoveryRate() const {
+    const double load = GetHold(state_.row)->gripLoad;
+    return load == 1.0 && AtAnchor() ? 16.0 : 8.0 - 15.0 * (load - 1.0);
+}
+
 bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
     if (state_.phase != ClimbPhase::Climbing)
         return false;
@@ -492,18 +497,18 @@ bool ClimbSimulation::Recover() {
     return true;
 }
 
-void ClimbSimulation::Tick(double seconds) {
+void ClimbSimulation::Tick(double seconds, bool useTerrainImpact) {
     if (!std::isfinite(seconds) || seconds <= 0)
         return;
     // Bounded substeps keep hazard and fall timing consistent across frame rates.
     while (seconds > 0) {
         const double step = std::min(seconds, 1.0 / 60.0);
-        TickSlice(step);
+        TickSlice(step, useTerrainImpact);
         seconds -= step;
     }
 }
 
-void ClimbSimulation::TickSlice(double seconds) {
+void ClimbSimulation::TickSlice(double seconds, bool useTerrainImpact) {
     if (state_.phase == ClimbPhase::Dead || state_.phase == ClimbPhase::Complete)
         return;
     state_.elapsed += seconds;
@@ -517,7 +522,8 @@ void ClimbSimulation::TickSlice(double seconds) {
             state_.phase = ClimbPhase::Arrested;
             state_.stamina = std::max(0.0, state_.stamina - 20);
             state_.message = "FALL ARRESTED / Your lanyard caught you. Recover to the last sound hold.";
-        } else if (!fallProtected_ && state_.fallDistance >= (GetHold(state_.row)->narrowFooting ? 3800 : 1000)) {
+        } else if (!fallProtected_ && state_.fallDistance >= (useTerrainImpact ? 100000.0
+            : GetHold(state_.row)->narrowFooting ? 3800.0 : 1000.0)) {
             state_.phase = ClimbPhase::Dead;
             state_.message = "FATAL FALL / No clip was attached. Restart the section.";
         }
@@ -527,8 +533,7 @@ void ClimbSimulation::TickSlice(double seconds) {
         return;
 
     if (moveCooldown_ == 0) {
-        const double gripLoad = GetHold(state_.row)->gripLoad;
-        const double recovery = gripLoad == 1.0 && AtAnchor() ? 16.0 : 8.0 - 15.0 * (gripLoad - 1.0);
+        const double recovery = GripRecoveryRate();
         state_.stamina = std::clamp(state_.stamina + seconds * recovery, 0.0, 100.0);
         if (state_.stamina == 0 && recovery < 0) {
             BeginFall("EXHAUSTED / Find a stance before your grip gives out on the overhang.");

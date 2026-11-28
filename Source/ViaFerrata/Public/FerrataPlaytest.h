@@ -6,10 +6,12 @@
 #include "FerrataPlaytest.generated.h"
 
 class AFerrataPawn;
+class UPlayerInput;
 class ACameraActor;
 class UProceduralMeshComponent;
 class FJsonValue;
 class FJsonObject;
+struct FKey;
 
 // Drives the same Pawn commands as player input, then records native rendered frames.
 UCLASS(NotBlueprintable)
@@ -62,6 +64,10 @@ private:
     bool bSorrosalCrosswindBraced = false;
     int32 ValdeonWalkStart = INDEX_NONE;
     bool bValdeonWalkHeld = false;
+    UPROPERTY(Transient) TObjectPtr<UPlayerInput> SocuevaReplayInput;
+    int32 SocuevaWalkStart = INDEX_NONE;
+    double SocuevaPriorGrip = 0.0;
+    bool bSocuevaWalkHeld = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -172,6 +178,7 @@ private:
     bool bOpenGateVisible[2] = {false, false};
 
     void Input(const TCHAR* Name, void (AFerrataPawn::*Command)());
+    FKey SendSocuevaInput(void (AFerrataPawn::*Command)());
     bool RequestClipTransfer(const TCHAR* Name, int32 Side);
     bool HasPendingClipTransfers() const;
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
@@ -182,6 +189,9 @@ private:
     void DriveSorrosal();
     void DriveValdeon();
     void DriveValdeonFalls();
+    void DriveSocueva();
+    void DriveSocuevaWet();
+    bool CheckSocuevaStance(const TCHAR* Name);
     bool CheckValdeonBridge(int32 Bridge);
     bool SetValdeonCrestReviewCamera();
     bool SaveCampaignCheckpoint(int32 NextCourse) const;

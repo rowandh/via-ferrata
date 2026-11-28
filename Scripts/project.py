@@ -289,7 +289,8 @@ def preview_pandillo(engine):
 
 def play(engine, scenario=None):
     local_maps = {"sorrosal-section": "Sorrosal", "valdeon-preview": "Valdeon",
-                  "valdeon-falls": "Valdeon", "valdeon-section": "Valdeon"}
+                  "valdeon-falls": "Valdeon", "valdeon-section": "Valdeon", "socueva-unlock": "Valdeon",
+                  "socueva-preview": "Socueva", "socueva-wet": "Socueva", "socueva-section": "Socueva"}
     map_name = local_maps.get(scenario, "Camaleno")
     require_map(map_name)
     logs = ROOT / "Saved/Logs"
@@ -308,7 +309,8 @@ def play(engine, scenario=None):
         for png in directory.glob("*.png"):
             png.replace(previous / png.name)
         command += ["-VFAutoPlay=" + scenario, "-unattended", "-ExecCmds=r.SetRes 1920x1080w"]
-        run(command, timeout=1350 if scenario == "valdeon-section" else 600)
+        full_route = scenario in {"valdeon-section", "socueva-unlock", "socueva-section", "socueva-wet"}
+        run(command, timeout=1350 if full_route else 600)
         if not result.is_file():
             raise RuntimeError(f"No native playtest report: {result}")
         report = json.loads(result.read_bytes())
@@ -336,7 +338,8 @@ def main():
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
                                                "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo",
                                                "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview",
-                                               "valdeon-falls", "valdeon-section"], default="ascent")
+                                               "valdeon-falls", "valdeon-section", "socueva-unlock", "socueva-preview",
+                                               "socueva-wet", "socueva-section"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()
@@ -359,6 +362,7 @@ def main():
         require_map("Pandillo")
         require_map("Sorrosal")
         require_map("Valdeon")
+        require_map("Socueva")
         archive = args.archive_dir.expanduser().resolve()
         run(["/bin/bash", engine / "Engine/Build/BatchFiles/RunUAT.sh", "BuildCookRun",
              "-project=" + str(PROJECT), "-noP4", "-platform=Mac", "-clientconfig=Development",

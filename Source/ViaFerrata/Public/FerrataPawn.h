@@ -206,6 +206,7 @@ private:
     FVector GetHarnessPin(int32 Side) const;
     void UpdateGear(float DeltaSeconds);
     void FollowBridgeHandlines(int32 Bridge);
+    void RelaxWalkingHands(float Dt);
     void ResetHandReach(const vf::Hold& Hold);
     void BeginHandReach(const vf::Hold& Hold);
     void PlanHandReach(int32 Index, const vf::Hold& Hold, float MaxDuration);

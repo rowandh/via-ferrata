@@ -6,6 +6,8 @@
 #include "FerrataHarness.h"
 #include "FerrataPandillo.h"
 #include "FerrataScannedCliff.h"
+#include "FerrataSocueva.h"
+#include "FerrataSocuevaLayout.h"
 #include "FerrataSorrosal.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataSorrosalWater.h"
@@ -50,7 +52,9 @@ vf::AttemptCondition ConditionForAttempt(int32 Course)
         if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
         if (Course == FerrataCourses::Sorrosal && (Scenario.Equals(TEXT("sorrosal"), ESearchCase::IgnoreCase)
             || Scenario.Equals(TEXT("valdeon"), ESearchCase::IgnoreCase))) return Condition::Wind;
-        if (Course == FerrataCourses::Valdeon && Scenario.Equals(TEXT("valdeon-falls"), ESearchCase::IgnoreCase)) return Condition::Wet;
+        if ((Course == FerrataCourses::Valdeon && Scenario.Equals(TEXT("valdeon-falls"), ESearchCase::IgnoreCase))
+            || (Course == FerrataCourses::Socueva && Scenario.Equals(TEXT("socueva-wet"), ESearchCase::IgnoreCase)))
+            return Condition::Wet;
         return Condition::Calm;
     }
     return vf::ClimbSimulation::SelectCondition(static_cast<std::uint32_t>(FMath::Rand()));
@@ -229,10 +233,29 @@ bool AFerrataPawn::BuildCourse()
 {
     if (ActiveCourse != FerrataCourses::Camaleno)
     {
-        const bool bPandillo = ActiveCourse == FerrataCourses::Pandillo;
-        const bool bValdeon = ActiveCourse == FerrataCourses::Valdeon;
-        FFerrataFittedCourse Course = bValdeon ? FerrataValdeon::MakeCourse()
-            : bPandillo ? FerrataPandillo::MakeCourse() : FerrataSorrosal::MakeCourse();
+        FFerrataFittedCourse Course;
+        FTransform SectionToGeography;
+        switch (ActiveCourse)
+        {
+        case FerrataCourses::Pandillo:
+            Course = FerrataPandillo::MakeCourse();
+            SectionToGeography = FerrataPandillo::SectionToGeography();
+            break;
+        case FerrataCourses::Sorrosal:
+            Course = FerrataSorrosal::MakeCourse();
+            SectionToGeography = FerrataSorrosal::SectionToGeography();
+            break;
+        case FerrataCourses::Valdeon:
+            Course = FerrataValdeon::MakeCourse();
+            SectionToGeography = FerrataValdeon::SectionToGeography();
+            break;
+        case FerrataCourses::Socueva:
+            Course = FerrataSocueva::MakeCourse();
+            SectionToGeography = FerrataSocueva::SectionToGeography();
+            break;
+        default:
+            return false;
+        }
         if (!Climb.SetCourse(MoveTemp(Course.Profile)))
         {
             UE_LOG(LogTemp, Error, TEXT("%s course failed route validation"), FerrataCourses::Get(ActiveCourse).Title);
@@ -244,8 +267,7 @@ bool AFerrataPawn::BuildCourse()
         Environment = GetWorld()->SpawnActorDeferred<AFerrataEnvironment>(EnvironmentClass, FTransform::Identity, this);
         if (Environment)
         {
-            Environment->ConfigureFittedCourse(ActiveCourse, bValdeon ? FerrataValdeon::SectionToGeography()
-                : bPandillo ? FerrataPandillo::SectionToGeography() : FerrataSorrosal::SectionToGeography());
+            Environment->ConfigureFittedCourse(ActiveCourse, SectionToGeography);
             Environment->FinishSpawning(FTransform::Identity);
         }
     }
@@ -537,7 +559,7 @@ void AFerrataPawn::LookHorizontal(float Value)
         bBlendLookPreset=false; bInspectGear=false; bViewVista=false;
         bFollowRouteView=false;
         const float UnboundedYaw = LookYaw + Value * LookSensitivity;
-        LookYaw = ActiveCourse == FerrataCourses::Valdeon ? FMath::UnwindDegrees(UnboundedYaw)
+        LookYaw = ActiveCourse >= FerrataCourses::Valdeon ? FMath::UnwindDegrees(UnboundedYaw)
             : FMath::Clamp(UnboundedYaw, -165.0f, 165.0f);
     }
 }
@@ -613,7 +635,9 @@ FVector AFerrataPawn::HoldStance(const vf::Hold& Hold) const
 
 FQuat AFerrataPawn::FacingAt(int32 Row) const
 {
-    return ActiveCourse == FerrataCourses::Valdeon ? ToUnrealVector(vf::valdeon::Forward(Row)).ToOrientationQuat() : FQuat::Identity;
+    if (ActiveCourse == FerrataCourses::Valdeon) return ToUnrealVector(vf::valdeon::Forward(Row)).ToOrientationQuat();
+    if (ActiveCourse == FerrataCourses::Socueva) return ToUnrealVector(vf::socueva::Forward(Row)).ToOrientationQuat();
+    return FQuat::Identity;
 }
 
 double AFerrataPawn::BridgeDisplacement(int32 Row) const
@@ -628,12 +652,14 @@ FVector AFerrataPawn::EyeForHold(const vf::Hold& Hold) const
 {
     if (ActiveCourse == FerrataCourses::Valdeon && Climb.IsWalking(Hold.row))
         return ToUnrealVector(vf::valdeon::WalkingFloor(Hold.row)) + EyeToFeet - FVector(0, 0, BridgeDisplacement(Hold.row));
+    if (ActiveCourse == FerrataCourses::Socueva && Climb.IsWalking(Hold.row))
+        return ToUnrealVector(vf::socueva::WalkingFloor(Hold.row)) + EyeToFeet;
     return HoldStance(Hold) + FacingAt(Hold.row).RotateVector(ClimbingEyeOffset);
 }
 
 FVector AFerrataPawn::KeepHarnessClear(FVector Eye) const
 {
-    if (ActiveCourse == FerrataCourses::Valdeon && IsWalkingSection()) return Eye;
+    if (Climb.IsWalking(Climb.State().row)) return Eye;
     const FQuat Facing = FacingAt(Climb.State().row);
     const FVector Forward = Facing.GetForwardVector();
     double Retreat = 0.0;
@@ -682,9 +708,20 @@ FRotator AFerrataPawn::RouteView(float* RequiredFov) const
     if (IsWalkingSection())
     {
         if (RequiredFov) *RequiredFov = BaseViewFov;
-        const FVector Forward = ActiveCourse == FerrataCourses::Valdeon
-            ? ToUnrealVector(vf::valdeon::Forward(State.row)) : ToUnrealVector(vf::sorrosal::WalkForward(State.row));
-        return FRotator(-8, Forward.Rotation().Yaw, 0);
+        const FVector Forward = Climb.IsWalking(State.row) ? FacingAt(State.row).GetForwardVector()
+            : ToUnrealVector(vf::sorrosal::WalkForward(State.row));
+        double Pitch = -8.0;
+        if (ActiveCourse == FerrataCourses::Socueva)
+        {
+            const int32 Ahead = FMath::Min(State.row + 4, Climb.FinishPoint());
+            if (Climb.IsWalking(Ahead))
+            {
+                const FVector Rise = ToUnrealVector(vf::socueva::WalkingFloor(Ahead))
+                    - ToUnrealVector(vf::socueva::WalkingFloor(State.row));
+                Pitch = FMath::Clamp(Rise.Rotation().Pitch * 0.82 - 9.0, -22.0, 16.0);
+            }
+        }
+        return FRotator(Pitch, Forward.Rotation().Yaw, 0);
     }
     const vf::Hold& Hold=*Climb.GetHold(State.row);
     const FVector Eye = EyeForHold(Hold)
@@ -815,6 +852,14 @@ FRotator AFerrataPawn::VistaView() const
         if (Bridge == 1) return FRotator(-51, RouteYaw + 24.0, 0);
         return FRotator(-6, Row < vf::valdeon::CrestRow() ? -126 : -148, 0);
     }
+    if (ActiveCourse == FerrataCourses::Socueva)
+    {
+        // Look across the Asón to Peña Rocías from the pale limestone and upper meadows.
+        const int32 Row = Climb.State().row;
+        if (Row == vf::socueva::ForkRow())
+            return (ToUnrealVector(vf::socueva::AlternateAnchors()[1].cable) - CameraPosition).Rotation();
+        return Row < vf::socueva::ForkRow() ? FRotator(-4, 35, 0) : FRotator(-6, 26, 0);
+    }
     return FRotator(13, -110, 0);
 }
 void AFerrataPawn::LookVertical(float Value)
@@ -843,9 +888,9 @@ void AFerrataPawn::Tick(float Dt)
     LookVertical(StickLook.Y*StickLookUnitsPerSecond*Dt);
     if(Screen==EFerrataScreen::Climbing)
     {
-        Climb.Tick(Dt);
+        Climb.Tick(Dt, Environment != nullptr);
         ClimbSeconds=static_cast<float>(Climb.State().elapsed);
-        if (ActiveCourse == FerrataCourses::Valdeon && HeldWalkDirection != 0)
+        if (HeldWalkDirection != 0)
         {
             const auto& State = Climb.State();
             const int32 Next = State.row + HeldWalkDirection;
@@ -945,6 +990,8 @@ void AFerrataPawn::Tick(float Dt)
         FVector TargetPeek = bGearView ? GearHeadPeek(Eye, GearTarget) : FVector::ZeroVector;
         if (bViewVista && Bridge >= 0 && S.phase == vf::ClimbPhase::Climbing)
             TargetPeek = FRotator(0, LookYaw, 0).Vector() * 43.0 + BodyFacing.GetForwardVector() * 12.0;
+        else if (bViewVista && ActiveCourse == FerrataCourses::Socueva && S.row == vf::socueva::ForkRow())
+            TargetPeek = -BodyFacing.GetForwardVector() * 38.0;
         HeadPeek = bMenu ? FVector::ZeroVector : FMath::VInterpTo(HeadPeek, TargetPeek, Dt, 9.f);
         if (!HeadPeek.IsNearlyZero())
         {
@@ -1365,6 +1412,25 @@ void AFerrataPawn::FollowBridgeHandlines(int32 Bridge)
     }
 }
 
+void AFerrataPawn::RelaxWalkingHands(float Dt)
+{
+    const auto& State = Climb.State();
+    const double Swing = 13.0 * StepAnimation * FMath::Sin(State.elapsed * 9.0);
+    HandReachPhase = 0;
+    HandBodyRow = State.row;
+    for (int32 Hand = 0; Hand < 2; ++Hand)
+    {
+        const double Side = Hand == 0 ? -1.0 : 1.0;
+        const FVector AtHip(24.0 + Side * Swing, Side * 28.0, -102.0 + 0.25 * FMath::Abs(Swing));
+        const FVector Target = CameraPosition + BodyFacing.RotateVector(AtHip);
+        HandContacts[Hand] = FMath::VInterpTo(HandContacts[Hand], Target, Dt, 14.0);
+        HandSupportRows[Hand] = INDEX_NONE;
+        HandRockBlend[Hand] = 0.0f;
+        HandRelease[Hand] = 0.8f;
+        HandGripYaw[Hand] = static_cast<float>(BodyFacing.Rotator().Yaw + Side * 42.0);
+    }
+}
+
 void AFerrataPawn::UpdateGear(float Dt)
 {
     const float PoseDt = FMath::Min(Dt, 0.125f);
@@ -1380,6 +1446,7 @@ void AFerrataPawn::UpdateGear(float Dt)
     const int32 Bridge = ActiveCourse == FerrataCourses::Valdeon && State.phase == vf::ClimbPhase::Climbing
         ? vf::valdeon::BridgeIndex(State.row) : INDEX_NONE;
     if (Bridge >= 0) FollowBridgeHandlines(Bridge);
+    else if (State.phase == vf::ClimbPhase::Climbing && Climb.IsWalking(State.row)) RelaxWalkingHands(PoseDt);
     else AdvanceHandReach(PoseDt);
     if (State.phase == vf::ClimbPhase::Climbing) StartQueuedClip();
 

@@ -1,5 +1,6 @@
 #include "ClimbSimulation.h"
 #include "FerrataPandilloLayout.h"
+#include "FerrataSocuevaLayout.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataValdeonLayout.h"
 
@@ -479,6 +480,16 @@ int main() {
     }
     {
         ClimbSimulation climb;
+        assert(climb.ToggleClip(0) && climb.ToggleClip(1));
+        climb.ForceFall();
+        climb.Tick(2.25, true);
+        assert(climb.State().phase == ClimbPhase::Falling && climb.State().fallDistance > 2000);
+        climb.ReportGroundImpact(2173.0);
+        assert(climb.State().phase == ClimbPhase::Dead && climb.State().fallDistance == 2173.0);
+        assert(climb.State().message.find("FATAL IMPACT") == 0);
+    }
+    {
+        ClimbSimulation climb;
         climb.ForceFall();
         climb.Tick(0.1);
         const double distance = climb.State().fallDistance;
@@ -921,5 +932,31 @@ int main() {
         climb.Tick(4);
         assert(climb.State().phase == ClimbPhase::Dead && climb.State().falls == 2);
     }
-    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal and Valdeon routes, clipping, falls, recovery, hazards, stamina and completion passed.\n";
+    {
+        const auto profile = socueva::MakeProfile();
+        assert(socueva::ForkRow() < socueva::OverhangRow() && socueva::OverhangRow() < socueva::TraverseRow());
+        assert(socueva::IsWalking(socueva::MeadowRow()) && !socueva::IsWalking(socueva::SecondWallRow()));
+        assert(socueva::Direction(socueva::RightExitRow(), socueva::RightExitRow() + 1).lateral == 1);
+        assert(socueva::IsWalking(socueva::UpperSlopeRow()) && !socueva::IsWalking(socueva::FinalWallRow()));
+        assert(socueva::IsWalking(socueva::FinishRow()) && profile.holds[socueva::OverhangRow()].gripLoad > 1.65);
+        for (const auto condition : {AttemptCondition::Calm, AttemptCondition::Wind, AttemptCondition::Rockfall,
+                 AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
+            ClimbSimulation climb;
+            assert(climb.SetCourse(profile));
+            climb.Restart(condition);
+            int transfers = 0;
+            while (climb.State().row < climb.FinishPoint()) {
+                const int row = climb.State().row;
+                const bool preciseReach = condition == AttemptCondition::Wet && climb.IsLongReachAhead(1);
+                const bool overhangAhead = profile.holds[row + 1].gripLoad > 1.53;
+                if (climb.GripRecoveryRate() > 2.0 && (climb.State().stamina < 40
+                    || ((preciseReach || overhangAhead) && climb.State().stamina < 96)))
+                    climb.Tick(12);
+                transfers += climbTo(climb, row + 1);
+            }
+            assert(transfers == static_cast<int>(profile.anchors.size()) - 2);
+            assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
+        }
+    }
+    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal, Valdeon and Socueva routes, clipping, falls, recovery, hazards, stamina and completion passed.\n";
 }

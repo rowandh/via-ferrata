@@ -1,11 +1,15 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
+#include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
 #include "FerrataProgress.h"
 #include "FerrataSorrosal.h"
 #include "FerrataSorrosalTerrain.h"
 #include "FerrataSorrosalWater.h"
+#include "FerrataSocueva.h"
+#include "FerrataSocuevaChapel.h"
+#include "FerrataSocuevaLayout.h"
 #include "FerrataValdeon.h"
 #include "FerrataValdeonLayout.h"
 #include "FerrataValdeonTerrain.h"
@@ -916,21 +920,25 @@ AFerrataEnvironment::AFerrataEnvironment()
 void AFerrataEnvironment::ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography)
 {
     check(!HasActorBegunPlay());
-    check(CourseIndex >= FerrataCourses::Pandillo && CourseIndex <= FerrataCourses::Valdeon);
+    check(CourseIndex >= FerrataCourses::Pandillo && CourseIndex <= FerrataCourses::Socueva);
     SceneCourseIndex = CourseIndex;
     bTerrainPreviewOnly = false;
     RootComponent->SetMobility(EComponentMobility::Static);
     const bool bPandillo = SceneCourseIndex == FerrataCourses::Pandillo;
     const bool bValdeon = SceneCourseIndex == FerrataCourses::Valdeon;
-    GeographyFilename = bValdeon ? TEXT("valdeon_terrain.json")
-        : bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
     GeographyToSection = SectionToGeography.Inverse();
-    const TCHAR* TerrainPath = bValdeon ? TEXT("/Game/Valdeon/Materials/M_ValdeonGeography.M_ValdeonGeography")
+    const bool bSocueva = SceneCourseIndex == FerrataCourses::Socueva;
+    GeographyFilename = bSocueva ? TEXT("socueva_terrain.json") : bValdeon ? TEXT("valdeon_terrain.json")
+        : bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
+    const TCHAR* TerrainPath = bSocueva ? TEXT("/Game/Socueva/Materials/M_SocuevaGeography.M_SocuevaGeography")
+        : bValdeon ? TEXT("/Game/Valdeon/Materials/M_ValdeonGeography.M_ValdeonGeography")
         : bPandillo ? TEXT("/Game/Pandillo/Materials/M_PandilloGeography.M_PandilloGeography")
         : TEXT("/Game/Sorrosal/Materials/M_SorrosalGeography.M_SorrosalGeography");
     TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainPath);
-    Sun->SetRelativeRotation(bValdeon ? FRotator(-53, -79, 0) : bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
+    Sun->SetRelativeRotation(bSocueva ? FRotator(-47, -142, 0) : bValdeon ? FRotator(-53, -79, 0)
+        : bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
     if (bValdeon) SkyLight->SetIntensity(1.25f);
+    if (bSocueva) SkyLight->SetIntensity(1.15f);
     Fog->FogInscatteringLuminance = bPandillo ? FLinearColor(0.56f, 0.68f, 0.70f) : FLinearColor(0.61f, 0.70f, 0.78f);
 }
 
@@ -944,6 +952,7 @@ bool AFerrataEnvironment::SampleClimbingFaceX(double Y, double Z, float& X) cons
 bool AFerrataEnvironment::SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance) const
 {
     if (SceneCourseIndex == FerrataCourses::Valdeon) return FerrataValdeon::SampleFace(Point, Forward, Distance);
+    if (SceneCourseIndex == FerrataCourses::Socueva) return FerrataSocueva::SampleFace(Point, Forward, Distance);
     float FaceX = 0;
     if (!SampleClimbingFaceX(Point.Y, Point.Z, FaceX)) return false;
     Distance = FaceX - Point.X;
@@ -1092,6 +1101,24 @@ void AFerrataEnvironment::BuildEnvironment()
         return;
     }
 
+    if (SceneCourseIndex == FerrataCourses::Socueva)
+    {
+        BuildGeography();
+        BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/socueva_trees.json"));
+        BuildGrass(TEXT("socueva_grass.json"), 4000, 35001.0);
+        UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Socueva/Materials/M_SocuevaLimestone.M_SocuevaLimestone"));
+        if (!Rock)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Socueva fitted limestone material missing"));
+            return;
+        }
+        UProceduralMeshComponent* Walls = NewSurface(TEXT("SocuevaLimestone"), Rock);
+        FerrataSocueva::BuildRock(*Walls);
+        bFittedRockBuilt = Walls->GetNumSections() > 0 && FerrataSocuevaChapel::Build(*this, *RootComponent, *Rock);
+        return;
+    }
+
     for (TActorIterator<AFerrataScannedCliff> It(GetWorld()); It; ++It)
     {
         if (It->IsAvailable()) { ScannedCliff = *It; break; }
@@ -1154,7 +1181,7 @@ void AFerrataEnvironment::BuildEnvironment()
     }
     BuildGeography();
     BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/camaleno_trees.json"));
-    BuildGrass();
+    BuildGrass(TEXT("grass.json"), 3000, 8001.0);
     UMaterialInterface* Vegetation = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Vegetation.M_Vegetation"));
 
     FSurface Ledge;
@@ -1306,6 +1333,9 @@ void AFerrataEnvironment::BuildGeography()
     {
         if (SceneCourseIndex == FerrataCourses::Sorrosal) FerrataSorrosalTerrain::Conform(Terrain.Vertices);
         if (SceneCourseIndex == FerrataCourses::Valdeon) FerrataValdeonTerrain::Conform(Terrain.Vertices);
+        if (SceneCourseIndex == FerrataCourses::Socueva)
+            for (FVector& Vertex : Terrain.Vertices)
+                Vertex.Z = FerrataSocuevaChapel::ConformTerrainHeight(Vertex.X, Vertex.Y, Vertex.Z);
         UProceduralMeshComponent* Surface = NewSurface(TEXT("GeoreferencedTerrain"), TerrainMaterial);
         Terrain.Finish(Surface, true);
         UE_LOG(LogTemp, Display, TEXT("%s: %dx%d terrain vertices, datum %.2f m"), *GeographyFilename, Width, Height, BaseHeight);
@@ -1379,6 +1409,7 @@ void AFerrataEnvironment::BuildGeography()
             SampleValdeonBankPlanting(Survey, ValdeonBankTrees, Grass);
             AddGrassInstances(Grass);
         }
+        if (SceneCourseIndex == FerrataCourses::Socueva) bFittedTerrainBuilt = Surface->GetNumSections() == 1;
         return;
     }
     UMaterialInterface* Material = nullptr;
@@ -1527,14 +1558,14 @@ void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
     UE_LOG(LogTemp, Display, TEXT("PNOA woodland: %d authored tree instances"), Instances.Num());
 }
 
-void AFerrataEnvironment::BuildGrass()
+void AFerrataEnvironment::BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm)
 {
     FString Source;
     TSharedPtr<FJsonObject> Data;
-    if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir() / TEXT("Geography/grass.json"))) ||
+    if (!FFileHelper::LoadFileToString(Source, *(FPaths::ProjectContentDir() / TEXT("Geography") / Filename)) ||
         !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data)) return;
     const TArray<TSharedPtr<FJsonValue>>* Entries = nullptr;
-    if (!Data->TryGetArrayField(TEXT("instances"), Entries) || Entries->Num() > 3000)
+    if (!Data->TryGetArrayField(TEXT("instances"), Entries) || Entries->Num() > MaxInstances)
     {
         UE_LOG(LogTemp, Error, TEXT("Invalid near-field grass placement data"));
         return;
@@ -1549,7 +1580,7 @@ void AFerrataEnvironment::BuildGrass()
             !Entry->TryGetNumberField(TEXT("scale"), Scale) || !Entry->TryGetNumberField(TEXT("variant"), Variant) ||
             !FMath::IsFinite(X) || !FMath::IsFinite(Y) || !FMath::IsFinite(Z) || !FMath::IsFinite(Yaw) ||
             !FMath::IsFinite(Scale) || !FMath::IsFinite(Variant) || Scale < 0.5 || Scale > 1.5 ||
-            Variant < 0 || Variant > 2 || Variant != FMath::FloorToDouble(Variant) || X*X+Y*Y > 8001.0*8001.0)
+            Variant < 0 || Variant > 2 || Variant != FMath::FloorToDouble(Variant) || X*X+Y*Y > FMath::Square(RadiusCm))
         {
             UE_LOG(LogTemp, Error, TEXT("Invalid near-field grass instance"));
             return;
@@ -1559,7 +1590,7 @@ void AFerrataEnvironment::BuildGrass()
             GeographyToSection.TransformPosition(FVector(X,Y,Z)), FVector(Scale)));
     }
     AddGrassInstances(Instances);
-    UE_LOG(LogTemp, Display, TEXT("PNOA meadow: %d grass tufts within 80m of the source marker"), Entries->Num());
+    UE_LOG(LogTemp, Display, TEXT("%s: %d terrain-fitted grass tufts"), Filename, Entries->Num());
 }
 
 void AFerrataEnvironment::AddGrassInstances(const TArray<FTransform> (&Instances)[3])
@@ -1629,6 +1660,10 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         }
         AddStaple(Mesh, P, 0.0, LeftRockX - P.X + 8.0, RightRockX - P.X + 8.0, 32.0, StapleRadiusCm);
     }
+    if (SceneCourseIndex == FerrataCourses::Socueva)
+        for (const auto& Staple : vf::socueva::AlternateStaples())
+            AddStaple(Sound, ToUnrealVector(Staple.grip), Staple.yaw, Staple.leftDepth, Staple.rightDepth,
+                Staple.width, StapleRadiusCm);
     if (!Sound.Triangles.IsEmpty()) Sound.Finish(Staples, false);
     if (!Loose.Triangles.IsEmpty()) Loose.Finish(LooseStaples, false);
 
@@ -1674,7 +1709,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
         if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
         FSurface CableSurface;
-        const bool bIndividualWires = SceneCourseIndex != FerrataCourses::Valdeon;
+        const bool bIndividualWires = SceneCourseIndex < FerrataCourses::Valdeon;
         CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame, bIndividualWires);
         if (CableSurface.Triangles.IsEmpty()) continue;
 
@@ -1693,6 +1728,36 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         }
         CableSurface.Finish(SpanMesh, false);
     }
+    if (SceneCourseIndex == FerrataCourses::Socueva) BuildSocuevaAlternateCable();
+}
+
+void AFerrataEnvironment::BuildSocuevaAlternateCable()
+{
+    const auto& Anchors = vf::socueva::AlternateAnchors();
+    TArray<FFerrataCableSpan, TInlineAllocator<3>> Spans;
+    for (std::size_t Index = 0; Index < Anchors.size(); ++Index)
+    {
+        const FVector Cable = ToUnrealVector(Anchors[Index].cable);
+        const FVector Mount = ToUnrealVector(Anchors[Index].mount);
+        if (Index > 0) Spans.Add({ToUnrealVector(Anchors[Index - 1].cable), Cable});
+        AddTube(Hardware, Cable, Mount, 1.5f);
+    }
+
+    // The left branch shares the fork landscape. Only the direct line enters the playable cable list.
+    FRopeFrame Frame;
+    FSurface Branch;
+    double Length = 0.0;
+    for (int32 Index = 0; Index < Spans.Num(); ++Index)
+    {
+        const auto& Span = Spans[Index];
+        const FVector Start = Index == 0 ? Span.Tangent(0) : RopeJointAxis(Spans[Index - 1].Tangent(1), Span.Tangent(0));
+        const FVector End = Index + 1 == Spans.Num() ? Span.Tangent(1) : RopeJointAxis(Span.Tangent(1), Spans[Index + 1].Tangent(0));
+        Length += AddWireRope(Branch, Span, Length, Start, End, Frame, false);
+    }
+    UProceduralMeshComponent* Mesh = NewSurface(TEXT("SocuevaK4Cable"), WireRope->GetMaterial(0));
+    Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    Branch.Finish(Mesh, false);
+    OtherWireSpans.Add(Mesh);
 }
 
 void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)

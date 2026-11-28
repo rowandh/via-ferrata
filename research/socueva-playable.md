@@ -26,3 +26,21 @@ Alto Miera documents rappel lines for retreat. The Pyrenaica account places a re
 - Author the hold positions and anchors against the close rock mesh. Use individual staples with irregular lateral and vertical spacing. Where the gap between steel exceeds normal reach, give the player readable rock contacts at different heights. The first wall should reward finding those contacts. The second should test balance on smaller placements along the slab and rightward exit. Tune reach and grip costs through native play.
 - Fit the recognizable skyline, chapel shelter and green valley slopes to the terrain. Let the first shelf reveal the valley, then give the player a wider view from the finish. Retain the final short rock step and grass pitch. A modeled inter-wall escape should end the attempt before the second wall. Use the Buzulucueva trail as the ordinary descent after completion.
 - Play through the direct line in calm and wet conditions. Capture the fork, the lip of the K5 wall, the grassy connection, the second wall’s rightward exit and the final vista. Check that steps land on visible steel or rock, that both clips travel on the rendered cable, and that unprotected death follows an actual fall.
+
+## Authored game layout
+
+The direct route covers 520 m from the first approach to the Buzulucueva path
+with 220 m of net gain. Its 690 moves include 24 sideways reaches. The 197
+playable staples and 93 cable anchors are fitted to the limestone and walking
+surfaces. At consecutive steel holds the grip centres are 41–99 cm apart.
+One stretch has 5.78 m between steel grips and seven intermediate natural
+placements. These are dimensions of the game adaptation. The positions of
+the actual staples are estimated from photographs and the published route
+sequence. The left branch at the fork shows the first 7 m heading towards K4.
+
+The K5 wall has loaded overhangs separated by usable rock footholds. Grass
+connections support held walking input and relax the climber’s hands. The
+early practice reach uses wet grip loss to exercise protected arrest and
+unprotected terrain impact at ordinary gameplay scale. The chapel porch,
+dry-stone court, path and recess are authored for the game and aligned to
+the survey location and photographs. [Geographic fit](socueva-geography.md)

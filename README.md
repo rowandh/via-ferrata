@@ -11,7 +11,9 @@ a 97 m adaptation of the flysch wall, waterfall ladders, irrigation tunnel and
 cable bridge near Broto. Each course records its own best time. The Northern
 Spain selector lists six courses. Finishing Sorrosal opens Valdeón, with two
 suspended bridges, a K4 overhang, and a final ridge above the Cares.
-[Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md)
+Finishing Valdeón unlocks Socueva’s direct K5 line on the first of three
+limestone walls, linked by meadows above the Asón valley.
+[Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md)
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
@@ -39,7 +41,7 @@ Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
 
-The public repository includes source, import tools, the three courses' attributed
+The public repository includes source, import tools, the playable courses' attributed
 terrain and the arcade font. Run `python3 Scripts/project.py test-core` with
 Python and clang++ to check the climbing simulation without Unreal or the art.
 
@@ -66,9 +68,9 @@ the currently selected command-line compiler.
 `prepare` imports the geographic imagery, cliff, trees and rigged arms, creates
 materials and editable
 `BP_CamalenoEnvironment`, `BP_CamalenoClimber`, and `BP_CamalenoGameMode` subclasses,
-and saves `/Game/Maps/Camaleno`, `/Game/Maps/Pandillo`, `/Game/Maps/Sorrosal` and
-`/Game/Maps/Valdeon`. Preparation imports from local files. The packaged game
-runs all four maps without Python.
+and saves `/Game/Maps/Camaleno`, `/Game/Maps/Pandillo`, `/Game/Maps/Sorrosal`,
+`/Game/Maps/Valdeon` and `/Game/Maps/Socueva`. Preparation imports from local files.
+The packaged game runs all five maps without Python.
 Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 
 ## Controls
@@ -76,7 +78,7 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | Input | Action |
 | --- | --- |
 | Enter | Choose region/course, resume, or retry after a result |
-| W / S | Climb or descend on the wall. Walk forward or back in Sorrosal’s tunnel and bridge sections. Hold to walk through Valdeón’s crossings and ledges. Browse courses in the menu. |
+| W / S | Climb or descend on the wall. Walk forward or back in Sorrosal’s tunnel and bridge sections. Hold to walk on Valdeón’s crossings and Socueva’s grass paths. Browse courses in the menu. |
 | A / D | Traverse left or right where the route crosses the wall. Elsewhere, shift weight for a reach or rockfall dodge. |
 | Mouse | Look around, including down and back toward the valley |
 | Q / E | Detach or reattach the left / right carabiner |
@@ -86,9 +88,11 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | F / V | Follow the clips / look toward the valley. Climbing or manual look ends the gear view. |
 | Escape | Pause; from pause/results return to courses |
 
-Gamepad D-pad, shoulders, bottom/left face buttons, right stick and Start provide
-the main climb, clip, brace/recovery, look and confirm actions. Controller feel
-and complete menu navigation still require hardware validation.
+Use the gamepad D-pad to climb, shoulders to clip, bottom face button to brace,
+left face button to recover, and top face button to inspect the gear. The right
+stick looks around and presses to show the vista. Press the left stick to release
+the hold. Start confirms and Select opens the menu. Controller feel still
+requires a hands-on pass.
 
 At each anchor, detach and reattach one carabiner to the next cable segment,
 then repeat with the other. Wait until the first gate closes to confirm protection.
@@ -144,6 +148,10 @@ python3 Scripts/project.py playtest --scenario sorrosal
 python3 Scripts/project.py playtest --scenario valdeon
 python3 Scripts/project.py playtest --scenario valdeon-section
 python3 Scripts/project.py playtest --scenario valdeon-falls
+python3 Scripts/project.py playtest --scenario socueva-preview
+python3 Scripts/project.py playtest --scenario socueva-section
+python3 Scripts/project.py playtest --scenario socueva-wet
+python3 Scripts/project.py playtest --scenario socueva-unlock
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run
@@ -153,7 +161,7 @@ python3 Scripts/project.py package
 ```
 
 Progress uses `ViaFerrataProgressV2`, including each course's best time and the
-completions that unlock Pandillo, Sorrosal and Valdeón. If no V2 save exists, the legacy Camaleño
+completions that unlock Pandillo, Sorrosal, Valdeón and Socueva. If no V2 save exists, the legacy Camaleño
 completion carries forward. Times from the original, shorter climb are ineligible.
 Legacy fallback, V2 precedence, playback isolation, and normal summit saving have
 passed in isolated native editor sessions with clean exits. Evidence is retained

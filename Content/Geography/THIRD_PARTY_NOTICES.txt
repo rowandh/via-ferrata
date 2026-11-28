@@ -58,6 +58,11 @@ Valdeón uses the 5 m MDT05 and 25 m MDT25 first-coverage ground grids. The mesh
 combines both layers in the IGN orthometric datum at a west-bank reference of
 701.065 m. A localized authored canyon, bridge landings, walls and route supports
 fit the photographed climb and the published clearance above the Cares.
+Socueva combines the 5 m MDT05 and 25 m MDT25 grids at an orthometric datum of
+437.633 m. The direct K5 line follows published descriptions and the terrain
+around three authored limestone walls, the San Juan shelter and upper grass.
+OpenStreetMap provides location references. © OpenStreetMap contributors:
+https://www.openstreetmap.org/copyright
 https://servicios.idee.es/wcs-inspire/mdt
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
 https://creativecommons.org/licenses/by/4.0/
@@ -69,7 +74,7 @@ Obra derivada de PNOA 2024 CC-BY 4.0 scne.es
 
 Instituto Geográfico Nacional / Centro Nacional de Información Geográfica /
 Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery
-for Camaleño, Pandillo and Valdeón and July 2024 aerial imagery for Sorrosal.
+for Camaleño, Pandillo, Valdeón and Socueva and July 2024 aerial imagery for Sorrosal.
 https://scne.es/
 https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
@@ -95,7 +100,7 @@ Rock Boulder Dry by Dimitrios Savva and Rico Cilliers:
 https://polyhaven.com/a/rock_boulder_dry
 Forest Ground 01 by Rob Tuytel:
 https://polyhaven.com/a/forrest_ground_01
-Rock Face by Greg Zaal (photography), Dario Barresi (processing) for Sorrosal flysch:
+Rock Face by Greg Zaal (photography), Dario Barresi (processing) for Sorrosal and Socueva:
 https://polyhaven.com/a/rock_face
 CC0-1.0: https://polyhaven.com/license
 Asset sourcing powered by Poly Haven API.

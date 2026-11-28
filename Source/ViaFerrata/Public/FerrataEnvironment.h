@@ -93,9 +93,10 @@ protected:
 
 private:
     void BuildEnvironment();
+    void BuildSocuevaAlternateCable();
     void BuildGeography();
     void BuildWoodland(const FString& PlacementPath);
-    void BuildGrass();
+    void BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm);
     void AddGrassInstances(const TArray<FTransform> (&Instances)[3]);
     void UpdateInsects(float DeltaSeconds);
     void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);

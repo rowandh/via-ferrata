@@ -109,6 +109,7 @@ public:
     static int SegmentForPoint(int point);
     bool IsInRockfallPath() const;
     double TremorStrength() const;
+    double GripRecoveryRate() const;
     // The host commits at contact. Pass -1 to detach or the recorded cable segment to attach.
     bool CanCommitClip(int index, int segment) const;
     bool CommitClip(int index, int segment);
@@ -118,7 +119,8 @@ public:
     void ForceFall();
     // Host reports contact distance in cm; nonfinite input is ignored, negative clamps to zero.
     void ReportGroundImpact(double fallDistance);
-    void Tick(double seconds);
+    // Terrain hosts report the impact. Headless callers retain the abstract fall limit.
+    void Tick(double seconds, bool useTerrainImpact = false);
     void Restart(AttemptCondition condition = AttemptCondition::Calm);
     static AttemptCondition SelectCondition(std::uint32_t seed);
     bool AtAnchor() const;
@@ -136,7 +138,7 @@ private:
 
     void BeginFall(const char* reason);
     void EnterHold();
-    void TickSlice(double seconds);
+    void TickSlice(double seconds, bool useTerrainImpact);
 };
 
 } // namespace vf

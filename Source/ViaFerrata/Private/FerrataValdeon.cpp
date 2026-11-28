@@ -4,7 +4,7 @@
 #include "FerrataValdeonLayout.h"
 #include "ProceduralMeshComponent.h"
 
-namespace
+namespace ValdeonMesh
 {
     namespace Site = vf::valdeon;
 
@@ -289,9 +289,9 @@ namespace
 
 FFerrataFittedCourse FerrataValdeon::MakeCourse()
 {
-    const auto& Layout = Site::RouteLayout();
+    const auto& Layout = vf::valdeon::RouteLayout();
     FFerrataFittedCourse Course;
-    Course.Profile = Site::MakeProfile();
+    Course.Profile = vf::valdeon::MakeProfile();
     const int32 Count = static_cast<int32>(Layout.rows.size());
     Course.RockContacts.SetNum(Count);
     Course.Stances.Reserve(Count);
@@ -323,20 +323,20 @@ FTransform FerrataValdeon::SectionToGeography()
 
 bool FerrataValdeon::SampleFace(const FVector& Position, const FVector& Forward, double& Distance)
 {
-    return Site::SampleFace({Position.X, Position.Y, Position.Z}, {Forward.X, Forward.Y, Forward.Z}, Distance);
+    return vf::valdeon::SampleFace({Position.X, Position.Y, Position.Z}, {Forward.X, Forward.Y, Forward.Z}, Distance);
 }
 
 void FerrataValdeon::BuildRock(UProceduralMeshComponent& Mesh)
 {
-    FRockMesh Rock;
-    for (int32 Index = 0; Index < static_cast<int32>(Site::Faces().size()); ++Index) BuildWall(Rock, Index);
-    BuildLedges(Rock);
-    BuildRestShelves(Rock);
+    ValdeonMesh::FRockMesh Rock;
+    for (int32 Index = 0; Index < static_cast<int32>(vf::valdeon::Faces().size()); ++Index) ValdeonMesh::BuildWall(Rock, Index);
+    ValdeonMesh::BuildLedges(Rock);
+    ValdeonMesh::BuildRestShelves(Rock);
     Rock.Finish(Mesh);
     // The crest looks back across the upper wall. Cover the rear of that lip
     // while preserving the hand contacts and the walking collision corridor.
-    FRockMesh RearLip;
-    BuildLongWallReturn(RearLip);
+    ValdeonMesh::FRockMesh RearLip;
+    ValdeonMesh::BuildLongWallReturn(RearLip);
     RearLip.Finish(Mesh, 1, false);
     Mesh.SetMaterial(1, Mesh.GetMaterial(0));
 }

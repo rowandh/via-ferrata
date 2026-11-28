@@ -38,8 +38,13 @@ license with the game.
   grids and both 2023 PNOA images. Run `.venv-geography/bin/python Scripts/prepare_valdeon.py`
   to regenerate the attributed terrain and woodland. The importer shares the existing
   rock textures and generates the bridge timber material.
+- The [Socueva manifest](socueva-geography.json) pins the 5 m and 25 m IGN grids
+  and both 2023 PNOA images around the Asón valley. Run
+  `.venv-geography/bin/python Scripts/prepare_socueva.py` to rebuild the terrain,
+  woodland and grass. The Unreal importer uses the shared CC0 Forest Ground and
+  Rock Face scans. The chapel and its limestone shelter are original meshes.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and
-generates the Camaleño, Pandillo, Sorrosal and Valdeón maps and Blueprint defaults. Archive or ship a cooked game
+generates the Camaleño, Pandillo, Sorrosal, Valdeón and Socueva maps and Blueprint defaults. Archive or ship a cooked game
 according to the asset licenses and keep source downloads out of Git.
