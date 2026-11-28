@@ -6,10 +6,14 @@ The operator’s close-up shows a raised diagonal pattern on the steel at the lo
 
 Raumer documents comparable bent ribbed staples in 200, 300 and 400 mm widths. Its 300 mm example is marked 16 mm nominal diameter and 18 mm at the ribs. The manufacturer reference informs the shallow relief and rounded bends. Camaleño’s supplier and individual staple dimensions remain unverified. [Raumer model catalogue](https://www.raumerclimbing.com/en/products/vie-ferrate/stemples-and-handrails/) · [Raumer 324 photograph](https://www.raumerclimbing.com/wf/upl/065/324_gradino_per_via_ferrata_raumer_270x300_d.16_m.jpg)
 
-The game keeps a 32 cm straight grip, 46 cm between shank centres and the existing hand-contact positions. The mesh uses a continuous profile with a 1.2 cm rib pitch and a diameter of 18–20 mm from root to crest. These are game dimensions. Each steel placement has one staple. The loose staple keeps its weathered finish, and the rock and missing placements stay clear of steel.
+The mesh uses a continuous profile with a 1.2 cm rib pitch and a diameter of 18–20 mm from root to crest. Twenty-one bars have a 32 cm straight grip. One narrows to 28 cm where the wall breaks. The wrists follow the yaw of each bar. Each steel placement has one staple, including the loose one, and the rock and missing placements stay clear of steel.
+
+The game’s 22 bars project 12.5–21.6 cm at the sampled points across the visible scan. Each leg is fitted independently, and its tip extends at least 7.4 cm beyond the sampled Raw and High surfaces. The game checks both legs against the collision mesh before applying the fit. These dimensions match the game’s quarry scan. The installed dimensions at Camaleño remain unverified. [Placement data](../Content/Geography/camaleno_hardware.json) · [Quarry source](cliff.json)
 
 ## Wire rope and clips
 
 The game uses a 12 mm galvanized wire rope profile based on a right-hand 7×7 product sold for via ferrata systems. Six modeled strands wind around the core. The finer wires are visible in the strand normals at close range. The 8.4 cm outer lay pitch is an art choice. The rope construction installed at Camaleño remains unverified. [Raumer 12 mm galvanized rope](https://www.raumerclimbing.com/en/products/vie-ferrate/wire-ropes/galvanized-cable-3/)
 
 The rendered rope and clip constraint share the same centerline and radius. A slack clip migrates toward the lowest point its lanyard can reach. Under load it rotates toward the harness while staying around the cable. The solver keeps the clips ordered on each span and eases rotation near vertical cable.
+
+Seven anchors fit the rock independently of the staples. The six wire spans clear the visible and collision cliff meshes, including at the traverse entrance and upper stop. The simulation uses each fitted cable anchor height when determining how far a protected fall travels.

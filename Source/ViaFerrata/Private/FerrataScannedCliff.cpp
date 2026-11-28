@@ -95,13 +95,18 @@ bool AFerrataScannedCliff::HasTransition() const
 
 bool AFerrataScannedCliff::SampleRockX(float Y, float Z, float& X) const
 {
-    if (!IsAvailable()) return false;
     FHitResult Hit;
-    FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataCliffPlacement), true);
-    // The authored High mesh supplies inexpensive queries; Raw remains the visible surface.
-    if (!CollisionRock->LineTraceComponent(Hit, FVector(-1500,Y,Z), FVector(2500,Y,Z), Query)) return false;
+    if (!TraceRock(FVector(-1500, Y, Z), FVector(2500, Y, Z), Hit)) return false;
     X = Hit.ImpactPoint.X;
     return FMath::IsFinite(X);
+}
+
+bool AFerrataScannedCliff::TraceRock(const FVector& Start, const FVector& End, FHitResult& Hit) const
+{
+    if (!IsAvailable()) return false;
+    FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataCliffPlacement), true);
+    // The authored High mesh supplies inexpensive queries; Raw remains the visible surface.
+    return CollisionRock->LineTraceComponent(Hit, Start, End, Query);
 }
 
 void AFerrataScannedCliff::SetWetness(float Amount)

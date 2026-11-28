@@ -29,12 +29,13 @@ public:
     UFerrataClimberArms();
     bool InitializeArms();
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
+    // Grip yaw follows the staple's world angle about the upright axis in degrees.
     void UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,
                     float LeftTransfer, float RightTransfer, bool bHanging, bool bVisible,
                     float LeftReachRelease=0, float RightReachRelease=0,
                     const FQuat& LeftClipRotation=FQuat::Identity, const FQuat& RightClipRotation=FQuat::Identity,
                     const FFerrataThumbGate& LeftGate=FFerrataThumbGate(), const FFerrataThumbGate& RightGate=FFerrataThumbGate(),
-                    float LeftRockBlend=0, float RightRockBlend=0);
+                    float LeftRockBlend=0, float RightRockBlend=0, float LeftGripYaw=0, float RightGripYaw=0);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
 private:
@@ -55,7 +56,7 @@ private:
     void SetComponentBone(int32 Index, const FTransform& Transform);
     void AimBone(int32 Index, int32 Child, const FVector& Direction);
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
-                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend);
+                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw);
     void CacheThumbPads();
     FVector SkinPadVertex(int32 Side, int32 Index) const;
     void FitThumbToGate(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);

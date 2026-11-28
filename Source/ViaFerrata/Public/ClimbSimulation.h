@@ -22,6 +22,8 @@ struct Hold {
 struct CourseProfile {
     std::vector<Hold> holds;
     std::vector<int> anchors;
+    // Optional measured cable heights in anchor order. By default use the hold heights.
+    std::vector<double> anchorHeights;
     // Omit an encounter with -1; otherwise use its hold index.
     int windPoint = -1;
     int rockfallPoint = -1;
@@ -81,6 +83,8 @@ public:
     int FinishPoint() const { return static_cast<int>(Route().size()) - 1; }
     const Hold* GetHold(int row) const;
     bool SetHoldDepth(int row, double depth);
+    // Apply a checked fit for the current course and begin a fresh attempt.
+    bool SetFittedPositions(const std::vector<Vec3>& holds, const std::vector<double>& anchorHeights);
     const ClimbState& State() const { return state_; }
 
     // Move along the nearest course direction, or shift weight when no side hold is that way.

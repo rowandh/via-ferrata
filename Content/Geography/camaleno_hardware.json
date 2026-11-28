@@ -1,0 +1,365 @@
+{
+  "schema_version": 1,
+  "course": "Camaleño",
+  "units": "section world centimetres",
+  "source": "Quarry Cliff Raw and High, research/cliff.json",
+  "staples": [
+    {
+      "row": 0,
+      "gripCenter": [
+        33.4768,
+        -0.4815,
+        0.0
+      ],
+      "yawDeg": 5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 23.9316,
+      "rightDepthCm": 25.6186
+    },
+    {
+      "row": 1,
+      "gripCenter": [
+        34.4883,
+        6.7609,
+        57.0
+      ],
+      "yawDeg": 5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 29.5,
+      "rightDepthCm": 23.6914
+    },
+    {
+      "row": 2,
+      "gripCenter": [
+        31.026,
+        12.928,
+        122.0
+      ],
+      "yawDeg": 15,
+      "gripWidthCm": 32,
+      "leftDepthCm": 30.9724,
+      "rightDepthCm": 30.1178
+    },
+    {
+      "row": 3,
+      "gripCenter": [
+        45.3078,
+        25.8357,
+        184.0
+      ],
+      "yawDeg": 20,
+      "gripWidthCm": 32,
+      "leftDepthCm": 26.7193,
+      "rightDepthCm": 29.6606
+    },
+    {
+      "row": 4,
+      "gripCenter": [
+        49.1673,
+        28.6001,
+        245.0
+      ],
+      "yawDeg": 15,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.3696,
+      "rightDepthCm": 25.5994
+    },
+    {
+      "row": 5,
+      "gripCenter": [
+        34.6262,
+        2.78,
+        322.0
+      ],
+      "yawDeg": -10,
+      "gripWidthCm": 28,
+      "leftDepthCm": 27.9488,
+      "rightDepthCm": 30.6771
+    },
+    {
+      "row": 7,
+      "gripCenter": [
+        32.1867,
+        56.5207,
+        415.0
+      ],
+      "yawDeg": 5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 26.9192,
+      "rightDepthCm": 24.9049
+    },
+    {
+      "row": 9,
+      "gripCenter": [
+        14.9825,
+        42.5184,
+        551.0
+      ],
+      "yawDeg": 5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.0847,
+      "rightDepthCm": 25.9635
+    },
+    {
+      "row": 10,
+      "gripCenter": [
+        10.5158,
+        37.0,
+        613.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 29.6594,
+      "rightDepthCm": 27.6222
+    },
+    {
+      "row": 14,
+      "gripCenter": [
+        29.6713,
+        -180.7775,
+        591.0
+      ],
+      "yawDeg": 15,
+      "gripWidthCm": 32,
+      "leftDepthCm": 33.4181,
+      "rightDepthCm": 27.0531
+    },
+    {
+      "row": 15,
+      "gripCenter": [
+        11.3441,
+        -173.3447,
+        663.0
+      ],
+      "yawDeg": 5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 25.1767,
+      "rightDepthCm": 29.8323
+    },
+    {
+      "row": 17,
+      "gripCenter": [
+        6.7271,
+        -176.0,
+        798.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.9133,
+      "rightDepthCm": 25.5884
+    },
+    {
+      "row": 18,
+      "gripCenter": [
+        3.5464,
+        -167.0,
+        869.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 25.6886,
+      "rightDepthCm": 26.0556
+    },
+    {
+      "row": 19,
+      "gripCenter": [
+        2.5529,
+        -158.0,
+        940.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.808,
+      "rightDepthCm": 25.7685
+    },
+    {
+      "row": 20,
+      "gripCenter": [
+        4.4491,
+        -146.0,
+        1007.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.7918,
+      "rightDepthCm": 24.9514
+    },
+    {
+      "row": 21,
+      "gripCenter": [
+        3.0799,
+        -133.0,
+        1078.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 25.4244,
+      "rightDepthCm": 24.3371
+    },
+    {
+      "row": 23,
+      "gripCenter": [
+        0.5114,
+        -107.0,
+        1245.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.5538,
+      "rightDepthCm": 26.4082
+    },
+    {
+      "row": 24,
+      "gripCenter": [
+        1.1364,
+        -102.5095,
+        1309.0
+      ],
+      "yawDeg": -5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 24.6638,
+      "rightDepthCm": 23.9916
+    },
+    {
+      "row": 25,
+      "gripCenter": [
+        -0.3135,
+        -89.0,
+        1388.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 25.6759,
+      "rightDepthCm": 25.0
+    },
+    {
+      "row": 26,
+      "gripCenter": [
+        14.0295,
+        -76.0,
+        1438.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 23.228,
+      "rightDepthCm": 27.9839
+    },
+    {
+      "row": 27,
+      "gripCenter": [
+        85.9571,
+        -65.496,
+        1507.0
+      ],
+      "yawDeg": -5,
+      "gripWidthCm": 32,
+      "leftDepthCm": 26.4614,
+      "rightDepthCm": 23.7228
+    },
+    {
+      "row": 28,
+      "gripCenter": [
+        129.6322,
+        -62.0,
+        1554.0
+      ],
+      "yawDeg": 0,
+      "gripWidthCm": 32,
+      "leftDepthCm": 25.8305,
+      "rightDepthCm": 24.3615
+    }
+  ],
+  "anchors": [
+    {
+      "row": 0,
+      "cablePoint": [
+        31.1,
+        52.0,
+        0.0
+      ],
+      "rockMount": [
+        62.33,
+        52.0,
+        0.0
+      ]
+    },
+    {
+      "row": 4,
+      "cablePoint": [
+        39.27,
+        71.0,
+        245.0
+      ],
+      "rockMount": [
+        63.81,
+        71.0,
+        245.0
+      ]
+    },
+    {
+      "row": 10,
+      "cablePoint": [
+        9.48,
+        84.0,
+        613.0
+      ],
+      "rockMount": [
+        36.82,
+        84.0,
+        613.0
+      ]
+    },
+    {
+      "row": 14,
+      "cablePoint": [
+        16.63,
+        -127.0,
+        588.0
+      ],
+      "rockMount": [
+        45.06,
+        -127.0,
+        588.0
+      ]
+    },
+    {
+      "row": 19,
+      "cablePoint": [
+        4.01,
+        -105.0,
+        940.0
+      ],
+      "rockMount": [
+        25.99,
+        -105.0,
+        940.0
+      ]
+    },
+    {
+      "row": 24,
+      "cablePoint": [
+        -10.57,
+        -44.0,
+        1309.0
+      ],
+      "rockMount": [
+        28.32,
+        -44.0,
+        1309.0
+      ]
+    },
+    {
+      "row": 28,
+      "cablePoint": [
+        42.79,
+        12.0,
+        1560.0
+      ],
+      "rockMount": [
+        78.93,
+        12.0,
+        1560.0
+      ]
+    }
+  ]
+}

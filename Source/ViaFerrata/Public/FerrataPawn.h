@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 #include "GameFramework/Pawn.h"
 #include "ClimbSimulation.h"
+#include "FerrataHardwarePlacement.h"
 #include "FerrataLanyard.h"
 #include "FerrataPawn.generated.h"
 
@@ -73,6 +74,8 @@ private:
     FVector2D PendingStickLook = FVector2D::ZeroVector;
     static constexpr float StickLookUnitsPerSecond = 60.0f; // Preserves the previous 60 Hz default angular speed.
     vf::ClimbSimulation Climb;
+    FFerrataHardwarePlacement FittedHardware;
+    TArray<FVector> FittedStances;
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
     UPROPERTY() TObjectPtr<AFerrataEnvironment> Environment;
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
@@ -107,6 +110,8 @@ private:
         float StartRelease = 0;
         float StartRockBlend = 0;
         float GoalRockBlend = 0;
+        float StartGripYaw = 0;
+        float GoalGripYaw = 0;
         float Duration = 0;
         int32 Row = INDEX_NONE;
     };
@@ -117,6 +122,7 @@ private:
     FVector ClipHandStarts[2] = {FVector::ZeroVector, FVector::ZeroVector};
     float HandRelease[2] = {0, 0};
     float HandRockBlend[2] = {0, 0};
+    float HandGripYaw[2] = {0, 0};
     float HandReachElapsed = 0;
     int32 HandReachPhase = 0; // 0 planted, 1 reach, 2 optional match.
     int32 HandReachLead = 0;
@@ -146,6 +152,9 @@ private:
     FRotator RouteView(float* RequiredFov = nullptr) const;
     float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
+    void ApplyHardwarePlacement();
+    FVector HoldStance(const vf::Hold& Hold) const;
+    float GripYawForRow(int32 Row) const;
     FVector GripContactForHold(const vf::Hold& Hold, int32 Side, double StapleOffset) const;
     TArray<TStaticArray<FVector,2>> RockGripContacts;
     FVector GetHarnessPin(int32 Side) const;

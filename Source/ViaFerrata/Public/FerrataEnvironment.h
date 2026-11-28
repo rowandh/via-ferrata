@@ -5,6 +5,7 @@
 #include "FerrataEnvironment.generated.h"
 
 class AFerrataScannedCliff;
+struct FFerrataHardwarePlacement;
 class UProceduralMeshComponent;
 class UInstancedStaticMeshComponent;
 class UMaterialInterface;
@@ -37,6 +38,8 @@ public:
     UFUNCTION(BlueprintCallable, Category="Ferrata|Environment")
     void BuildRoute(const TArray<FVector>& HoldPositions, const TArray<int32>& HoldKinds,
                     const TArray<int32>& AnchorIndices);
+    void BuildPlacedRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors,
+                          const FFerrataHardwarePlacement* Placement);
 
     UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
     void SetWeather(float StormAmount, float WindStrength);

@@ -577,24 +577,20 @@ bool AFerrataPlaytest::ReadHandBones(FVector (&Bones)[2])
 namespace
 {
 const FVector RestKnuckleOffset(-2.8,0,0.6);
-
-double RungGripError(const vf::Hold* Hold, const FVector& Knuckle)
-{
-    if (!Hold || Hold->kind==vf::HoldKind::Missing) return TNumericLimits<double>::Max();
-    const FVector Contact=Knuckle-RestKnuckleOffset;
-    const FVector Center(Hold->position.x,Hold->position.y,Hold->position.z);
-    // The physical straight grip extends 16 cm on either side of its center.
-    const FVector Nearest=Center+FVector(0,FMath::Clamp(Contact.Y-Center.Y,-16.0,16.0),0);
-    return FVector::Distance(Contact,Nearest);
-}
 }
 
 double AFerrataPlaytest::WorldGripError(int32 Hand,int32 Point,const FVector& Knuckle) const
 {
     const vf::Hold* Hold=Pawn->Simulation().GetHold(Point);
-    if (Hold && Hold->kind==vf::HoldKind::Rock)
+    if (!Hold || Hold->kind==vf::HoldKind::Missing) return TNumericLimits<double>::Max();
+    if (Hold->kind==vf::HoldKind::Rock)
         return FVector::Distance(Knuckle,Pawn->GripContactForHold(*Hold,Hand,0)+RestKnuckleOffset);
-    return RungGripError(Hold,Knuckle);
+    const FVector Center(Hold->position.x, Hold->position.y, Hold->position.z);
+    const auto* Staple = Pawn->FittedHardware.Staples.Find(Point);
+    const double HalfWidth = Staple ? Staple->GripWidthCm * 0.5 : 16.0;
+    const FVector Local = Staple ? Staple->GripRotation().UnrotateVector(Knuckle - Center) : Knuckle - Center;
+    const FVector Contact = Local - RestKnuckleOffset;
+    return FVector(Contact.X, FMath::Max(0.0, FMath::Abs(Contact.Y) - HalfWidth), Contact.Z).Size();
 }
 
 void AFerrataPlaytest::BeginMovementProbe(const TCHAR* Name, void (AFerrataPawn::*Command)())
@@ -611,7 +607,11 @@ void AFerrataPlaytest::BeginMovementProbe(const TCHAR* Name, void (AFerrataPawn:
         return;
     }
     for (int32 Hand=0; Hand<2; ++Hand)
-        MovementGoals[Hand]=Pawn->GetHandReachGoal(Hand)+RestKnuckleOffset;
+    {
+        const auto* Staple = Pawn->FittedHardware.Staples.Find(Pawn->GetHandReachGoalRow(Hand));
+        const FVector KnuckleOffset = Staple ? Staple->GripRotation().RotateVector(RestKnuckleOffset) : RestKnuckleOffset;
+        MovementGoals[Hand] = Pawn->GetHandReachGoal(Hand) + KnuckleOffset;
+    }
     MovementName=Name;
     MovementLead=Pawn->GetHandReachLead();
     for (int32& Count:MovementPhaseSamples) Count=0;
@@ -1352,6 +1352,11 @@ void AFerrataPlaytest::DriveClimb()
     const auto& State = Sim.State();
     if (Scenario == TEXT("hardware"))
     {
+        if (Pawn->FittedHardware.Staples.IsEmpty() || Pawn->FittedHardware.Anchors.IsEmpty())
+        {
+            Finish(false, TEXT("The measured staples and independent cable positions were not loaded."));
+            return;
+        }
         if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0 || State.row > 2)
         {
             Finish(false, TEXT("Expected an uninterrupted climb to the second Camaleno staple."));

@@ -1,5 +1,6 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
+#include "FerrataHardwarePlacement.h"
 #include "FerrataScannedCliff.h"
 #include "TerrainCut.h"
 #include "EngineUtils.h"
@@ -211,22 +212,24 @@ namespace
         return Point;
     }
 
-    void AddStaple(FSurface& Surface, const FVector& GripCenter, double LeftRockX, double RightRockX)
+    void AddStaple(FSurface& Surface, const FVector& GripCenter, double YawDegrees,
+                   double LeftDepthCm, double RightDepthCm, double GripWidthCm)
     {
-        constexpr double GripHalfWidth = 16.0;
         constexpr double BendRadius = 7.0;
         constexpr double BendLength = BendRadius * UE_DOUBLE_HALF_PI;
-        constexpr double ShankOffset = GripHalfWidth + BendRadius;
-        constexpr double Embed = 8.0;
         constexpr double RibPitch = 1.20;
         constexpr double RibHeight = 0.10;
         constexpr double BarRootRadius = 0.90;
         constexpr int32 Sides = 16;
 
-        const double LeftShank = FMath::Max(0.0, LeftRockX + Embed - GripCenter.X - BendRadius);
-        const double RightShank = FMath::Max(0.0, RightRockX + Embed - GripCenter.X - BendRadius);
+        const FQuat Rotation(FVector::UpVector, FMath::DegreesToRadians(YawDegrees));
+        const double GripHalfWidth = GripWidthCm * 0.5;
+        const double ShankOffset = GripHalfWidth + BendRadius;
+        // Depth includes each bend and the part of its return buried in the cliff.
+        const double LeftShank = FMath::Max(0.0, LeftDepthCm - BendRadius);
+        const double RightShank = FMath::Max(0.0, RightDepthCm - BendRadius);
         const double GripStart = LeftShank + BendLength;
-        const double GripEnd = GripStart + 2 * GripHalfWidth;
+        const double GripEnd = GripStart + GripWidthCm;
         const double RightShankStart = GripEnd + BendLength;
         const double Length = RightShankStart + RightShank;
         const int32 Rings = FMath::CeilToInt32(Length / (RibPitch * 0.25));
@@ -264,7 +267,8 @@ namespace
                 Center = FVector(BendRadius + Distance - RightShankStart, ShankOffset, 0);
                 Along = FVector::ForwardVector;
             }
-            Center += GripCenter;
+            Center = GripCenter + Rotation.RotateVector(Center);
+            Along = Rotation.RotateVector(Along);
             const FVector Across = FVector::CrossProduct(Along, FVector::UpVector);
             for (int32 Side = 0; Side <= Sides; ++Side)
             {
@@ -955,6 +959,12 @@ void AFerrataEnvironment::AddTube(UInstancedStaticMeshComponent* Mesh, FVector A
 
 void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors)
 {
+    BuildPlacedRoute(Holds, Kinds, Anchors, nullptr);
+}
+
+void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds,
+                                           const TArray<int32>& Anchors, const FFerrataHardwarePlacement* Placement)
+{
     Hardware->ClearInstances();
     WireRope->ClearAllMeshSections();
     Staples->ClearAllMeshSections();
@@ -965,6 +975,12 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
     {
         const vf::HoldKind Kind = Kinds.IsValidIndex(I) ? static_cast<vf::HoldKind>(Kinds[I]) : vf::HoldKind::Safe;
         if (Kind == vf::HoldKind::Missing || Kind == vf::HoldKind::Rock) continue;
+        FSurface& Mesh = Kind == vf::HoldKind::Loose ? Loose : Sound;
+        if (const auto* Staple = Placement ? Placement->Staples.Find(I) : nullptr)
+        {
+            AddStaple(Mesh, Staple->GripCenter, Staple->YawDegrees, Staple->LeftDepthCm, Staple->RightDepthCm, Staple->GripWidthCm);
+            continue;
+        }
         const FVector P = Holds[I];
         float LeftRockX = P.X + 57, RightRockX = P.X + 57;
         if (ScannedCliff)
@@ -972,7 +988,7 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
             ScannedCliff->SampleRockX(P.Y - 23, P.Z, LeftRockX);
             ScannedCliff->SampleRockX(P.Y + 23, P.Z, RightRockX);
         }
-        AddStaple(Kind == vf::HoldKind::Loose ? Loose : Sound, P, LeftRockX, RightRockX);
+        AddStaple(Mesh, P, 0.0, LeftRockX - P.X + 8.0, RightRockX - P.X + 8.0, 32.0);
     }
     if (!Sound.Triangles.IsEmpty()) Sound.Finish(Staples, false);
     if (!Loose.Triangles.IsEmpty()) Loose.Finish(LooseStaples, false);
@@ -984,10 +1000,16 @@ void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<
     for (int32 Index : Anchors)
     {
         if (!Holds.IsValidIndex(Index)) continue;
-        const FVector CablePoint = Holds[Index] + CableOffset();
-        float RockX = CablePoint.X + 49;
-        if (ScannedCliff) ScannedCliff->SampleRockX(CablePoint.Y, CablePoint.Z, RockX);
-        const FVector Embed(RockX + 6, CablePoint.Y, CablePoint.Z);
+        const auto* Anchor = Placement ? Placement->Anchors.Find(Index) : nullptr;
+        const FVector CablePoint = Anchor ? Anchor->CablePoint : Holds[Index] + CableOffset();
+        FVector Embed;
+        if (Anchor) Embed = Anchor->RockMount;
+        else
+        {
+            float RockX = CablePoint.X + 49;
+            if (ScannedCliff) ScannedCliff->SampleRockX(CablePoint.Y, CablePoint.Z, RockX);
+            Embed = FVector(RockX + 6, CablePoint.Y, CablePoint.Z);
+        }
         AddTube(Hardware, CablePoint, Embed, 1.5f);
         AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
         if (bHasPrevious)

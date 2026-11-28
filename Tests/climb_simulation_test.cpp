@@ -94,6 +94,21 @@ static CourseProfile pandilloProfileFixture() {
 int main() {
     {
         ClimbSimulation climb;
+        std::vector<Vec3> fitted;
+        for (const auto& hold : climb.Route()) fitted.push_back(hold.position);
+        fitted[1].x = 20;
+        assert(!climb.SetFittedPositions(fitted, {-15}));
+        assert(climb.GetHold(1)->position.x == 0);
+        assert(climb.SetFittedPositions(fitted, {-15, 245, 613, 588, 940, 1309, 1560}));
+        move(climb);
+        assert(climb.GetHold(1)->position.x == 20);
+        climb.ForceFall();
+        climb.Tick(2);
+        assert(climb.State().phase == ClimbPhase::Arrested);
+        assert(climb.State().fallDistance == 57 + 15 + ClimbSimulation::ArrestBelowAnchor);
+    }
+    {
+        ClimbSimulation climb;
         assert(climb.SetCourse(pandilloProfileFixture()));
         assert(climb.FinishPoint() == 7 && (climb.Anchors() == std::vector<int>{0, 2, 4, 5, 7}));
         assert(climb.GetHold(8) == nullptr && climb.GetHold(0)->row == 0 && climb.GetHold(3)->row == 3);

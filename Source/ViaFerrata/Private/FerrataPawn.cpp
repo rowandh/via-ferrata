@@ -21,12 +21,10 @@ namespace
 FVector Point(const vf::Vec3& P) { return FVector(P.x, P.y, P.z); }
 const FVector ClimbingEyeOffset(-70, 0, 24);
 const FVector EyeToFeet(0, 0, 150+ClimbingEyeOffset.Z);
+constexpr double HarnessForward = 40;
+constexpr double HarnessBelowHold = 50;
+constexpr double HarnessSide = 9;
 constexpr float BaseViewFov=78;
-FVector RockStanceOffset(const vf::Hold& Hold)
-{
-    return Hold.kind==vf::HoldKind::Rock?FVector(26,0,0):FVector::ZeroVector;
-}
-
 vf::AttemptCondition ConditionForAttempt()
 {
     using Condition = vf::AttemptCondition;
@@ -181,6 +179,7 @@ void AFerrataPawn::BeginPlay()
             ensureMsgf(Fitted == static_cast<int32>(Climb.Route().size()),
                 TEXT("Scanned cliff only covers %d of %d route holds"), Fitted, static_cast<int32>(Climb.Route().size()));
             UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: fitted %d route points and %d natural palm contacts to scanned cliff"), Fitted,NaturalContacts);
+            ApplyHardwarePlacement();
         }
     }
     Environment = GetWorld()->SpawnActor<AFerrataEnvironment>(EnvironmentClass);
@@ -194,7 +193,7 @@ void AFerrataPawn::BeginPlay()
             Kinds.Add(static_cast<int32>(Hold.kind));
         }
         for (const int32 Index : Climb.Anchors()) Anchors.Add(Index);
-        Environment->BuildRoute(Positions,Kinds,Anchors);
+        Environment->BuildPlacedRoute(Positions, Kinds, Anchors, FittedHardware.Staples.IsEmpty() ? nullptr : &FittedHardware);
     }
     if (!bPlaytest)
     {
@@ -325,7 +324,7 @@ void AFerrataPawn::StartClimb()
     bInspectGear=false; bViewVista=false;
     PreviousPhase=vf::ClimbPhase::Climbing;
     TraverseLean=0;
-    CameraPosition=Point(Climb.GetHold(0)->position)+ClimbingEyeOffset;
+    CameraPosition=HoldStance(*Climb.GetHold(0))+ClimbingEyeOffset;
     FocusRoute(false);
     ResetHandReach(*Climb.GetHold(0));
     HandAnimationPhase=vf::ClimbPhase::Climbing;
@@ -358,7 +357,72 @@ FVector AFerrataPawn::GripContactForHold(const vf::Hold& Hold,int32 Side,double 
         if (ScannedCliff && ScannedCliff->IsAvailable()) return RockGripContacts[Hold.row][Side];
         return Point(Hold.position)+FVector(38,Side==0?-11:11,0);
     }
+    if (const auto* Staple = FittedHardware.Staples.Find(Hold.row))
+    {
+        const double CenterRange = Staple->GripWidthCm * 0.5 - 4.5;
+        const double Offset = FMath::Clamp(StapleOffset, -CenterRange, CenterRange);
+        return Staple->GripCenter + Staple->GripRotation().RotateVector(FVector(0, Offset, 0));
+    }
     return Point(Hold.position)+FVector(0,StapleOffset,0);
+}
+
+void AFerrataPawn::ApplyHardwarePlacement()
+{
+    FFerrataHardwarePlacement Candidate;
+    if (!Candidate.LoadCamaleno(Climb, *ScannedCliff)) return;
+    std::vector<vf::Vec3> Positions;
+    std::vector<double> AnchorHeights;
+    Positions.reserve(Climb.Route().size());
+    AnchorHeights.reserve(Climb.Anchors().size());
+    for (const vf::Hold& Hold : Climb.Route())
+    {
+        const auto* Staple = Candidate.Staples.Find(Hold.row);
+        FVector Position = Staple ? Staple->GripCenter : Point(Hold.position);
+        if (Hold.kind == vf::HoldKind::Rock)
+            Position.X = (RockGripContacts[Hold.row][0].X + RockGripContacts[Hold.row][1].X) * 0.5;
+        Positions.push_back({Position.X, Position.Y, Position.Z});
+    }
+    for (const int32 Row : Climb.Anchors()) AnchorHeights.push_back(Candidate.Anchors.FindChecked(Row).CablePoint.Z);
+    if (!Climb.SetFittedPositions(Positions, AnchorHeights))
+    {
+        UE_LOG(LogTemp, Warning, TEXT("Camaleno hardware fit does not preserve valid movement directions"));
+        return;
+    }
+    FittedHardware = MoveTemp(Candidate);
+    FittedStances.Reserve(Climb.Route().size());
+    for (const vf::Hold& Hold : Climb.Route())
+    {
+        FVector Stance = Point(Hold.position);
+        if (Hold.kind == vf::HoldKind::Rock) Stance.X -= 19;
+        // Preserve room for the harness at the lower part of the climber,
+        // including when the wall protrudes beneath a fitted handhold.
+        const double HarnessForwardFromStance = ClimbingEyeOffset.X + HarnessForward;
+        constexpr double HarnessClearance = 10;
+        for (const double Lean : {-vf::ClimbSimulation::LeanOffset, 0., vf::ClimbSimulation::LeanOffset})
+        {
+            for (const double Side : {-HarnessSide, HarnessSide})
+            {
+                float RockX = 0;
+                if (ScannedCliff->SampleRockX(Stance.Y + Lean + Side, Hold.position.z - HarnessBelowHold, RockX))
+                    Stance.X = FMath::Min(Stance.X, RockX - HarnessForwardFromStance - HarnessClearance);
+            }
+        }
+        FittedStances.Add(Stance);
+    }
+    UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: %d surface-fitted staples and %d independently fitted cable anchors"),
+           FittedHardware.Staples.Num(), FittedHardware.Anchors.Num());
+}
+
+FVector AFerrataPawn::HoldStance(const vf::Hold& Hold) const
+{
+    return FittedStances.IsValidIndex(Hold.row) ? FittedStances[Hold.row]
+        : Point(Hold.position) + (Hold.kind == vf::HoldKind::Rock ? FVector(26, 0, 0) : FVector::ZeroVector);
+}
+
+float AFerrataPawn::GripYawForRow(int32 Row) const
+{
+    const auto* Staple = FittedHardware.Staples.Find(Row);
+    return Staple ? static_cast<float>(Staple->YawDegrees) : 0.0f;
 }
 
 float AFerrataPawn::GetTraverseLean() const
@@ -372,7 +436,7 @@ FRotator AFerrataPawn::RouteView(float* RequiredFov) const
 {
     const auto& State=Climb.State();
     const vf::Hold& Hold=*Climb.GetHold(State.row);
-    const FVector Eye=Point(Hold.position)+ClimbingEyeOffset+RockStanceOffset(Hold)
+    const FVector Eye=HoldStance(Hold)+ClimbingEyeOffset
         +FVector(GetTraverseLean(),State.lean*vf::ClimbSimulation::LeanOffset,0);
     const vf::Hold* Next=Climb.GetHold(State.row+1);
     if (Next && Next->kind==vf::HoldKind::Missing) Next=Climb.GetHold(State.row+2);
@@ -478,7 +542,7 @@ void AFerrataPawn::Tick(float Dt)
     const bool bPaused=Screen==EFerrataScreen::Paused;
     if(!bPaused)
     {
-        FVector Target=Position+ClimbingEyeOffset+RockStanceOffset(*Hold)
+        FVector Target=HoldStance(*Hold)+ClimbingEyeOffset
             +FVector(0,S.lean*vf::ClimbSimulation::LeanOffset,-S.fallDistance);
         if(S.phase==vf::ClimbPhase::Falling || S.phase==vf::ClimbPhase::Arrested) Target.X-=38;
         if(bMenu) Target=FVector(-250,-380,650);
@@ -574,6 +638,7 @@ void AFerrataPawn::ResetHandReach(const vf::Hold& Hold)
         HandSupportRows[Hand] = HandReaches[Hand].Row = Hold.row;
         HandRelease[Hand] = 0;
         HandRockBlend[Hand] = Hold.kind == vf::HoldKind::Rock ? 1.0f : 0.0f;
+        HandGripYaw[Hand] = GripYawForRow(Hold.row);
         ClipAnimation[Hand] = ClipGripBlend[Hand] = ClipGateAngles[Hand] = 0;
         ClipVisualPhase[Hand] = 0;
     }
@@ -594,6 +659,8 @@ void AFerrataPawn::PlanHandReach(int32 Hand, const vf::Hold& Hold, float MaxDura
     Reach.StartRelease = HandRelease[Hand];
     Reach.StartRockBlend = HandRockBlend[Hand];
     Reach.GoalRockBlend = Hold.kind == vf::HoldKind::Rock ? 1.0f : 0.0f;
+    Reach.StartGripYaw = HandGripYaw[Hand];
+    Reach.GoalGripYaw = GripYawForRow(Hold.row);
     const FVector Travel = Reach.Goal - Reach.Start;
     const double Distance = Travel.Size();
     // Pull the palm away from the cliff before returning to the contact surface.
@@ -689,12 +756,14 @@ void AFerrataPawn::AdvanceHandReach(float Dt)
             const double Close = FMath::SmoothStep(0.63, 1.0, T);
             HandRelease[Hand] = static_cast<float>(FMath::Lerp(static_cast<double>(Reach.StartRelease), 1.0, Open) * (1.0 - Close));
             HandRockBlend[Hand] = FMath::Lerp(Reach.StartRockBlend, Reach.GoalRockBlend, static_cast<float>(Blend));
+            HandGripYaw[Hand] = FMath::Lerp(Reach.StartGripYaw, Reach.GoalGripYaw, static_cast<float>(Blend));
             break;
         }
         HandContacts[Hand] = Reach.Goal;
         HandSupportRows[Hand] = Reach.Row;
         HandRelease[Hand] = 0;
         HandRockBlend[Hand] = Reach.GoalRockBlend;
+        HandGripYaw[Hand] = Reach.GoalGripYaw;
         HandReachElapsed = 0;
         const int32 Other = 1 - Hand;
         if (HandReachPhase == 1 && HandReaches[Other].Duration > 0)
@@ -715,7 +784,7 @@ void AFerrataPawn::AdvanceHandReach(float Dt)
 
 FVector AFerrataPawn::GetHarnessPin(int32 Side) const
 {
-    return CameraPosition+FVector(40,Side==0?-9:9,-50-ClimbingEyeOffset.Z);
+    return CameraPosition + FVector(HarnessForward, Side == 0 ? -HarnessSide : HarnessSide, -HarnessBelowHold - ClimbingEyeOffset.Z);
 }
 
 void AFerrataPawn::UpdateGear(float Dt)
@@ -834,7 +903,7 @@ void AFerrataPawn::UpdateGear(float Dt)
         Screen!=EFerrataScreen::Region && Screen!=EFerrataScreen::Courses && S.phase!=vf::ClimbPhase::Dead,
         HandRelease[0]*(1-ClipGripBlend[0]),HandRelease[1]*(1-ClipGripBlend[1]),
         Gear[0]->GetComponentQuat(),Gear[1]->GetComponentQuat(),ThumbGates[0],ThumbGates[1],
-        HandRockBlend[0],HandRockBlend[1]);
+        HandRockBlend[0],HandRockBlend[1],HandGripYaw[0],HandGripYaw[1]);
 }
 
 void AFerrataPawn::TickSound()

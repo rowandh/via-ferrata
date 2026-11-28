@@ -7,7 +7,7 @@
 class UStaticMeshComponent;
 class UMaterialInstanceDynamic;
 
-/** One surveyed limestone mesh, positioned around the playable route. */
+/** Visible limestone scan and its simplified placement and collision mesh. */
 UCLASS()
 class VIAFERRATA_API AFerrataScannedCliff : public AActor
 {
@@ -17,6 +17,7 @@ public:
     bool IsAvailable() const;
     bool HasTransition() const;
     bool SampleRockX(float Y, float Z, float& X) const;
+    bool TraceRock(const FVector& Start, const FVector& End, FHitResult& Hit) const;
     void SetWetness(float Amount);
 
 protected:

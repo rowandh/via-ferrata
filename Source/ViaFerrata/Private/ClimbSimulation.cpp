@@ -35,6 +35,9 @@ bool IsValidCourse(const CourseProfile& course) {
     const int last = static_cast<int>(holds.size()) - 1;
     if (anchors.front() != 0 || anchors.back() != last)
         return false;
+    if (!course.anchorHeights.empty() && (course.anchorHeights.size() != anchors.size() ||
+        std::any_of(course.anchorHeights.begin(), course.anchorHeights.end(), [](double height) { return !std::isfinite(height); })))
+        return false;
     int previousAnchor = -1;
     for (int point : anchors) {
         if (point <= previousAnchor || point > last || !IsSound(holds[point])) return false;
@@ -140,6 +143,14 @@ bool ClimbSimulation::SetHoldDepth(int row, double depth) {
         return false;
     course_.holds[static_cast<std::size_t>(row)].position.x = depth;
     return true;
+}
+
+bool ClimbSimulation::SetFittedPositions(const std::vector<Vec3>& positions, const std::vector<double>& anchorHeights) {
+    if (positions.size() != course_.holds.size()) return false;
+    CourseProfile fitted = course_;
+    for (std::size_t i = 0; i < positions.size(); ++i) fitted.holds[i].position = positions[i];
+    fitted.anchorHeights = anchorHeights;
+    return SetCourse(std::move(fitted));
 }
 
 AttemptCondition ClimbSimulation::SelectCondition(std::uint32_t seed) {
@@ -377,10 +388,12 @@ void ClimbSimulation::BeginFall(const char* reason) {
     fallVelocity_ = 0;
     fallProtected_ = AttachedCount() > 0;
     arrestDistance_ = std::numeric_limits<double>::infinity();
+    const auto cableHeight = [this](int anchor) {
+        return course_.anchorHeights.empty() ? GetHold(Anchors()[anchor])->position.z : course_.anchorHeights[anchor];
+    };
     for (int clip : state_.clips) {
         if (clip < 0) continue;
-        const double lowerCableZ = std::min(GetHold(Anchors()[clip])->position.z,
-                                            GetHold(Anchors()[clip + 1])->position.z);
+        const double lowerCableZ = std::min(cableHeight(clip), cableHeight(clip + 1));
         const double aboveCable = std::max(0.0, GetHold(state_.row)->position.z - lowerCableZ);
         arrestDistance_ = std::min(arrestDistance_, aboveCable + ArrestBelowAnchor);
     }

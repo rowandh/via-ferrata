@@ -349,7 +349,7 @@ void UFerrataClimberArms::AimBone(int32 Index, int32 Child, const FVector& Direc
 }
 
 void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
-                                const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend)
+                                const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw)
 {
     const int32 Upper = ArmBones[Side][0], Elbow = ArmBones[Side][1], Wrist = ArmBones[Side][2];
     const double Sign = Side == 0 ? -1.0 : 1.0;
@@ -364,10 +364,16 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
     const double RockGrip = bHanging ? 0.0 : FMath::Clamp(static_cast<double>(RockBlend), 0.0, 1.0) * (1.0 - ClipBlend);
     const double Release = FMath::Clamp(static_cast<double>(ReachRelease), 0.0, 1.0);
     const double ReachAcross = Grip.Y - GetComponentLocation().Y - Sign * 20;
-    // Let the open wrist turn into a lateral reach, with the same bar frame at contact.
+    // Seat the open wrist on the fitted bar, then blend into the carabiner's frame.
+    // The fully clipped and hanging poses keep their calibrated axes.
+    const double StapleYaw = bHanging || ClipBlend == 1.0 ? 0.0 : GripYaw;
+    const FQuat StapleRotation(FVector::UpVector, FMath::DegreesToRadians(StapleYaw));
+    const FVector StapleNormal = StapleRotation.RotateVector(FVector::ForwardVector);
     const FQuat Approach(FVector::ForwardVector, FMath::DegreesToRadians(FMath::Clamp(-ReachAcross * 0.48, -18.0, 18.0) * Release));
-    const FVector AnchorFingerDirection = FMath::Lerp(Approach.RotateVector(FVector::UpVector), ClipRotation.RotateVector(FVector(0, -Sign, 0)), ClipBlend).GetSafeNormal();
-    const FVector AnchorNormal = FMath::Lerp(FVector::ForwardVector, ClipRotation.RotateVector(FVector::ForwardVector), ClipBlend).GetSafeNormal();
+    const FVector ApproachUp = StapleRotation.RotateVector(Approach.RotateVector(FVector::UpVector));
+    const FVector ApproachAcross = StapleRotation.RotateVector(Approach.RotateVector(FVector(0, -Sign, 0)));
+    const FVector AnchorFingerDirection = FMath::Lerp(ApproachUp, ClipRotation.RotateVector(FVector(0, -Sign, 0)), ClipBlend).GetSafeNormal();
+    const FVector AnchorNormal = FMath::Lerp(StapleNormal, ClipRotation.RotateVector(FVector::ForwardVector), ClipBlend).GetSafeNormal();
     // Rotate the clipping palm around the fixed middle knuckle. Both clips have
     // their gate on the same local side: mirroring this roll put the right thumb
     // across its own palm, while the left needed extension to reach the gate.
@@ -375,10 +381,10 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
     // without saturating its opposition and distal-flex limits during attach.
     const double PalmRollDegrees = Side == 0 ? 35.0 : 42.5;
     const FQuat PalmRoll(ClipRotation.RotateVector(FVector::UpVector),FMath::DegreesToRadians(PalmRollDegrees*ClipBlend));
-    const FQuat RockTilt(FVector::ForwardVector, FMath::DegreesToRadians(Sign * 8.0 * RockGrip));
+    const FQuat RockTilt(StapleNormal, FMath::DegreesToRadians(Sign * 8.0 * RockGrip));
     const FVector FingerDirection = PalmRoll.RotateVector(RockTilt.RotateVector(AnchorFingerDirection));
     const FVector Across = PalmRoll.RotateVector(RockTilt.RotateVector(
-        FMath::Lerp(Approach.RotateVector(FVector(0, -Sign, 0)), ClipRotation.RotateVector(-FVector::UpVector), ClipBlend).GetSafeNormal()));
+        FMath::Lerp(ApproachAcross, ClipRotation.RotateVector(-FVector::UpVector), ClipBlend).GetSafeNormal()));
     const FVector SurfaceNormal = PalmRoll.RotateVector(AnchorNormal);
     const FQuat GripFrame = FRotationMatrix::MakeFromXY(FingerDirection, Across).ToQuat();
     const FQuat WristRotation = (GripFrame * ReferenceFrame.Inverse() * ReferenceComponent[Wrist].GetRotation()).GetNormalized();
@@ -494,7 +500,7 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
                                     float LeftReachRelease, float RightReachRelease,
                                     const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
                                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
-                                    float LeftRockBlend, float RightRockBlend)
+                                    float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw)
 {
     SetVisibility(bReady && bVisible);
     if (!bReady || !bVisible) return;
@@ -509,8 +515,8 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
         Body.SetLocation(FVector(10, 0, -28));
         SetComponentBone(Chest, Body);
     }
-    PoseArm(0, LeftGrip, LeftTransfer, bHanging, LeftReachRelease, LeftClipRotation, LeftGate, LeftRockBlend);
-    PoseArm(1, RightGrip, RightTransfer, bHanging, RightReachRelease, RightClipRotation, RightGate, RightRockBlend);
+    PoseArm(0, LeftGrip, LeftTransfer, bHanging, LeftReachRelease, LeftClipRotation, LeftGate, LeftRockBlend, LeftGripYaw);
+    PoseArm(1, RightGrip, RightTransfer, bHanging, RightReachRelease, RightClipRotation, RightGate, RightRockBlend, RightGripYaw);
     MarkRefreshTransformDirty();
     RefreshBoneTransforms();
 }
