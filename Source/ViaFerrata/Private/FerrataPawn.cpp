@@ -38,6 +38,7 @@ vf::AttemptCondition ConditionForAttempt()
         if (Scenario.Equals(TEXT("insects"), ESearchCase::IgnoreCase)) return Condition::Insects;
         if (Scenario.Equals(TEXT("wet"), ESearchCase::IgnoreCase)) return Condition::Wet;
         return Condition::Calm;
+        if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
     }
     return vf::ClimbSimulation::SelectCondition(static_cast<std::uint32_t>(FMath::Rand()));
 }
@@ -616,6 +617,7 @@ void AFerrataPawn::Tick(float Dt)
             {
                 Climb.ReportGroundImpact(FMath::Max(0.0, Position.Z - 150.0 - Impact.ImpactPoint.Z));
                 Target.Z = Impact.ImpactPoint.Z+EyeToFeet.Z;
+    const double Tremor = !bMenu ? Climb.TremorStrength() : 0.0;
                 CameraPosition = Target;
             }
         }
@@ -639,6 +641,11 @@ void AFerrataPawn::Tick(float Dt)
     }
     for(const auto& M:Gear) M->SetVisibility(!bMenu);
     for(const auto& M:Tethers) M->SetVisibility(!bMenu);
+        if (bCameraSway)
+        {
+            Sway += Tremor * 0.85 * FMath::Sin(S.elapsed * 46);
+            Roll += Tremor * 1.4 * FMath::Sin(S.elapsed * 31);
+        }
     ClimberArms->SetVisibility(!bMenu && S.phase!=vf::ClimbPhase::Dead);
     if(Environment)
     {
@@ -648,11 +655,16 @@ void AFerrataPawn::Tick(float Dt)
         const bool bWet=!bMenu && S.condition==vf::AttemptCondition::Wet;
         const bool bGust=!bMenu && S.hazard==vf::HazardKind::Wind;
         Environment->SetWeather(bWet?0.68f:0.02f,bGust?0.85f:bWet?0.35f:0.18f);
-        if(!bRockfallVisualTriggered && S.hazard==vf::HazardKind::Rockfall && S.hazardSeconds<=1.1)
+        const bool bTimedRockfall = S.hazard == vf::HazardKind::Rockfall && S.hazardSeconds <= 1.1;
+        if (!bRockfallVisualTriggered && (bTimedRockfall || Tremor >= 0.72))
         {
             bRockfallVisualTriggered=true;
-            FVector Origin=Point(Climb.GetHold(S.rockfallOriginRow)->position);
-            Origin.Y=S.rockfallCenterY;
+            FVector Origin = Position;
+            if (bTimedRockfall)
+            {
+                Origin = Point(Climb.GetHold(S.rockfallOriginRow)->position);
+                Origin.Y = S.rockfallCenterY;
+            }
             Environment->TriggerRockfall(Origin);
         }
     }
@@ -1026,7 +1038,9 @@ void AFerrataPawn::TickSound()
         float Gust=0.55f+0.25f*FMath::Sin(AudioPhase*0.7)+0.2f*FMath::Sin(AudioPhase*1.3);
         const float Buzz=BuzzLevel*(FMath::Sin(AudioPhase*UE_TWO_PI*183)
             +0.35f*FMath::Sin(AudioPhase*UE_TWO_PI*367))*(0.7f+0.3f*FMath::Sin(AudioPhase*5.3));
-        Sample=static_cast<int16>(FMath::Clamp((Low*2+N*0.08f)*Level*Gust+Buzz+(N-Low)*RainLevel,-1.0f,1.0f)*32767);
+        const double Rumble = RumbleLevel * (FMath::Sin(AudioPhase * UE_TWO_PI * 36) * 0.45
+            + FMath::Sin(AudioPhase * UE_TWO_PI * 61) * 0.15 + Low * 3.0);
+        Sample=static_cast<int16>(FMath::Clamp((Low*2+N*0.08f)*Level*Gust+Buzz+(N-Low)*RainLevel+Rumble,-1.0,1.0)*32767);
     }
     WindWave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*sizeof(int16));
 }
@@ -1045,3 +1059,4 @@ void AFerrataPawn::PlayClick(bool bAttached)
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*sizeof(int16));
     UGameplayStatics::SpawnSound2D(this,Wave,0.45f);
 }
+    const double RumbleLevel = Screen == EFerrataScreen::Climbing ? Climb.TremorStrength() * 0.23 : 0.0;

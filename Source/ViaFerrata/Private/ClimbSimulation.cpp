@@ -43,7 +43,7 @@ bool IsValidCourse(const CourseProfile& course) {
         if (point <= previousAnchor || point > last || !IsSound(holds[point])) return false;
         previousAnchor = point;
     }
-    for (int point : {course.windPoint, course.rockfallPoint, course.insectPoint}) {
+    for (int point : {course.windPoint, course.rockfallPoint, course.insectPoint, course.tremorPoint}) {
         if (point != -1 && (point <= 0 || point >= last || !IsSound(holds[point]))) return false;
     }
     for (int point = 0; point <= last; ++point) {
@@ -111,6 +111,7 @@ CourseProfile CamalenoProfile() {
     course.windPoint = Camaleno::WindRow;
     course.rockfallPoint = Camaleno::RockfallRow;
     course.insectPoint = Camaleno::InsectRow;
+    course.tremorPoint = Camaleno::TremorRow;
     course.startMessage = "CAMALENO / Keep one clip attached while transferring the other.";
     course.finishMessage = "SECTION COMPLETE / The Picos open before you.";
     return course;
@@ -154,12 +155,13 @@ bool ClimbSimulation::SetFittedPositions(const std::vector<Vec3>& positions, con
 }
 
 AttemptCondition ClimbSimulation::SelectCondition(std::uint32_t seed) {
-    const auto roll = seed % 40;
-    if (roll < 28) return AttemptCondition::Calm;
-    if (roll < 31) return AttemptCondition::Wind;
-    if (roll < 34) return AttemptCondition::Rockfall;
-    if (roll < 37) return AttemptCondition::Insects;
-    return AttemptCondition::Wet;
+    const auto roll = seed % 200;
+    if (roll < 140) return AttemptCondition::Calm;
+    if (roll < 155) return AttemptCondition::Wind;
+    if (roll < 168) return AttemptCondition::Rockfall;
+    if (roll < 183) return AttemptCondition::Insects;
+    if (roll < 198) return AttemptCondition::Wet;
+    return AttemptCondition::Tremor;
 }
 
 void ClimbSimulation::Restart(AttemptCondition condition) {
@@ -224,6 +226,16 @@ bool ClimbSimulation::IsLongReachAhead(int routeDelta) const {
 bool ClimbSimulation::IsInRockfallPath() const {
     const double y = GetHold(state_.row)->position.y + state_.lean * LeanOffset;
     return state_.hazard == HazardKind::Rockfall && std::abs(y - state_.rockfallCenterY) < 18;
+}
+
+double ClimbSimulation::TremorStrength() const {
+    if (state_.hazard != HazardKind::Tremor) return 0;
+    const double elapsed = TremorSeconds - state_.hazardSeconds;
+    const auto pulse = [elapsed](double start, double duration) {
+        const double t = std::clamp((elapsed - start) / duration, 0.0, 1.0);
+        return 4 * t * (1 - t);
+    };
+    return 0.68 * pulse(1.0, 1.45) + pulse(2.95, 2.05);
 }
 
 bool ClimbSimulation::Step(int verticalDelta, int lateralDelta) {
@@ -322,6 +334,11 @@ void ClimbSimulation::EnterHold() {
         state_.hazard = HazardKind::Insects;
         state_.hazardSeconds = 4.0;
         state_.message = "INSECTS APPROACHING / Tuck your face and hold still until they pass.";
+    } else if (!encounterTriggered_ && state_.condition == AttemptCondition::Tremor
+               && course_.tremorPoint >= 0 && state_.row >= course_.tremorPoint) {
+        state_.hazard = HazardKind::Tremor;
+        state_.hazardSeconds = TremorSeconds;
+        state_.message = "TREMOR / Brace and wait for the aftershock.";
     }
     encounterTriggered_ |= state_.hazard != HazardKind::None;
 
@@ -369,8 +386,12 @@ bool ClimbSimulation::Brace() {
     if (state_.phase != ClimbPhase::Climbing)
         return false;
     state_.braced = true;
-    state_.message = state_.hazard == HazardKind::Insects ? "FACE TUCKED / Hold still until the insects pass."
-        : state_.hazard == HazardKind::Rockfall ? "ROCKFALL / Lean to get clear of the rocks!" : "BRACED / Hold position until the gust passes.";
+    switch (state_.hazard) {
+    case HazardKind::Insects: state_.message = "FACE TUCKED / Hold still until the insects pass."; break;
+    case HazardKind::Rockfall: state_.message = "ROCKFALL / Lean to get clear of the rocks!"; break;
+    case HazardKind::Tremor: state_.message = "BRACED / Hold firm through the aftershock."; break;
+    default: state_.message = "BRACED / Hold position until the gust passes."; break;
+    }
     return true;
 }
 
@@ -475,6 +496,13 @@ void ClimbSimulation::TickSlice(double seconds) {
     }
     if (state_.hazard != HazardKind::None) {
         state_.hazardSeconds = std::max(0.0, state_.hazardSeconds - seconds);
+        if (state_.hazard == HazardKind::Tremor && !state_.braced) {
+            state_.stamina = std::max(0.0, state_.stamina - 78 * TremorStrength() * seconds);
+            if (state_.stamina == 0) {
+                BeginFall("AFTERSHOCK / The shaking exhausted your grip.");
+                return;
+            }
+        }
         if (state_.hazardSeconds <= 0) {
             const HazardKind hazard = state_.hazard;
             const bool defended = state_.braced;
@@ -494,6 +522,9 @@ void ClimbSimulation::TickSlice(double seconds) {
                 if (!defended) state_.stamina = std::max(0.0, state_.stamina - 15);
                 state_.message = defended ? "INSECTS PASSED / Your tucked face kept you steady."
                     : "INSECTS PASSED / The swarm distracted you. Rest to recover grip.";
+                break;
+            case HazardKind::Tremor:
+                state_.message = "SHAKING PASSED / Check your grip before moving.";
                 break;
             case HazardKind::None:
                 break;

@@ -307,13 +307,20 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
     {
         const bool bWind = State.hazard == vf::HazardKind::Wind;
         const bool bInsects = State.hazard == vf::HazardKind::Insects;
+        const bool bTremor = State.hazard == vf::HazardKind::Tremor;
+        const TCHAR* HazardName = TEXT("ROCKFALL");
+        if (bWind) HazardName = TEXT("CROSSWIND");
+        if (bInsects) HazardName = TEXT("INSECT SWARM");
+        if (bTremor) HazardName = TEXT("TREMOR");
         Box(550, 32, 500, 69, Glass);
-        Label(FString::Printf(TEXT("%s  ·  %.1f s"), bWind ? TEXT("CROSSWIND") : bInsects ? TEXT("INSECT SWARM") : TEXT("ROCKFALL"),
+        Label(FString::Printf(TEXT("%s  ·  %.1f s"), HazardName,
             State.hazardSeconds), 800, 42, 23, bWind || bInsects ? Amber : Red, true);
         const FString Instruction = bInsects
             ? (State.braced ? TEXT("FACE TUCKED · hold still") : TEXT("SPACE · tuck your face and hold still"))
             : bWind
             ? (State.braced ? TEXT("BRACED · hold still") : TEXT("SPACE · brace and hold still"))
+            : bTremor
+            ? (State.braced ? TEXT("BRACED · wait for aftershock") : TEXT("SPACE · brace through the shaking"))
             : Sim.IsInRockfallPath() ? TEXT("A / D · Lean away from the stones") : TEXT("CLEAR OF PATH · Hold your position");
         Label(Instruction, 800, 76, 18, White, true);
     }

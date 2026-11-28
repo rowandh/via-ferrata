@@ -10,8 +10,8 @@ namespace vf {
 struct Vec3 { double x = 0, y = 0, z = 0; };
 enum class HoldKind { Safe, Loose, Missing, Rock };
 enum class ClimbPhase { Climbing, Falling, Arrested, Dead, Complete };
-enum class HazardKind { None, Wind, Rockfall, Insects };
-enum class AttemptCondition { Calm, Wind, Rockfall, Insects, Wet };
+enum class HazardKind { None, Wind, Rockfall, Insects, Tremor };
+enum class AttemptCondition { Calm, Wind, Rockfall, Insects, Wet, Tremor };
 
 struct Hold {
     int row = 0;
@@ -28,6 +28,7 @@ struct CourseProfile {
     int windPoint = -1;
     int rockfallPoint = -1;
     int insectPoint = -1;
+    int tremorPoint = -1;
     std::string startMessage = "Keep one clip attached while transferring the other.";
     std::string finishMessage = "SECTION COMPLETE / You reached the end of the equipped line.";
 };
@@ -69,6 +70,8 @@ public:
     static constexpr int WindRow = 9;
     static constexpr int RockfallRow = 17;
     static constexpr int InsectRow = 24;
+    static constexpr int TremorRow = 22;
+    static constexpr double TremorSeconds = 5.5;
     static constexpr double LeanOffset = 27;
     static constexpr double LongReachCm = 88;
     static constexpr double WetReachMinGrip = 45;
@@ -96,6 +99,7 @@ public:
     // Camaleño-only compatibility for the existing native playtest entry point.
     static int SegmentForPoint(int point);
     bool IsInRockfallPath() const;
+    double TremorStrength() const;
     // The host commits at contact. Pass -1 to detach or the recorded cable segment to attach.
     bool CanCommitClip(int index, int segment) const;
     bool CommitClip(int index, int segment);

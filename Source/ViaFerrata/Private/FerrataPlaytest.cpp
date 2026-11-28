@@ -155,7 +155,8 @@ void AFerrataPlaytest::BeginPlay()
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
-        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware") || Scenario == TEXT("transfer");
+        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware")
+        || Scenario == TEXT("transfer") || Scenario == TEXT("tremor");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -1886,6 +1887,12 @@ void AFerrataPlaytest::DriveClimb()
     if (Scenario==TEXT("fatal") && (State.row>=vf::ClimbSimulation::FirstMissingRow-3 || ScenarioStep>0))
     {
         if (HasPendingClipTransfers()) return;
+        if (Scenario == TEXT("tremor"))
+        {
+            Finish(ScenarioStep == 1 && bHazardObserved && State.falls == 1 && Sim.AttachedCount() == 2,
+                TEXT("The warned aftershock depleted grip and the seated clips arrested the fall."));
+            return;
+        }
         if (ScenarioStep==0)
         {
             if (!RequestClipTransfer(TEXT("detach_left_clip"),0)) return;
@@ -2082,6 +2089,29 @@ void AFerrataPlaytest::DriveClimb()
                 Capture(TEXT("04_insect_face_tucked"));
                 InsectDefenseStep = 2;
             }
+        if (State.hazard == vf::HazardKind::Tremor)
+        {
+            if (Scenario != TEXT("tremor"))
+            {
+                if (!State.braced) Input(TEXT("brace_for_tremor"), &AFerrataPawn::Brace);
+                else NextActionAt = Now + 0.1;
+                return;
+            }
+            if (State.row != vf::ClimbSimulation::TremorRow)
+            { Finish(false, TEXT("The tremor started outside the authored rock stance.")); return; }
+            if (!bHazardObserved && Sim.TremorStrength() == 0)
+            {
+                bHazardObserved = true;
+                Capture(TEXT("04_tremor_warning"));
+            }
+            else if (ScenarioStep == 0 && Sim.TremorStrength() > 0.75 && Pawn->bRockfallVisualTriggered)
+            {
+                ScenarioStep = 1;
+                Capture(TEXT("04_aftershock_debris"));
+            }
+            else NextActionAt = Now + 0.1;
+            return;
+        }
             else NextActionAt = Now + 0.1;
             return;
         }

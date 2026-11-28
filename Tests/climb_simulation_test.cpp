@@ -54,6 +54,9 @@ static int climbTo(ClimbSimulation& climb, int row) {
         } else if (climb.State().hazard == HazardKind::Insects) {
             assert(climb.Brace());
             climb.Tick(4.1);
+        } else if (climb.State().hazard == HazardKind::Tremor) {
+            assert(climb.Brace());
+            climb.Tick(Course::TremorSeconds + 0.1);
         }
         climb.Tick(0.7);
         if (climb.GapLeanDirection(1)) reachGap(climb, 1);
@@ -618,13 +621,43 @@ int main() {
         assert(climb.State().hazard == HazardKind::None);
     }
     {
-        std::array<int, 5> conditions{};
-        for (std::uint32_t roll = 0; roll < 40; ++roll)
+        ClimbSimulation climb;
+        climb.Restart(AttemptCondition::Tremor);
+        climbTo(climb, Course::TremorRow);
+        assert(climb.State().hazard == HazardKind::Tremor && climb.TremorStrength() == 0);
+        climb.Tick(1.65);
+        assert(climb.TremorStrength() > 0.6 && climb.State().stamina < 95);
+        climb.Tick(1.05);
+        assert(climb.TremorStrength() == 0 && climb.State().phase == ClimbPhase::Climbing);
+        assert(climb.Brace());
+        climb.Tick(1.3);
+        assert(climb.TremorStrength() > 0.95 && climb.State().braced && climb.State().falls == 0);
+        climb.Tick(1.6);
+        assert(climb.State().hazard == HazardKind::None && !climb.State().braced && climb.State().falls == 0);
+        move(climb, -1);
+        move(climb);
+        assert(climb.State().hazard == HazardKind::None);
+
+        for (bool protectedFall : {false, true}) {
+            climb.Restart(AttemptCondition::Tremor);
+            climbTo(climb, Course::TremorRow);
+            if (!protectedFall) {
+                assert(climb.ToggleClip(0) && climb.ToggleClip(1));
+                assert(climb.AttachedCount() == 0 && climb.State().phase == ClimbPhase::Climbing);
+            }
+            climb.Tick(Course::TremorSeconds + 3.0);
+            assert(climb.State().phase == (protectedFall ? ClimbPhase::Arrested : ClimbPhase::Dead));
+            assert(climb.State().falls == 1 && climb.State().hazard == HazardKind::None);
+        }
+    }
+    {
+        std::array<int, 6> conditions{};
+        for (std::uint32_t roll = 0; roll < 200; ++roll)
             ++conditions[static_cast<int>(Course::SelectCondition(roll))];
-        assert((conditions == std::array<int, 5>{28, 3, 3, 3, 3}));
+        assert((conditions == std::array<int, 6>{140, 15, 13, 15, 15, 2}));
 
         for (const AttemptCondition condition : {AttemptCondition::Calm, AttemptCondition::Wind,
-                AttemptCondition::Rockfall, AttemptCondition::Insects, AttemptCondition::Wet}) {
+                AttemptCondition::Rockfall, AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
             ClimbSimulation climb;
             climb.Restart(condition);
             assert(climb.State().condition == condition);
