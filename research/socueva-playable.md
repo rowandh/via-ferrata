@@ -31,12 +31,12 @@ Alto Miera documents rappel lines for retreat. The Pyrenaica account places a re
 
 The direct route covers 520 m from the first approach to the Buzulucueva path
 with 220 m of net gain. Its 690 moves include 24 sideways reaches. The 197
-playable staples and 93 cable anchors are fitted to the limestone and walking
+playable staples and 94 cable anchors are fitted to the limestone and walking
 surfaces. At consecutive steel holds the grip centres are 41–99 cm apart.
 One stretch has 5.78 m between steel grips and seven intermediate natural
 placements. These are dimensions of the game adaptation. The positions of
 the actual staples are estimated from photographs and the published route
-sequence. The left branch at the fork shows the first 7 m heading towards K4.
+sequence. The left branch at the fork shows the initial 2.3 m heading towards K4.
 
 The K5 wall has loaded overhangs separated by usable rock footholds. Grass
 connections support held walking input and relax the climber’s hands. The

@@ -11,6 +11,8 @@
 
 namespace vf::socueva {
 
+inline constexpr Vec3 MeadowCrest{-7723, 1910, 11460};
+
 // Section centimetres in the IGN east, south and up frame.
 enum WallId { FirstWall, SecondWall, LastWall };
 enum class Phase { Approach, SharedClimb, Fork, K5, Traverse, Meadow, SecondClimb, RightExit, UpperGrass, LastClimb, FinishTrail };
@@ -442,6 +444,9 @@ inline void FitAnchors(Layout& layout) {
             || (run >= spacing && p.gripLoad < 1.4 && !IsWetReachSpan(layout, i))) {
             layout.anchors.push_back(AnchorAt(p, i));
             run = 0;
+        } else if (p.phase == Phase::Meadow && Length(Difference(FootOf(p), MeadowCrest)) < 0.01) {
+            // A short crest needs its own support to keep the wire above the grass.
+            layout.anchors.push_back(AnchorAt(p, i));
         }
     }
     for (std::size_t i = 1; i < layout.anchors.size(); ++i)
@@ -533,7 +538,7 @@ inline const Layout& RouteLayout() {
             {-5355, -107, 9497}, {-5550, -63, 9741}, {-5800, -7, 10057}, {-6050, 50, 10341},
             {-6267, 167, 10521}, {-6483, 283, 10657}, {-6700, 400, 10835}, {-6883, 613, 10964},
             {-7067, 827, 11098}, {-7250, 1040, 11242}, {-7380, 1260, 11313}, {-7510, 1480, 11385},
-            {-7640, 1700, 11445}, {-7723, 1910, 11460}, {-7754, 1988, 11448}, {-7807, 2120, 11367},
+            {-7640, 1700, 11445}, MeadowCrest, {-7754, 1988, 11448}, {-7807, 2120, 11367},
             {-7890, 2330, 11271}, {-8018, 2598, 11260}, {-8061, 2749, 11210}, {-8145, 2865, 11327}
         });
 
@@ -626,15 +631,15 @@ inline int WetReachTestRow() { return RouteLayout().wetReach; }
 inline int FinishRow() { return static_cast<int>(RouteLayout().rows.size()) - 1; }
 
 // Only the documented left departure is shown here. The playable route takes the direct K5 wall.
-inline const std::array<Anchor, 4>& AlternateAnchors() {
+inline const std::array<Anchor, 3>& AlternateAnchors() {
     static const auto alternate = [] {
         const Layout& layout = RouteLayout();
         const int fork = ForkRow();
         const Vec3 grip = GripCenter(fork);
         const double u = DotXY(grip, Faces()[FirstWall].right);
-        std::array<Anchor, 4> anchors;
-        constexpr double distances[] = {25, 176, 407, 656};
-        constexpr double rise[] = {-17, 3, 94, 202};
+        std::array<Anchor, 3> anchors;
+        constexpr double distances[] = {25, 93, 130};
+        constexpr double rise[] = {-17, 21, 158};
         for (std::size_t i = 0; i < anchors.size(); ++i) {
             const double across = u - distances[i], z = grip.z + rise[i];
             anchors[i] = {fork, SurfaceAt(FirstWall, across, z, 32.0), SurfaceAt(FirstWall, across, z, -8.0)};
@@ -650,8 +655,8 @@ inline const std::array<Staple, 2>& AlternateStaples() {
         const Vec3 grip = GripCenter(ForkRow());
         const double u = DotXY(grip, Faces()[FirstWall].right);
         return std::array<Staple, 2>{
-            FitStaple(FirstWall, u - 155, grip.z - 58, 29),
-            FitStaple(FirstWall, u - 409, grip.z + 32, 31)
+            FitStaple(FirstWall, u - 78, grip.z - 24, 29),
+            FitStaple(FirstWall, u - 113, grip.z + 110, 31)
         };
     }();
     return alternate;
