@@ -485,7 +485,12 @@ void AFerrataPawn::AbortClipTransfer()
 {
     const int32 Hand = ClipTransfer.Hand;
     if (Hand != INDEX_NONE && ClipTransfer.Phase == EClipPhase::Carry && Climb.State().clips[Hand] < 0)
-        Lanyards[Hand].ReleaseHook(GetClipWorldPose(Hand), GetHarnessPin(Hand), ClipTransfer.EyeVelocity);
+    {
+        const bool bDetached = Environment && !ClipTransfer.bAttaching;
+        Lanyards[Hand].ReleaseHook(GetClipWorldPose(Hand), GetHarnessPin(Hand), ClipTransfer.EyeVelocity,
+            bDetached ? Environment->GetCableSpan(ClipTransfer.Span - 1) : nullptr,
+            bDetached ? Environment->GetCableSpan(ClipTransfer.Span + 1) : nullptr);
+    }
     ClipTransfer = {};
 }
 void AFerrataPawn::Brace() { if(Screen==EFerrataScreen::Climbing) Climb.Brace(); }
@@ -1379,7 +1384,8 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
             return StepLiveHook(0);
         }
         if (Action.bAttaching) Lanyards[Hand].AdoptCableSeat(Pose, Span, CableAlpha, Pin);
-        else Lanyards[Hand].ReleaseHook(Pose, Pin, Action.EyeVelocity);
+        else Lanyards[Hand].ReleaseHook(Pose, Pin, Action.EyeVelocity,
+            Environment->GetCableSpan(Action.Span - 1), Environment->GetCableSpan(Action.Span + 1));
         Action.ReleaseContact = Spine(Pose);
         Action.Phase = EClipPhase::Return;
         Action.Time = 0;

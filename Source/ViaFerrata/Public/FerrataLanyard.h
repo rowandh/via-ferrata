@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include <array>
 
 struct FFerrataCableSpan;
 
@@ -17,7 +18,8 @@ public:
                         const FFerrataCableSpan* Span, bool bFalling, const FFerrataLanyard* Adjacent = nullptr);
     void AdoptCableSeat(const FTransform& Seated, const FFerrataCableSpan* Span, double Alpha, const FVector& Harness);
     void ReleaseHook(const FTransform& RenderedHook, const FVector& Harness,
-                     const FVector& EyeVelocity = FVector::ZeroVector);
+                     const FVector& EyeVelocity = FVector::ZeroVector,
+                     const FFerrataCableSpan* PreviousSpan = nullptr, const FFerrataCableSpan* NextSpan = nullptr);
     void StepRope(float DeltaSeconds, const FVector& Harness, const FTransform& RenderedHook,
                   bool bLoaded, TArray<FVector>& Points);
 
@@ -34,9 +36,10 @@ private:
     void ResolveReleasedWireContact(const FTransform& Before);
 
     const FFerrataCableSpan* ActiveSpan = nullptr;
-    const FFerrataCableSpan* ReleasedSpan = nullptr;
+    std::array<const FFerrataCableSpan*, 3> ReleasedSpans{};
     FTransform Hook = FTransform::Identity;
     FVector LastHarness = FVector::ZeroVector;
+    FVector BodyForward = FVector::ForwardVector;
     FVector AngularVelocity = FVector::ZeroVector;
     FVector AttachedEyeVelocity = FVector::ZeroVector;
     double CableAlpha = -1;

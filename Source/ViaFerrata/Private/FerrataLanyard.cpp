@@ -16,10 +16,10 @@ double SimulatedTime(float Elapsed)
     return FMath::IsFinite(Elapsed) ? FMath::Clamp(static_cast<double>(Elapsed), 0.0, 0.125) : 0.0;
 }
 
-FQuat FreeOrientation(const FVector& Harness, const FVector& Eye)
+FQuat FreeOrientation(const FVector& Harness, const FVector& Eye, const FVector& Forward)
 {
     const FVector Hanging = (Eye - Harness).GetSafeNormal(SMALL_NUMBER, -FVector::UpVector);
-    return FRotationMatrix::MakeFromZX(Hanging, FVector::ForwardVector).ToQuat();
+    return FRotationMatrix::MakeFromZX(Hanging, Forward).ToQuat();
 }
 
 struct FCableContactPath
@@ -98,16 +98,19 @@ FQuat SwingStep(FVector& AngularVelocity, const FVector& Lever, const FVector& A
     return Speed > SMALL_NUMBER ? FQuat(AngularVelocity / Speed, Speed * Dt) : FQuat::Identity;
 }
 
-void FreeContact(double& Position, double& Velocity, double Min, double Max, double PinSpeed, double CorrectionLimit)
+void FreeContact(FVector& Offset, FVector& RelativeVelocity, const FVector& Axis,
+                 double Min, double Max, double CorrectionLimit)
 {
+    const double Position = FVector::DotProduct(Offset, Axis);
     if (Position < Min || Position > Max)
     {
         const double Correction = FMath::Clamp(Position, Min, Max) - Position;
         // If the hand releases the clip outside its hanging envelope, resolve
         // that initial offset over time. Ordinary impacts remove normal speed.
-        Position += FMath::Clamp(Correction, -CorrectionLimit, CorrectionLimit);
-        if ((Velocity - PinSpeed) * Correction < 0.0)
-            Velocity = PinSpeed;
+        Offset += Axis * FMath::Clamp(Correction, -CorrectionLimit, CorrectionLimit);
+        const double NormalSpeed = FVector::DotProduct(RelativeVelocity, Axis);
+        if (NormalSpeed * Correction < 0.0)
+            RelativeVelocity -= Axis * NormalSpeed;
     }
 }
 }
@@ -120,8 +123,9 @@ FVector FFerrataLanyard::HookEye()
 void FFerrataLanyard::Reset()
 {
     ActiveSpan = nullptr;
-    ReleasedSpan = nullptr;
+    ReleasedSpans = {};
     Hook = FTransform::Identity;
+    BodyForward = FVector::ForwardVector;
     bHookInitialized = bFreeInitialized = bRopeInitialized = false;
     CableAlpha = CableDistance = -1;
     CableSpeed = 0.0;
@@ -137,7 +141,7 @@ void FFerrataLanyard::AdoptCableSeat(const FTransform& Seated, const FFerrataCab
     if (!Span) return;
     Hook = Seated;
     ActiveSpan = Span;
-    ReleasedSpan = nullptr;
+    ReleasedSpans = {};
     CableAlpha = FMath::Clamp(Alpha, 0.0, 1.0);
     CableDistance = FCableContactPath(*Span).ToDistance(CableAlpha);
     CableSpeed = 0.0;
@@ -150,7 +154,8 @@ void FFerrataLanyard::AdoptCableSeat(const FTransform& Seated, const FFerrataCab
     bFreeInitialized = false;
 }
 
-void FFerrataLanyard::ReleaseHook(const FTransform& RenderedHook, const FVector& Harness, const FVector& EyeVelocity)
+void FFerrataLanyard::ReleaseHook(const FTransform& RenderedHook, const FVector& Harness, const FVector& EyeVelocity,
+                                 const FFerrataCableSpan* PreviousSpan, const FFerrataCableSpan* NextSpan)
 {
     Hook = RenderedHook;
     FreeEye = RenderedHook.TransformPosition(HookEye());
@@ -161,7 +166,7 @@ void FFerrataLanyard::ReleaseHook(const FTransform& RenderedHook, const FVector&
     LastHarness = Harness;
     bHookInitialized = true;
     bFreeInitialized = true;
-    if (ActiveSpan) ReleasedSpan = ActiveSpan;
+    if (ActiveSpan) ReleasedSpans = {ActiveSpan, PreviousSpan, NextSpan};
     ActiveSpan = nullptr;
     CableAlpha = CableDistance = -1;
     CableSpeed = 0.0;
@@ -184,7 +189,8 @@ void FFerrataLanyard::SetSeatedPose(const FFerrataCableSpan& Span, double Load, 
     if (Radial.IsNearlyZero()) Radial = PreviousRadial;
     if (Radial.IsNearlyZero())
     {
-        const FVector Fallback = FMath::Abs(Axis.X) < 0.9 ? FVector::ForwardVector : FVector::UpVector;
+        const FVector Fallback = FMath::Abs(FVector::DotProduct(Axis, BodyForward)) < 0.9
+            ? BodyForward : FVector::UpVector;
         Radial = FVector::VectorPlaneProject(Fallback, Axis).GetSafeNormal();
     }
     if (bKeepOrientation && !PreviousRadial.IsNearlyZero())
@@ -198,7 +204,8 @@ void FFerrataLanyard::SetSeatedPose(const FFerrataCableSpan& Span, double Load, 
     }
     const FVector Up = Axis * Along + Radial * Across;
     FVector Normal = (Axis - Up * Along).GetSafeNormal();
-    if (FVector::DotProduct(Normal, Hook.GetUnitAxis(EAxis::X)) < 0)
+    const FVector NormalReference = bHookInitialized ? Hook.GetUnitAxis(EAxis::X) : BodyForward;
+    if (FVector::DotProduct(Normal, NormalReference) < 0)
         Normal = -Normal;
     const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, Normal).ToQuat();
     LocalCablePoint = FerrataCarabiner::SeatPoint(Across, Span.RadiusCm);
@@ -218,11 +225,13 @@ void FFerrataLanyard::StepFree(double Dt, const FVector& Pin, const FVector& Pin
     // free-air envelope, with contact impulses at the torso and wall limits.
     FreeAge = FMath::Min(FreeAge + Dt, 0.18);
     const double Correction = 190.0 * Dt * FMath::SmoothStep(0.0, 0.18, FreeAge);
-    FreeContact(FreeEye.X, FreeVelocity.X, Pin.X - 2.0, Pin.X + 9.0, PinVelocity.X, Correction);
-    const double MinY = SideSign < 0.0 ? Pin.Y - FreeReach : Pin.Y + 1.5;
-    const double MaxY = SideSign < 0.0 ? Pin.Y - 1.5 : Pin.Y + FreeReach;
-    FreeContact(FreeEye.Y, FreeVelocity.Y, MinY, MaxY, PinVelocity.Y, Correction);
-    const FVector FromPin = FreeEye - Pin;
+    const FVector Outside = FVector::CrossProduct(FVector::UpVector, BodyForward) * SideSign;
+    FVector FromPin = FreeEye - Pin;
+    FVector RelativeVelocity = FreeVelocity - PinVelocity;
+    FreeContact(FromPin, RelativeVelocity, BodyForward, -2.0, 9.0, Correction);
+    FreeContact(FromPin, RelativeVelocity, Outside, 1.5, FreeReach, Correction);
+    FreeEye = Pin + FromPin;
+    FreeVelocity = PinVelocity + RelativeVelocity;
     const double Chord = FromPin.Size();
     if (Chord > FreeReach)
     {
@@ -236,30 +245,33 @@ void FFerrataLanyard::StepFree(double Dt, const FVector& Pin, const FVector& Pin
     // catch or a hip shift changes the torque on the hanging mass.
     const FVector EffectiveGravity = DownwardAcceleration
         - ((FreeVelocity - PreviousVelocity) / Dt).GetClampedToMaxSize(2500.0);
-    const FVector Bias(9.0, SideSign * 30.0, 0.0);
+    const FVector Bias = BodyForward * 9.0 + Outside * 30.0;
     const FQuat Swing = SwingStep(AngularVelocity, Hook.GetUnitAxis(EAxis::Z), EffectiveGravity + Bias, 5.8, 8.0, Dt);
     const FQuat Rotation = (Swing * Hook.GetRotation()).GetNormalized();
     Hook = FTransform(Rotation, FreeEye - Rotation.RotateVector(HookEye()));
-    if (ReleasedSpan) ResolveReleasedWireContact(Before);
+    if (ReleasedSpans[0]) ResolveReleasedWireContact(Before);
 }
 
 void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
 {
-    const FFerrataCableSpan& Wire = *ReleasedSpan;
     constexpr int32 Pieces = FFerrataCableSpan::Pieces;
-    struct FWirePiece { FVector Start, End; };
-    FWirePiece Nearby[Pieces];
+    struct FWirePiece { FVector Start, End; double Radius; };
+    FWirePiece Nearby[3 * Pieces];
     int32 Count = 0;
-    FVector Start = Wire.Start;
-    const double ApproachRadius = FerrataCarabiner::BodyHalfHeight + FerrataCarabiner::SleeveRadius + Wire.RadiusCm + 0.15;
-    for (int32 Piece = 0; Piece < Pieces; ++Piece)
+    for (const FFerrataCableSpan* Wire : ReleasedSpans)
     {
-        const FVector End = Wire.Sample(static_cast<double>(Piece + 1) / Pieces);
-        FVector OnSweep, OnWire;
-        FMath::SegmentDistToSegmentSafe(Before.GetLocation(), Hook.GetLocation(), Start, End, OnSweep, OnWire);
-        if (FVector::DistSquared(OnSweep, OnWire) < ApproachRadius * ApproachRadius)
-            Nearby[Count++] = {Start, End};
-        Start = End;
+        if (!Wire) continue;
+        FVector Start = Wire->Start;
+        const double ApproachRadius = FerrataCarabiner::BodyHalfHeight + FerrataCarabiner::SleeveRadius + Wire->RadiusCm + 0.15;
+        for (int32 Piece = 0; Piece < Pieces; ++Piece)
+        {
+            const FVector End = Wire->Sample(static_cast<double>(Piece + 1) / Pieces);
+            FVector OnSweep, OnWire;
+            FMath::SegmentDistToSegmentSafe(Before.GetLocation(), Hook.GetLocation(), Start, End, OnSweep, OnWire);
+            if (FVector::DistSquared(OnSweep, OnWire) < ApproachRadius * ApproachRadius)
+                Nearby[Count++] = {Start, End, Wire->RadiusCm};
+            Start = End;
+        }
     }
     if (Count == 0) return;
 
@@ -273,7 +285,7 @@ void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
     const auto Obstructed = [&](const FTransform& Pose) {
         const FFerrataClipPassagePose ClosedClip{Pose, 0.0, true, false};
         for (int32 I = 0; I < Count; ++I)
-            if (FerrataCarabiner::MeasureWireGap(ClosedClip, Nearby[I].Start, Nearby[I].End, Wire.RadiusCm) < 0.015)
+            if (FerrataCarabiner::MeasureWireGap(ClosedClip, Nearby[I].Start, Nearby[I].End, Nearby[I].Radius) < 0.015)
                 return true;
         return false;
     };
@@ -305,7 +317,7 @@ void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
         {
             FVector Direction;
             const double Distance = FerrataCarabiner::MeasureWireGap(ClosedClip, Nearby[I].Start, Nearby[I].End,
-                Wire.RadiusCm, &Direction);
+                Nearby[I].Radius, &Direction);
             if (Distance < Gap)
             {
                 Gap = Distance;
@@ -320,7 +332,7 @@ void FFerrataLanyard::ResolveReleasedWireContact(const FTransform& Before)
         // whole pose at first contact would make the ring stick to the wire.
         const FVector Unblocked = Remaining - Normal * FMath::Min(0.0, FVector::DotProduct(Remaining, Normal));
         const FVector Around = FVector::CrossProduct(WireAxis, Normal);
-        const double Outside = FVector::DotProduct(Around, -FVector::ForwardVector);
+        const double Outside = FVector::DotProduct(Around, -BodyForward);
         const FVector Bias = FMath::Sign(Outside) * 0.08 * Around + 0.035 * Normal;
         for (double Fraction : {1.0, 0.5, 0.25})
         {
@@ -341,6 +353,9 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
     const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Time / MaxSubstep));
     const double Dt = Time / Steps;
     const double SideSign = Side == 0 ? -1.0 : 1.0;
+    // The pins are on either side of the harness and rotate with the torso.
+    const FVector HipRight = (Harness - HarnessCenter) * SideSign;
+    BodyForward = FVector::CrossProduct(HipRight, FVector::UpVector).GetSafeNormal(SMALL_NUMBER, BodyForward);
     if (!bHookInitialized) LastHarness = Harness;
     const FVector PinVelocity = Time > SMALL_NUMBER
         ? ((Harness - LastHarness) / Time).GetClampedToMaxSize(650.0) : FVector::ZeroVector;
@@ -349,13 +364,14 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         if (ActiveSpan) ReleaseHook(Hook, LastHarness, AttachedEyeVelocity);
         if (!bFreeInitialized)
         {
-            const FVector RestRay = FVector(4.0, SideSign * 6.0, -40.0).GetSafeNormal();
+            const FVector Outside = FVector::CrossProduct(FVector::UpVector, BodyForward) * SideSign;
+            const FVector RestRay = (BodyForward * 4.0 + Outside * 6.0 - FVector::UpVector * 40.0).GetSafeNormal();
             FreeEye = Harness + RestRay * FreeLengthCm;
             FreeVelocity = FVector::ZeroVector;
             FreeReach = FreeLengthCm;
             FreeAge = 0.18;
             AngularVelocity = FVector::ZeroVector;
-            const FQuat Rotation = FreeOrientation(Harness, FreeEye);
+            const FQuat Rotation = FreeOrientation(Harness, FreeEye, BodyForward);
             Hook = FTransform(Rotation, FreeEye - Rotation.RotateVector(HookEye()));
             bFreeInitialized = true;
         }
@@ -386,7 +402,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         CableAlpha = Path.ToAlpha(CableDistance);
         CableSpeed = 0.0;
         AngularVelocity = AttachedEyeVelocity = FVector::ZeroVector;
-        SwingLift = (FVector::UpVector + FVector::ForwardVector * 0.18).GetSafeNormal();
+        SwingLift = (FVector::UpVector + BodyForward * 0.18).GetSafeNormal();
         SetSeatedPose(*Span, 0.0, 0.0, bFalling, false);
     }
     const FVector InitialEye = Hook.TransformPosition(HookEye());
@@ -415,7 +431,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
 
         // The small sideways reaction against the cable keeps the unloaded
         // basket facing consistently when gravity is parallel to that span.
-        const FVector Reaction = -FVector::ForwardVector * 125.0;
+        const FVector Reaction = -BodyForward * 125.0;
         const FQuat Swing = SwingStep(AngularVelocity, -SwingLift,
             DownwardAcceleration + Reaction + 0.64 * Pull, 7.7, 13.0, Dt);
         SwingLift = Swing.RotateVector(SwingLift).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
@@ -425,7 +441,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
     if (Time > SMALL_NUMBER) AttachedEyeVelocity = (Hook.TransformPosition(HookEye()) - InitialEye) / Time;
     LastHarness = Harness;
     ActiveSpan = Span;
-    ReleasedSpan = nullptr;
+    ReleasedSpans = {};
     bHookInitialized = true;
     bFreeInitialized = false;
     return Hook;
@@ -447,8 +463,8 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
         LastRopeHarness = Harness;
         LastRopeEye = Eye;
         RopeTargetLength = Target;
-        const FVector Axis = (Eye - Harness).GetSafeNormal(SMALL_NUMBER, FVector::ForwardVector);
-        const FVector Bow = FVector::VectorPlaneProject(-FVector::UpVector, Axis).GetSafeNormal(SMALL_NUMBER, -FVector::ForwardVector);
+        const FVector Axis = (Eye - Harness).GetSafeNormal(SMALL_NUMBER, BodyForward);
+        const FVector Bow = FVector::VectorPlaneProject(-FVector::UpVector, Axis).GetSafeNormal(SMALL_NUMBER, -BodyForward);
         const double Depth = FMath::Sqrt(FMath::Max(0.0, Target * Target - Chord * Chord)) * 0.30;
         for (int32 I = 0; I < RopePointCount; ++I)
         {
@@ -470,7 +486,7 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
         RopeTargetLength = FMath::Clamp(FMath::Lerp(RopeTargetLength, Target, 1.0 - FMath::Exp(-20.0 * Dt)),
                                          SpanLength + 0.10, SpanLength + (bLoaded ? 1.0 : 18.0));
         const double Link = RopeTargetLength / Last;
-        const double MaxX = FMath::Max(Pin.X, End.X) + 1.0;
+        const double MaxForward = FMath::Max(0.0, FVector::DotProduct(End - Pin, BodyForward)) + 1.0;
         FVector Before[RopePointCount];
         RopePoints[0] = Pin;
         RopePoints[Last] = End;
@@ -495,7 +511,10 @@ void FFerrataLanyard::StepRope(float DeltaSeconds, const FVector& Harness, const
                 if (I + 1 < Last) RopePoints[I + 1] -= Repair * (I == 0 ? 1.0 : 0.5);
             }
             for (int32 I = 1; I < Last; ++I)
-                RopePoints[I].X = FMath::Min(RopePoints[I].X, MaxX);
+            {
+                const double Excess = FVector::DotProduct(RopePoints[I] - Pin, BodyForward) - MaxForward;
+                RopePoints[I] -= BodyForward * FMath::Max(0.0, Excess);
+            }
         }
         FVector Edges[Last];
         double ArcLength = 0;
