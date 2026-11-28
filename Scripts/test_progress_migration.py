@@ -234,7 +234,7 @@ def main():
         config = {"fixture": str(fixture), "case": name, "seeds": seeds,
                   "expected": expected, "playtest": playtest, "ascent": ascent}
         if ascent:
-            config["later_best_seconds"] = {1: 83.75, 2: 221.25, 3: 1065.5, 4: 745.5}
+            config["later_best_seconds"] = {1: 83.75, 2: 221.25, 3: 1065.5, 4: 745.5, 5: 193.25}
         (fixture / "progress-fixture.json").write_text(json.dumps(config, indent=2))
     print(f"Prepared isolated fixtures: {session}", flush=True)
     if not args.run:

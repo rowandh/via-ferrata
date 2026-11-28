@@ -23,6 +23,7 @@ namespace FerrataCourses
     inline constexpr int32 Sorrosal = 2;
     inline constexpr int32 Valdeon = 3;
     inline constexpr int32 Socueva = 4;
+    inline constexpr int32 Penarruscos = 5;
     inline constexpr int32 Count = 6;
 
     VIAFERRATA_API const FFerrataCourse& Get(int32 CourseIndex);

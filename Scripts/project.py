@@ -290,7 +290,9 @@ def preview_pandillo(engine):
 def play(engine, scenario=None):
     local_maps = {"sorrosal-section": "Sorrosal", "valdeon-preview": "Valdeon",
                   "valdeon-falls": "Valdeon", "valdeon-section": "Valdeon", "socueva-unlock": "Valdeon",
-                  "socueva-preview": "Socueva", "socueva-wet": "Socueva", "socueva-section": "Socueva"}
+                  "socueva-preview": "Socueva", "socueva-wet": "Socueva", "socueva-section": "Socueva",
+                  "penarruscos-unlock": "Socueva", "penarruscos-preview": "Penarruscos",
+                  "penarruscos-section": "Penarruscos", "penarruscos-wet": "Penarruscos"}
     map_name = local_maps.get(scenario, "Camaleno")
     require_map(map_name)
     logs = ROOT / "Saved/Logs"
@@ -310,7 +312,7 @@ def play(engine, scenario=None):
             png.replace(previous / png.name)
         command += ["-VFAutoPlay=" + scenario, "-unattended", "-ExecCmds=r.SetRes 1920x1080w"]
         full_route = scenario in {"valdeon-section", "socueva-unlock", "socueva-section", "socueva-wet"}
-        run(command, timeout=1350 if full_route else 600)
+        run(command, timeout=1800 if scenario == "penarruscos-unlock" else 1350 if full_route else 600)
         if not result.is_file():
             raise RuntimeError(f"No native playtest report: {result}")
         report = json.loads(result.read_bytes())
@@ -339,7 +341,8 @@ def main():
                                                "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo",
                                                "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview",
                                                "valdeon-falls", "valdeon-section", "socueva-unlock", "socueva-preview",
-                                               "socueva-wet", "socueva-section"], default="ascent")
+                                               "socueva-wet", "socueva-section", "penarruscos-unlock", "penarruscos-preview",
+                                               "penarruscos-section", "penarruscos-wet"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()
@@ -363,6 +366,7 @@ def main():
         require_map("Sorrosal")
         require_map("Valdeon")
         require_map("Socueva")
+        require_map("Penarruscos")
         archive = args.archive_dir.expanduser().resolve()
         run(["/bin/bash", engine / "Engine/Build/BatchFiles/RunUAT.sh", "BuildCookRun",
              "-project=" + str(PROJECT), "-noP4", "-platform=Mac", "-clientconfig=Development",

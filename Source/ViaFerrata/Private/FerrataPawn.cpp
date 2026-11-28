@@ -8,6 +8,8 @@
 #include "FerrataScannedCliff.h"
 #include "FerrataSocueva.h"
 #include "FerrataSocuevaLayout.h"
+#include "FerrataPenarruscos.h"
+#include "FerrataPenarruscosLayout.h"
 #include "FerrataSorrosal.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataSorrosalWater.h"
@@ -53,7 +55,8 @@ vf::AttemptCondition ConditionForAttempt(int32 Course)
         if (Course == FerrataCourses::Sorrosal && (Scenario.Equals(TEXT("sorrosal"), ESearchCase::IgnoreCase)
             || Scenario.Equals(TEXT("valdeon"), ESearchCase::IgnoreCase))) return Condition::Wind;
         if ((Course == FerrataCourses::Valdeon && Scenario.Equals(TEXT("valdeon-falls"), ESearchCase::IgnoreCase))
-            || (Course == FerrataCourses::Socueva && Scenario.Equals(TEXT("socueva-wet"), ESearchCase::IgnoreCase)))
+            || (Course == FerrataCourses::Socueva && Scenario.Equals(TEXT("socueva-wet"), ESearchCase::IgnoreCase))
+            || (Course == FerrataCourses::Penarruscos && Scenario.Equals(TEXT("penarruscos-wet"), ESearchCase::IgnoreCase)))
             return Condition::Wet;
         return Condition::Calm;
     }
@@ -252,6 +255,10 @@ bool AFerrataPawn::BuildCourse()
         case FerrataCourses::Socueva:
             Course = FerrataSocueva::MakeCourse();
             SectionToGeography = FerrataSocueva::SectionToGeography();
+            break;
+        case FerrataCourses::Penarruscos:
+            Course = FerrataPenarruscos::MakeCourse();
+            SectionToGeography = FerrataPenarruscos::SectionToGeography();
             break;
         default:
             return false;
@@ -642,6 +649,7 @@ FQuat AFerrataPawn::FacingAt(int32 Row) const
 {
     if (ActiveCourse == FerrataCourses::Valdeon) return ToUnrealVector(vf::valdeon::Forward(Row)).ToOrientationQuat();
     if (ActiveCourse == FerrataCourses::Socueva) return ToUnrealVector(vf::socueva::Forward(Row)).ToOrientationQuat();
+    if (ActiveCourse == FerrataCourses::Penarruscos) return ToUnrealVector(vf::penarruscos::Forward(Row)).ToOrientationQuat();
     return FQuat::Identity;
 }
 
@@ -659,6 +667,8 @@ FVector AFerrataPawn::EyeForHold(const vf::Hold& Hold) const
         return ToUnrealVector(vf::valdeon::WalkingFloor(Hold.row)) + EyeToFeet - FVector(0, 0, BridgeDisplacement(Hold.row));
     if (ActiveCourse == FerrataCourses::Socueva && Climb.IsWalking(Hold.row))
         return ToUnrealVector(vf::socueva::WalkingFloor(Hold.row)) + EyeToFeet;
+    if (ActiveCourse == FerrataCourses::Penarruscos && Climb.IsWalking(Hold.row))
+        return ToUnrealVector(vf::penarruscos::WalkingFloor(Hold.row)) + EyeToFeet;
     return HoldStance(Hold) + FacingAt(Hold.row).RotateVector(ClimbingEyeOffset);
 }
 
@@ -716,13 +726,12 @@ FRotator AFerrataPawn::RouteView(float* RequiredFov) const
         const FVector Forward = Climb.IsWalking(State.row) ? FacingAt(State.row).GetForwardVector()
             : ToUnrealVector(vf::sorrosal::WalkForward(State.row));
         double Pitch = -8.0;
-        if (ActiveCourse == FerrataCourses::Socueva)
+        if (ActiveCourse == FerrataCourses::Socueva || ActiveCourse == FerrataCourses::Penarruscos)
         {
             const int32 Ahead = FMath::Min(State.row + 4, Climb.FinishPoint());
             if (Climb.IsWalking(Ahead))
             {
-                const FVector Rise = ToUnrealVector(vf::socueva::WalkingFloor(Ahead))
-                    - ToUnrealVector(vf::socueva::WalkingFloor(State.row));
+                const FVector Rise = EyeForHold(*Climb.GetHold(Ahead)) - EyeForHold(*Climb.GetHold(State.row));
                 Pitch = FMath::Clamp(Rise.Rotation().Pitch * 0.82 - 9.0, -22.0, 16.0);
             }
         }
@@ -865,6 +874,9 @@ FRotator AFerrataPawn::VistaView() const
             return (ToUnrealVector(vf::socueva::AlternateAnchors()[1].cable) - CameraPosition).Rotation();
         return Row < vf::socueva::ForkRow() ? FRotator(-4, 35, 0) : FRotator(-6, 26, 0);
     }
+    if (ActiveCourse == FerrataCourses::Penarruscos)
+        return Climb.State().row >= vf::penarruscos::SaddleRow()
+            ? FRotator(-10, 23, 0) : FRotator(-32, 49, 0);
     return FRotator(13, -110, 0);
 }
 void AFerrataPawn::LookVertical(float Value)

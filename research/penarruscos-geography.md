@@ -41,7 +41,7 @@ The official grid puts the site in MTN25 `0056-2` (Panes). The provisional 0.5 m
 
 Credit derived work with `Obra derivada de` and `PNOA 2023 CC-BY 4.0 scne.es`, `MDT05-cob1 2008-2015 CC-BY 4.0 scne.es` and `MDT25-cob1 2008-2015 CC-BY 4.0 scne.es`. Retain attribution for the OSM comparison geometry. The route photographs are visual references for independently authored climbing geometry. [IGN licence](https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf) · [SCNE credits](https://www.scne.es/tablaProductos.php) · [OpenStreetMap copyright](https://www.openstreetmap.org/copyright)
 
-## Native terrain draft
+## Terrain and fitted features
 
 Run `.venv-geography/bin/python Scripts/prepare_penarruscos.py` with the pinned
 files to regenerate the 769 × 692 mesh and verification report under
@@ -52,6 +52,6 @@ All six reference nodes reproduce the source within 0.32 mm.
 
 A candidate lookout 2.5 m east and 0.5 m south of the provisional shoulder
 clears the river bend, village, El Milar and Santa Catalina sightlines by at
-least 0.369 m in the ground-only model. This fit supplies the terrain for the
-authored K6 course. The cliff, river and route hardware still need native
-geometry and gameplay verification.
+least 0.369 m in the initial ground-only model. The production 936 × 996 grid
+adds exact paired river-bank conformance. The cliff, village, woodland and river
+are fitted to its rendered triangles. [Paired Deva terrain and channel](penarruscos-deva.json) · [Playable line](penarruscos-playable.md)

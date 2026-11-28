@@ -5,6 +5,8 @@
 #include "FerrataEnvironment.h"
 #include "FerrataHarness.h"
 #include "FerrataPandilloLayout.h"
+#include "FerrataPenarruscosLayout.h"
+#include "FerrataCoordinates.h"
 #include "FerrataProgress.h"
 #include "FerrataScannedCliff.h"
 #include "FerrataSocuevaLayout.h"
@@ -190,7 +192,8 @@ void AFerrataPlaytest::BeginPlay()
         || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section") || Scenario == TEXT("valdeon")
         || Scenario == TEXT("valdeon-preview") || Scenario == TEXT("valdeon-falls") || Scenario == TEXT("valdeon-section")
         || Scenario == TEXT("socueva-unlock") || Scenario == TEXT("socueva-preview") || Scenario == TEXT("socueva-wet")
-        || Scenario == TEXT("socueva-section");
+        || Scenario == TEXT("socueva-section") || Scenario == TEXT("penarruscos-unlock")
+        || Scenario == TEXT("penarruscos-preview") || Scenario == TEXT("penarruscos-section") || Scenario == TEXT("penarruscos-wet");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
@@ -241,10 +244,10 @@ void AFerrataPlaytest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
 {
-    if (Pawn->GetActiveCourse() == FerrataCourses::Socueva)
+    if (Pawn->GetActiveCourse() >= FerrataCourses::Socueva)
     {
-        const FKey Key = SendSocuevaInput(Command);
-        if (!Key.IsValid()) { Finish(false, TEXT("Socueva could not send a configured player input.")); return; }
+        const FKey Key = SendReplayInput(Command);
+        if (!Key.IsValid()) { Finish(false, TEXT("Could not send a configured player input.")); return; }
         Record(Name);
         Actions.Last()->AsObject()->SetStringField(TEXT("key"), Key.GetFName().ToString());
     }
@@ -256,12 +259,12 @@ void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
     NextActionAt = Now + 0.65;
 }
 
-FKey AFerrataPlaytest::SendSocuevaInput(void (AFerrataPawn::*Command)())
+FKey AFerrataPlaytest::SendReplayInput(void (AFerrataPawn::*Command)())
 {
     APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
     if (!Controller || !Controller->PlayerInput || !Pawn->InputComponent) return {};
-    if (!SocuevaReplayInput)
-        SocuevaReplayInput = NewObject<UPlayerInput>(Controller, Controller->PlayerInput->GetClass(), NAME_None, RF_Transient);
+    if (!ReplayPlayerInput)
+        ReplayPlayerInput = NewObject<UPlayerInput>(Controller, Controller->PlayerInput->GetClass(), NAME_None, RF_Transient);
 
     struct FButton
     {
@@ -287,12 +290,12 @@ FKey AFerrataPlaytest::SendSocuevaInput(void (AFerrataPawn::*Command)())
     for (const FButton& Button : Buttons)
     {
         if (Button.Action != Command) continue;
-        const FKey& Key = Scenario == TEXT("socueva-wet") ? Button.Gamepad : Button.Keyboard;
+        const FKey& Key = Scenario == TEXT("socueva-wet") || Scenario == TEXT("penarruscos-wet") ? Button.Gamepad : Button.Keyboard;
         const auto Send = [&](EInputEvent Event) {
             const auto Device = FInputDeviceId::CreateFromInternalId(0);
-            SocuevaReplayInput->Tick(1.0f / 60.0f);
-            SocuevaReplayInput->InputKey(FInputKeyEventArgs(nullptr, Device, Key, Event, FPlatformTime::Cycles64()));
-            SocuevaReplayInput->ProcessInputStack(Stack, 1.0f / 60.0f, false);
+            ReplayPlayerInput->Tick(1.0f / 60.0f);
+            ReplayPlayerInput->InputKey(FInputKeyEventArgs(nullptr, Device, Key, Event, FPlatformTime::Cycles64()));
+            ReplayPlayerInput->ProcessInputStack(Stack, 1.0f / 60.0f, false);
         };
         if (Command != &AFerrataPawn::EndForwardInput) Send(IE_Pressed);
         if (Command != &AFerrataPawn::BeginForwardInput) Send(IE_Released);
@@ -377,9 +380,9 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
     else PreviousMeasuredFrameAt = -1;
     const bool bSorrosalMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Sorrosal;
     const bool bValdeonMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Valdeon;
-    const bool bSocuevaMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Socueva;
+    const bool bLateCourse = Pawn && Pawn->GetActiveCourse() >= FerrataCourses::Socueva;
     const bool bFullValdeon = bValdeonMap && (Scenario == TEXT("valdeon-section") || Scenario == TEXT("socueva-unlock"));
-    if (Now > (bFullValdeon || bSocuevaMap ? 1240 : bSorrosalMap ? 300 : 180))
+    if (Now > (bFullValdeon || bLateCourse ? 1240 : bSorrosalMap ? 300 : 180))
     {
         Finish(false, TEXT("Timed out before the expected gameplay state was reached."));
         return;
@@ -447,7 +450,7 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         return;
     }
     if (Pawn && (Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
-        || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva"))))
+        || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva")) || Scenario.StartsWith(TEXT("penarruscos"))))
     {
         if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
         if (!bFinished && Now >= NextActionAt) DriveCampaign();
@@ -1890,6 +1893,11 @@ void AFerrataPlaytest::DriveCampaign()
     const auto& State = Sim.State();
     const UFerrataProgress* Progress = Pawn->Progress;
     if (!Progress) { Finish(false, TEXT("Campaign progression subsystem is missing.")); return; }
+    if (Pawn->GetActiveCourse() == FerrataCourses::Penarruscos)
+    {
+        DrivePenarruscos();
+        return;
+    }
     if (Pawn->GetActiveCourse() == FerrataCourses::Socueva)
     {
         DriveSocueva();
@@ -2544,18 +2552,19 @@ void AFerrataPlaytest::DriveValdeon()
     Navigate();
 }
 
-bool AFerrataPlaytest::CheckSocuevaStance(const TCHAR* Name)
+bool AFerrataPlaytest::CheckFittedStance(const TCHAR* Name)
 {
     const auto& Sim = Pawn->Simulation();
     const vf::Hold& Hold = *Sim.GetHold(Sim.State().row);
-    const FCollisionQueryParams Query(SCENE_QUERY_STAT(SocuevaStance), true, Pawn);
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(FittedStance), true, Pawn);
+    const bool bPenarruscos = Pawn->GetActiveCourse() == FerrataCourses::Penarruscos;
     Record(Name);
     const auto Entry = Actions.Last()->AsObject();
     bool bValid = true;
     if (Sim.IsWalking(Hold.row))
     {
-        const vf::Vec3 Floor = vf::socueva::WalkingFloor(Hold.row);
-        const FVector Foot(Floor.x, Floor.y, Floor.z);
+        const FVector Foot = ToUnrealVector(bPenarruscos ? vf::penarruscos::WalkingFloor(Hold.row)
+                                                       : vf::socueva::WalkingFloor(Hold.row));
         FHitResult Hit;
         const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Foot + FVector(0, 0, 75),
             Foot - FVector(0, 0, 75), ECC_Visibility, Query);
@@ -2573,7 +2582,8 @@ bool AFerrataPlaytest::CheckSocuevaStance(const TCHAR* Name)
         bValid = Hold.kind == vf::HoldKind::Rock || (Staple && Staple->bDrawStaple);
         for (int32 Side = 0; Side < 2; ++Side)
         {
-            const double Offset = Staple ? (Side == 0 ? -1.0 : 1.0) * Staple->GripWidthCm * 0.5 : 0.0;
+            const double Offset = Staple
+                ? (Side == 0 ? -1.0 : 1.0) * (Staple->GripWidthCm * 0.5 + (bPenarruscos ? 7.0 : 0.0)) : 0.0;
             const FVector Contact = Staple ? Staple->GripCenter + Staple->GripRotation().RotateVector(FVector(0, Offset, 0))
                 : Pawn->GripContactForHold(Hold, Side, 0.0);
             FHitResult Hit;
@@ -2586,8 +2596,24 @@ bool AFerrataPlaytest::CheckSocuevaStance(const TCHAR* Name)
                                       : Inset >= -2.0 && Inset < 14.0);
         }
     }
+    if (bPenarruscos && vf::penarruscos::HasSplitFooting(Hold.row))
+    {
+        const auto Beds = vf::penarruscos::Footings(Hold.row);
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const FVector Foot = ToUnrealVector(Beds[Side].contact);
+            FHitResult Hit;
+            const bool bHit = GetWorld()->LineTraceSingleByChannel(Hit, Foot + FVector(0, 0, 12),
+                Foot - FVector(0, 0, 12), ECC_Visibility, Query);
+            const double Error = bHit ? FMath::Abs(Hit.ImpactPoint.Z - Foot.Z) : 12.0;
+            Entry->SetNumberField(Side == 0 ? TEXT("leftFootingErrorCm") : TEXT("rightFootingErrorCm"), Error);
+            bValid &= bHit && Error < 6.0;
+        }
+        Entry->SetNumberField(TEXT("splitFootingSeparationCm"),
+            FVector::Dist(ToUnrealVector(Beds[0].contact), ToUnrealVector(Beds[1].contact)));
+    }
     Entry->SetBoolField(TEXT("geometryPassed"), bValid);
-    if (!bValid) Finish(false, FString::Printf(TEXT("Socueva foothold or rock placement failed at row %d (%s)."), Hold.row, Name));
+    if (!bValid) Finish(false, FString::Printf(TEXT("Fitted foothold or rock placement failed at row %d (%s)."), Hold.row, Name));
     return bValid;
 }
 
@@ -2598,13 +2624,16 @@ void AFerrataPlaytest::DriveSocueva()
     const auto& State = Sim.State();
     UFerrataProgress* Progress = Pawn->Progress;
     const bool bCampaign = Scenario == TEXT("socueva-unlock");
-    const bool bFull = Scenario == TEXT("socueva-section");
+    const bool bUnlocksPenarruscos = Scenario == TEXT("penarruscos-unlock");
+    const bool bFull = Scenario == TEXT("socueva-section") || bUnlocksPenarruscos;
     if (Stage == 0)
     {
         if (!bCampaign && Pawn->Screen == EFerrataScreen::Region)
         {
             if (Progress->CanEnter(FerrataCourses::Socueva))
             { Finish(false, TEXT("Socueva was available before Valdeón's completion.")); return; }
+            if (bUnlocksPenarruscos)
+                IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("unlock.json")));
             for (int32 Prior = FerrataCourses::Camaleno; Prior < FerrataCourses::Socueva; ++Prior)
                 if (!Progress->RecordCompletion(Prior, 120.0f))
                 { Finish(false, TEXT("Socueva's isolated review could not set previous completions.")); return; }
@@ -2613,6 +2642,26 @@ void AFerrataPlaytest::DriveSocueva()
         }
         if (!bCampaign && Pawn->Screen == EFerrataScreen::Courses)
         {
+            if (bUnlocksPenarruscos && !bPenarruscosLockVerified)
+            {
+                if (Pawn->SelectedCourse == FerrataCourses::Socueva)
+                {
+                    Input(TEXT("select_locked_penarruscos"), &AFerrataPawn::MoveDown);
+                    return;
+                }
+                Input(TEXT("try_locked_penarruscos"), &AFerrataPawn::Confirm);
+                if (Pawn->SelectedCourse != FerrataCourses::Penarruscos || Progress->CanEnter(FerrataCourses::Penarruscos)
+                    || Pawn->bCourseTravelPending || !Pawn->MenuMessage.Contains(TEXT("SOCUEVA")))
+                { Finish(false, TEXT("Peñarruscos must reject entry before Socueva is completed.")); return; }
+                bPenarruscosLockVerified = true;
+                Capture(TEXT("29_penarruscos_locked"));
+                return;
+            }
+            if (Pawn->SelectedCourse == FerrataCourses::Penarruscos)
+            {
+                Input(TEXT("return_to_socueva_selection"), &AFerrataPawn::MoveUp);
+                return;
+            }
             Input(TEXT("start_socueva_section"), &AFerrataPawn::Confirm);
             if (Pawn->Screen != EFerrataScreen::Climbing) Finish(false, TEXT("Socueva did not start from its menu."));
             return;
@@ -2627,7 +2676,7 @@ void AFerrataPlaytest::DriveSocueva()
         Stage = 1;
         return;
     }
-    if (Scenario == TEXT("socueva-wet")) { DriveSocuevaWet(); return; }
+    if (Scenario == TEXT("socueva-wet")) { DriveWetReach(); return; }
 
     struct FVisit { int32 Row; const TCHAR* Image; bool bVista; };
     const FVisit Visits[] = {
@@ -2640,11 +2689,36 @@ void AFerrataPlaytest::DriveSocueva()
         {Route::UpperSlopeRow(), TEXT("38_socueva_upper_slope"), true},
         {Route::FinalWallRow(), TEXT("39_socueva_final_step"), false},
     };
-    if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+    const int32 VisitCount = UE_ARRAY_COUNT(Visits);
+    if (State.phase == vf::ClimbPhase::Complete
+        && (Pawn->Screen == EFerrataScreen::Result || (bUnlocksPenarruscos && ScenarioStep > VisitCount)))
     {
         const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
-        Finish(bFull && State.falls == 0 && ScenarioStep == UE_ARRAY_COUNT(Visits) && SocuevaWalkStart != INDEX_NONE
-            && PhysicalTransferChecks.Num() - EarlierGateChecks == Expected && Progress->GetBestSeconds(FerrataCourses::Socueva) > 0,
+        const bool bCompleted = bFull && State.falls == 0 && ScenarioStep >= VisitCount && SocuevaWalkStart != INDEX_NONE
+            && PhysicalTransferChecks.Num() - EarlierGateChecks == Expected && Progress->GetBestSeconds(FerrataCourses::Socueva) > 0;
+        if (bUnlocksPenarruscos)
+        {
+            if (!bCompleted || !bPenarruscosLockVerified || Progress->GetStatus(FerrataCourses::Penarruscos) != EFerrataCourseStatus::Available)
+            { Finish(false, TEXT("Socueva's finish did not open Peñarruscos in order.")); return; }
+            switch (ScenarioStep++ - VisitCount)
+            {
+            case 0: Capture(TEXT("40_socueva_completion")); return;
+            case 1: Input(TEXT("return_to_courses_after_socueva"), &AFerrataPawn::Back); return;
+            case 2: Input(TEXT("select_unlocked_penarruscos"), &AFerrataPawn::MoveDown); return;
+            case 3: Capture(TEXT("41_penarruscos_unlocked")); return;
+            case 4:
+                if (Pawn->SelectedCourse != FerrataCourses::Penarruscos)
+                { Finish(false, TEXT("Peñarruscos selection did not retain the expected course.")); return; }
+                Record(TEXT("penarruscos_available_before_map_travel"));
+                if (!SaveCampaignCheckpoint(FerrataCourses::Penarruscos))
+                { Finish(false, TEXT("Could not save the Peñarruscos unlock checkpoint.")); return; }
+                Input(TEXT("start_unlocked_penarruscos"), &AFerrataPawn::Confirm);
+                if (!Pawn->bCourseTravelPending) Finish(false, TEXT("The unlocked Peñarruscos map did not open."));
+                return;
+            default: return;
+            }
+        }
+        Finish(bCompleted && ScenarioStep == VisitCount,
             TEXT("Socueva completed all three walls and the Buzulucueva finish with measured footing, grip load and clip transfers."));
         return;
     }
@@ -2702,7 +2776,6 @@ void AFerrataPlaytest::DriveSocueva()
         Record(TEXT("socueva_held_walk_verified"));
         Actions.Last()->AsObject()->SetNumberField(TEXT("advancedRows"), State.row - SocuevaWalkStart);
     }
-    const int32 VisitCount = UE_ARRAY_COUNT(Visits);
     if (ScenarioStep < VisitCount && State.row == Visits[ScenarioStep].Row)
     {
         const FVisit& Visit = Visits[ScenarioStep];
@@ -2716,7 +2789,7 @@ void AFerrataPlaytest::DriveSocueva()
         }
         if (State.row == Route::OverhangRow() && VistaCaptureStep == 0)
         {
-            SocuevaPriorGrip = State.stamina;
+            PriorOverhangGrip = State.stamina;
             VistaCaptureStep = 1;
             NextActionAt = Now + .8;
             return;
@@ -2725,10 +2798,10 @@ void AFerrataPlaytest::DriveSocueva()
             Input(TEXT("socueva_refocus_route"), &AFerrataPawn::ViewVista);
         else
         {
-            if (!CheckSocuevaStance(Visit.Image)) return;
+            if (!CheckFittedStance(Visit.Image)) return;
             if (State.row == Route::OverhangRow())
             {
-                const double Drain = SocuevaPriorGrip - State.stamina;
+                const double Drain = PriorOverhangGrip - State.stamina;
                 Record(TEXT("socueva_overhang_grip_drain"));
                 Actions.Last()->AsObject()->SetNumberField(TEXT("drain"), Drain);
                 if (Sim.GripRecoveryRate() >= 0 || Drain < 1.0)
@@ -2764,14 +2837,159 @@ void AFerrataPlaytest::DriveSocueva()
     Navigate();
 }
 
-void AFerrataPlaytest::DriveSocuevaWet()
+bool AFerrataPlaytest::RestBeforePenarruscosOverhang()
 {
-    namespace Route = vf::socueva;
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
-    const int32 Reach = Route::WetReachTestRow();
+    if (State.stamina >= 94.0 || Sim.GripRecoveryRate() < 4.0) return false;
+    for (int32 I = 1; I <= 4; ++I)
+        if (const vf::Hold* Ahead = Sim.GetHold(State.row + I); Ahead && Ahead->gripLoad > 1.53)
+        {
+            NextActionAt = Now + .40;
+            return true;
+        }
+    return false;
+}
+
+void AFerrataPlaytest::DrivePenarruscos()
+{
+    namespace Route = vf::penarruscos;
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    UFerrataProgress* Progress = Pawn->Progress;
+    const bool bCampaign = Scenario == TEXT("penarruscos-unlock");
+    const bool bPreview = Scenario == TEXT("penarruscos-preview");
+    if (Stage == 0)
+    {
+        if (!bCampaign && Pawn->Screen == EFerrataScreen::Region)
+        {
+            if (Progress->CanEnter(FerrataCourses::Penarruscos))
+            { Finish(false, TEXT("Peñarruscos was available in a fresh profile.")); return; }
+            for (int32 Prior = FerrataCourses::Camaleno; Prior < FerrataCourses::Penarruscos; ++Prior)
+                if (!Progress->RecordCompletion(Prior, 120.0f))
+                { Finish(false, TEXT("Peñarruscos isolated review could not set prerequisites.")); return; }
+            Input(TEXT("penarruscos_seed_review_prerequisites_and_confirm_region"), &AFerrataPawn::Confirm);
+            return;
+        }
+        if (!bCampaign && Pawn->Screen == EFerrataScreen::Courses)
+        {
+            Input(TEXT("start_penarruscos_section"), &AFerrataPawn::Confirm);
+            if (Pawn->Screen != EFerrataScreen::Climbing) Finish(false, TEXT("Peñarruscos did not start from its menu."));
+            return;
+        }
+        if ((bCampaign && (!LoadCampaignCheckpoint() || !Progress->IsCompleted(FerrataCourses::Socueva)))
+            || Pawn->Screen != EFerrataScreen::Climbing
+            || Progress->GetStatus(FerrataCourses::Penarruscos) != EFerrataCourseStatus::Available
+            || !Pawn->Environment || !Pawn->Environment->IsFittedSceneReady())
+        { Finish(false, TEXT("Peñarruscos did not start with a fitted rock face, village, river and retained progression.")); return; }
+        if (bCampaign) Record(TEXT("start_unlocked_penarruscos"));
+        for (int32 Side = 0; Side < 2; ++Side) TransferCommittedSegments[Side] = State.clips[Side];
+        bTrackTransfers = true;
+        Capture(TEXT("42_penarruscos_approach"));
+        Stage = 1;
+        return;
+    }
+    if (Scenario == TEXT("penarruscos-wet")) { DriveWetReach(); return; }
+
+    constexpr int32 VillageViewRow = 123;
+    struct FVisit { int32 Row; const TCHAR* Image; void (AFerrataPawn::*View)() = nullptr; };
+    const FVisit Visits[] = {
+        {Route::ToeRow(), TEXT("43_penarruscos_steel_at_toe")},
+        {Route::ToeRow(), TEXT("43a_penarruscos_wire_rope_and_clips"), &AFerrataPawn::InspectGear},
+        {Route::OverhangRow(), TEXT("44_penarruscos_lower_overhang")},
+        {Route::UpperOverhangRow(), TEXT("45_penarruscos_upper_overhang")},
+        {Route::RecoveryRow(), TEXT("46_penarruscos_recovery")},
+        {Route::EspatarradoRow(), TEXT("47_penarruscos_split_footholds")},
+        {Route::DihedralRow(), TEXT("48_penarruscos_dihedral")},
+        {VillageViewRow, TEXT("49_penarruscos_la_hermida"), &AFerrataPawn::ViewVista},
+        {Route::SaddleRow(), TEXT("50_penarruscos_saddle")},
+    };
+    if (State.phase == vf::ClimbPhase::Complete && Pawn->Screen == EFerrataScreen::Result)
+    {
+        bool bAllFinished = true;
+        for (int32 Course = 0; Course < FerrataCourses::Count; ++Course)
+            bAllFinished &= Progress->IsCompleted(Course) && Progress->GetBestSeconds(Course) > 0.0f;
+        const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
+        const bool bComplete = !bPreview && bAllFinished && State.falls == 0 && ScenarioStep == UE_ARRAY_COUNT(Visits)
+            && PhysicalTransferChecks.Num() - EarlierGateChecks == Expected;
+        Finish(bComplete, bComplete
+            ? TEXT("Peñarruscos completed both overhangs, the split-foot traverse, dihedral and saddle with measured clip transfers.")
+            : TEXT("Peñarruscos finished with missing route, progression or clip-transfer evidence."));
+        return;
+    }
+    if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0)
+    { Finish(false, TEXT("Unexpected fall or termination on Peñarruscos.")); return; }
+
+    if (bPreview && State.row > VillageViewRow)
+    {
+        Finish(PhysicalTransferChecks.Num() >= 8, TEXT("Climbed both Peñarruscos overhangs and the split-foot traverse to the playable La Hermida lookout."));
+        return;
+    }
+    if (ScenarioStep < UE_ARRAY_COUNT(Visits) && State.row == Visits[ScenarioStep].Row)
+    {
+        const FVisit& Visit = Visits[ScenarioStep];
+        if (HasPendingClipTransfers() || Pawn->GetHandReachPhase() != 0)
+        { NextActionAt = Now + .07; return; }
+        if (VistaCaptureStep == 0 && Visit.View)
+        {
+            Input(Visit.View == &AFerrataPawn::InspectGear
+                ? TEXT("penarruscos_inspect_wire_and_clips") : TEXT("penarruscos_look_to_la_hermida"), Visit.View);
+            VistaCaptureStep = 1;
+            return;
+        }
+        if (VistaCaptureStep == 0 && State.row == Route::OverhangRow())
+        {
+            PriorOverhangGrip = State.stamina;
+            VistaCaptureStep = 1;
+            NextActionAt = Now + .6;
+            return;
+        }
+        if (VistaCaptureStep == 2)
+            Input(TEXT("penarruscos_refocus_route"), Visit.View);
+        else
+        {
+            if (!CheckFittedStance(Visit.Image)) return;
+            if (State.row == Route::OverhangRow())
+            {
+                const double Drain = PriorOverhangGrip - State.stamina;
+                Record(TEXT("penarruscos_overhang_grip_drain"));
+                Actions.Last()->AsObject()->SetNumberField(TEXT("drain"), Drain);
+                if (Sim.GripRecoveryRate() >= 0.0 || Drain < 1.0)
+                { Finish(false, TEXT("Waiting on the K6 overhang did not consume grip.")); return; }
+            }
+            if (State.row == Route::EspatarradoRow())
+            {
+                const int32 Row = State.row;
+                if (!Route::HasSplitFooting(Row) || Sim.NextDirection(1).lateral != -1)
+                { Finish(false, TEXT("The split-foot traverse did not require a leftward reach.")); return; }
+                if (Sim.NextDirection(-1).vertical == 0)
+                {
+                    Input(TEXT("up_input_cannot_skip_split_foot_traverse"), &AFerrataPawn::MoveUp);
+                    if (State.row != Row || State.falls != 0)
+                    { Finish(false, TEXT("The split-foot traverse unexpectedly accepted an upward reach.")); return; }
+                }
+            }
+            Capture(Visit.Image);
+            if (Visit.View) { VistaCaptureStep = 2; return; }
+        }
+        VistaCaptureStep = 0;
+        ++ScenarioStep;
+        return;
+    }
+    if (ScenarioStep < UE_ARRAY_COUNT(Visits) && State.row > Visits[ScenarioStep].Row)
+    { Finish(false, TEXT("The replay missed a Peñarruscos route feature.")); return; }
+
+    if (!RestBeforePenarruscosOverhang()) Navigate();
+}
+
+void AFerrataPlaytest::DriveWetReach()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    const bool bPenarruscos = Pawn->GetActiveCourse() == FerrataCourses::Penarruscos;
+    const int32 Reach = bPenarruscos ? vf::penarruscos::WetReachTestRow() : vf::socueva::WetReachTestRow();
     if (State.condition != vf::AttemptCondition::Wet)
-    { Finish(false, TEXT("The Socueva wet replay did not load rain.")); return; }
+    { Finish(false, TEXT("The wet replay did not load rain.")); return; }
     const auto Is = [&](vf::ClimbPhase Phase) { return State.phase == Phase; };
     if (ScenarioStep == 0)
     {
@@ -2779,6 +2997,7 @@ void AFerrataPlaytest::DriveSocuevaWet()
         { Finish(false, TEXT("The wet replay did not reach its practice hold safely.")); return; }
         if (State.row < Reach)
         {
+            if (bPenarruscos && RestBeforePenarruscosOverhang()) return;
             if (Sim.IsLongReachAhead(1) && State.stamina < 52.0) { NextActionAt = Now + .60; return; }
             Navigate();
             return;
@@ -2786,7 +3005,7 @@ void AFerrataPlaytest::DriveSocuevaWet()
         if (!Sim.IsLongReachAhead(1) || Sim.GapLeanDirection(1) != 0 || Sim.AtAnchor() || Sim.AttachedCount() != 2
             || Sim.SegmentAt(Reach - 1) != Sim.SegmentAt(Reach + 1))
         { Finish(false, TEXT("The wet reach needs a sound long step and room to step back within one cable span.")); return; }
-        Capture(TEXT("31_socueva_wet_practice_reach"));
+        Capture(bPenarruscos ? TEXT("51_penarruscos_wet_practice_reach") : TEXT("31_socueva_wet_practice_reach"));
         ++ScenarioStep;
         return;
     }
@@ -2813,13 +3032,13 @@ void AFerrataPlaytest::DriveSocuevaWet()
         if (Is(vf::ClimbPhase::Falling)) return;
         if (!Is(vf::ClimbPhase::Arrested) || State.fallDistance < 18.0 || State.fallDistance > 900.0 || Sim.AttachedCount() != 2)
         { Finish(false, TEXT("The clipped wet slip did not stop at the loaded lanyard.")); return; }
-        Capture(TEXT("32_socueva_wet_lanyard_arrest"));
+        Capture(bPenarruscos ? TEXT("52_penarruscos_wet_lanyard_arrest") : TEXT("32_socueva_wet_lanyard_arrest"));
         ++ScenarioStep;
         return;
     }
     if (ScenarioStep == 3)
     {
-        Input(TEXT("socueva_recover_from_wet_arrest"), &AFerrataPawn::Recover);
+        Input(bPenarruscos ? TEXT("penarruscos_recover_from_wet_arrest") : TEXT("socueva_recover_from_wet_arrest"), &AFerrataPawn::Recover);
         if (!Is(vf::ClimbPhase::Climbing) || State.row != Reach || State.falls != 1)
         { Finish(false, TEXT("The climber did not recover to the sound wall placement.")); return; }
         ++ScenarioStep;
@@ -2831,23 +3050,48 @@ void AFerrataPlaytest::DriveSocuevaWet()
         for (int32 Side = 0; Side < 2; ++Side)
         {
             if (State.clips[Side] < 0) continue;
-            RequestClipTransfer(Side == 0 ? TEXT("socueva_detach_left_for_wet_test") : TEXT("socueva_detach_right_for_wet_test"), Side);
+            const TCHAR* Name = bPenarruscos
+                ? (Side == 0 ? TEXT("penarruscos_detach_left_for_wet_test") : TEXT("penarruscos_detach_right_for_wet_test"))
+                : (Side == 0 ? TEXT("socueva_detach_left_for_wet_test") : TEXT("socueva_detach_right_for_wet_test"));
+            RequestClipTransfer(Name, Side);
             return;
         }
-        Capture(TEXT("33_socueva_standing_unclipped"));
+        if (bPenarruscos)
+        {
+            if (VistaCaptureStep == 0)
+            {
+                ++VistaCaptureStep;
+                NextActionAt = Now + 1.0;
+                return;
+            }
+            const FVector HipRight = Pawn->BodyFacing.GetRightVector();
+            Record(TEXT("penarruscos_detached_clips_follow_hip_sides"));
+            for (int32 Side = 0; Side < 2; ++Side)
+            {
+                const FVector Eye = Pawn->GetClipWorldPose(Side).TransformPosition(FFerrataLanyard::HookEye());
+                const double Clearance = FVector::DotProduct(Eye - Pawn->GetHarnessPin(Side), HipRight)
+                    * (Side == 0 ? -1.0 : 1.0);
+                Actions.Last()->AsObject()->SetNumberField(Side == 0 ? TEXT("leftClearanceCm") : TEXT("rightClearanceCm"), Clearance);
+                if (Clearance < 0.0)
+                { Finish(false, TEXT("A settled detached clip swung toward the opposite hip.")); return; }
+            }
+        }
+        Capture(bPenarruscos ? TEXT("53_penarruscos_standing_unclipped") : TEXT("33_socueva_standing_unclipped"));
         ++ScenarioStep;
         return;
     }
     if (ScenarioStep == 5)
     {
-        MoveAlongRoute(TEXT("socueva_safe_unclipped_back_step"), -1);
+        MoveAlongRoute(bPenarruscos ? TEXT("penarruscos_safe_unclipped_back_step") : TEXT("socueva_safe_unclipped_back_step"), -1);
         if (!Is(vf::ClimbPhase::Climbing) || State.row != Reach - 1 || State.falls != 1 || Sim.AttachedCount() != 0)
         { Finish(false, TEXT("Detaching alone or making the short back step caused an unexpected fall.")); return; }
         ++ScenarioStep;
         return;
     }
     if (Is(vf::ClimbPhase::Falling)) return;
-    Finish(Is(vf::ClimbPhase::Dead) && State.falls == 2 && State.fallDistance > 280.0 && State.fallDistance < 650.0
+    const double MinImpact = bPenarruscos ? 2200.0 : 280.0;
+    const double MaxImpact = bPenarruscos ? 3000.0 : 650.0;
+    Finish(Is(vf::ClimbPhase::Dead) && State.falls == 2 && State.fallDistance > MinImpact && State.fallDistance < MaxImpact
         && State.message.find("FATAL IMPACT") != std::string::npos && Sim.AttachedCount() == 0,
         TEXT("Mapped gamepad inputs verified wet grip loss, a recoverable clipped arrest and a later unclipped fall to terrain impact."));
 }
@@ -3523,11 +3767,12 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     if (bFinished) return;
     RestorePlayerView();
     bFinished = true;
+    const bool bWetReach=Scenario==TEXT("socueva-wet") || Scenario==TEXT("penarruscos-wet");
     const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent")
         || Scenario==TEXT("transfer") || Scenario==TEXT("pandillo") || Scenario==TEXT("sorrosal") || Scenario==TEXT("sorrosal-section")
-        || Scenario==TEXT("socueva-wet");
+        || bWetReach;
     const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer") || Scenario==TEXT("valdeon-falls")
-        || Scenario==TEXT("socueva-wet");
+        || bWetReach;
     const bool bExpectTraverse=Scenario==TEXT("ascent") || Scenario==TEXT("pandillo");
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
         && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9 && LanyardSamples.MinAnchorGap>=10
@@ -3554,6 +3799,8 @@ void AFerrataPlaytest::WriteResultAndExit()
         ? TEXT("Native rendered bridge replay with a fixed visual comparison camera at the modeled crest.")
         : Scenario.StartsWith(TEXT("socueva"))
         ? TEXT("Native rendered Socueva replay dispatches configured keyboard or gamepad buttons through isolated UPlayerInput. The separate chapel review camera, when enabled, is a documentary view.")
+        : Scenario.StartsWith(TEXT("penarruscos"))
+        ? TEXT("Native rendered replay dispatches configured keyboard or gamepad buttons through isolated UPlayerInput and captures the ordinary player camera.")
         : TEXT("Native Unreal rendered playback through public Pawn actions. The ascent scenario includes a fixed meadow camera at the player's eye position for its visual review.");
     Report->SetStringField(TEXT("method"), Method);
     Report->SetNumberField(TEXT("elapsedSeconds"), Now);
@@ -3603,7 +3850,7 @@ void AFerrataPlaytest::WriteResultAndExit()
     }
     else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
     if (Scenario == TEXT("transfer") || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
-        || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva")))
+        || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva")) || Scenario.StartsWith(TEXT("penarruscos")))
     {
         Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
         Report->SetNumberField(TEXT("queuedBurstCommitCount"),BurstCommits);

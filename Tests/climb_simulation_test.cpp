@@ -1,5 +1,6 @@
 #include "ClimbSimulation.h"
 #include "FerrataPandilloLayout.h"
+#include "FerrataPenarruscosLayout.h"
 #include "FerrataSocuevaLayout.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataValdeonLayout.h"
@@ -958,5 +959,34 @@ int main() {
             assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
         }
     }
-    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal, Valdeon and Socueva routes, clipping, falls, recovery, hazards, stamina and completion passed.\n";
+    {
+        namespace route = penarruscos;
+        const auto profile = route::MakeProfile();
+        assert(route::IsWalking(0) && route::IsWalking(route::FinishRow()));
+        assert(profile.holds[route::OverhangRow()].gripLoad > 1.8);
+        assert(profile.holds[route::UpperOverhangRow()].gripLoad > 1.8);
+        assert(route::HasSplitFooting(route::EspatarradoRow()));
+        assert(route::Direction(route::EspatarradoRow(), route::EspatarradoRow() + 1).lateral == -1);
+        for (const auto condition : {AttemptCondition::Calm, AttemptCondition::Wind, AttemptCondition::Rockfall,
+                 AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
+            ClimbSimulation climb;
+            assert(climb.SetCourse(profile));
+            climb.Restart(condition);
+            int transfers = 0;
+            while (climb.State().row < climb.FinishPoint()) {
+                const int row = climb.State().row;
+                const bool wetReach = condition == AttemptCondition::Wet && climb.IsLongReachAhead(1);
+                bool overhangAhead = false;
+                for (int next = row + 1; next <= std::min(row + 4, climb.FinishPoint()); ++next)
+                    overhangAhead |= profile.holds[next].gripLoad > 1.53;
+                if (climb.GripRecoveryRate() >= 4.0 && (climb.State().stamina < 40
+                    || ((wetReach || overhangAhead) && climb.State().stamina < 96)))
+                    climb.Tick(12.0);
+                transfers += climbTo(climb, row + 1);
+            }
+            assert(transfers == static_cast<int>(profile.anchors.size()) - 2);
+            assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
+        }
+    }
+    std::cout << "Climbing simulation: all six Northern Spain routes, clipping, falls, recovery, hazards, stamina and completion passed.\n";
 }

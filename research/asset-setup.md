@@ -43,8 +43,15 @@ license with the game.
   `.venv-geography/bin/python Scripts/prepare_socueva.py` to rebuild the terrain,
   woodland and grass. The Unreal importer uses the shared CC0 Forest Ground and
   Rock Face scans. The chapel and its limestone shelter are original meshes.
+- The [Peñarruscos manifest](penarruscos-geography.json) pins both IGN elevation
+  grids and 2023 PNOA images. Run `.venv-geography/bin/python Scripts/prepare_deva.py`
+  to reproduce the exact runtime terrain and river. The [Deva controls](penarruscos-deva.json)
+  describe the channel and open map data. Run
+  `.venv-geography/bin/python Scripts/prepare_penarruscos_village.py` with the
+  [pinned BTN and LiDAR-derived inputs](../Scripts/penarruscos_village_sources.json)
+  to reproduce the village and woodland fit.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and
-generates the Camaleño, Pandillo, Sorrosal, Valdeón and Socueva maps and Blueprint defaults. Archive or ship a cooked game
+generates all six Northern Spain maps and the Blueprint defaults. Archive or ship a cooked game
 according to the asset licenses and keep source downloads out of Git.

@@ -12,8 +12,9 @@ cable bridge near Broto. Each course records its own best time. The Northern
 Spain selector lists six courses. Finishing Sorrosal opens Valdeón, with two
 suspended bridges, a K4 overhang, and a final ridge above the Cares.
 Finishing Valdeón unlocks Socueva’s direct K5 line on the first of three
-limestone walls, linked by meadows above the Asón valley.
-[Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md)
+limestone walls, linked by meadows above the Asón valley. Socueva opens
+Peñarruscos, the K6 overhangs, split-foot traverse and saddle above La Hermida.
+[Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md) · [Peñarruscos layout](research/penarruscos-playable.md)
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
@@ -23,23 +24,16 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review18-Fit/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review19/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review18-Fit`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review19`.
 
-Review 18 brings the circuit to five playable courses. Socueva follows the
-direct K5 variant from the first wall to the Buzulucueva path. The line has
-twisted steel strands, spaced ribbed staples, rock grips and resting footholds.
-The meadow crest has a dedicated cable support. Native falls continue through
-to lanyard arrest or terrain impact. Press V to look across the Asón valley and
-F to follow the active clip.
-[Socueva sources](research/socueva-playable.md) · [Hardware references](research/camaleno-hardware.md)
-
-The local evidence is under `Saved/Playtests`, `Saved/PackagedPlaytests/Review18`
-and `Saved/PackagedPlaytests/Review18Fit`. Socueva is exercised through the
-configured keyboard and gamepad bindings, with measured gate clearance,
-walking support, grip drain on the overhang and wet slips. A hands-on controller
-pass remains open.
+Review 19 brings the circuit to six playable courses. Peñarruscos has 230 moves
+past 72 individually fitted staples, the Espatarrado traverse and the Deva
+valley. The lanyards follow the climber’s hips around corners. Detached clips
+retain their release velocity and can deflect on adjacent cable spans.
+Press V to look across La Hermida and F to inspect the active clip.
+[Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 ## Setup on macOS
 
@@ -71,8 +65,8 @@ the currently selected command-line compiler.
 materials and editable
 `BP_CamalenoEnvironment`, `BP_CamalenoClimber`, and `BP_CamalenoGameMode` subclasses,
 and saves `/Game/Maps/Camaleno`, `/Game/Maps/Pandillo`, `/Game/Maps/Sorrosal`,
-`/Game/Maps/Valdeon` and `/Game/Maps/Socueva`. Preparation imports from local files.
-The packaged game runs all five maps without Python.
+`/Game/Maps/Valdeon`, `/Game/Maps/Socueva` and `/Game/Maps/Penarruscos`.
+Preparation imports from local files. The packaged game runs all six maps without Python.
 Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 
 ## Controls
@@ -80,7 +74,7 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | Input | Action |
 | --- | --- |
 | Enter | Choose region/course, resume, or retry after a result |
-| W / S | Climb or descend on the wall. Walk forward or back in Sorrosal’s tunnel and bridge sections. Hold to walk on Valdeón’s crossings and Socueva’s grass paths. Browse courses in the menu. |
+| W / S | Climb or descend on the wall. Walk forward or back on footpaths and crossings. Hold to walk through the Valdeón, Socueva and Peñarruscos walking sections. Browse courses in the menu. |
 | A / D | Traverse left or right where the route crosses the wall. Elsewhere, shift weight for a reach or rockfall dodge. |
 | Mouse | Look around, including down and back toward the valley |
 | Q / E | Detach or reattach the left / right carabiner |
@@ -123,7 +117,8 @@ The two hooks slide under gravity and lanyard tension, lose speed to friction,
 and stop at the anchors or the other hook. The glove holds one point on the
 wire through a transfer. The gate springs shut when the glove releases it.
 A detached hook carries its release velocity into a swing from the harness.
-During an arrest, the lanyard straightens between its actual attachment points.
+It can deflect from the departing wire and the adjacent spans. During an arrest,
+the lanyard straightens between its actual attachment points.
 
 ## Checks and native play-testing
 
@@ -154,6 +149,10 @@ python3 Scripts/project.py playtest --scenario socueva-preview
 python3 Scripts/project.py playtest --scenario socueva-section
 python3 Scripts/project.py playtest --scenario socueva-wet
 python3 Scripts/project.py playtest --scenario socueva-unlock
+python3 Scripts/project.py playtest --scenario penarruscos-preview
+python3 Scripts/project.py playtest --scenario penarruscos-section
+python3 Scripts/project.py playtest --scenario penarruscos-wet
+python3 Scripts/project.py playtest --scenario penarruscos-unlock
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run
@@ -163,7 +162,7 @@ python3 Scripts/project.py package
 ```
 
 Progress uses `ViaFerrataProgressV2`, including each course's best time and the
-completions that unlock Pandillo, Sorrosal, Valdeón and Socueva. If no V2 save exists, the legacy Camaleño
+completions that unlock the next five courses. If no V2 save exists, the legacy Camaleño
 completion carries forward. Times from the original, shorter climb are ineligible.
 Legacy fallback, V2 precedence, playback isolation, and normal summit saving have
 passed in isolated native editor sessions with clean exits. Evidence is retained
@@ -269,8 +268,3 @@ in `Saved/ArtComparisons/CanopyTrial/comparison.json` and
 - Check frame pacing and manual controls; scripted scenarios do not measure feel.
 - Reach the agreed visual quality before calling the section polished. Local
   Development packages are review builds, not a completed release.
-
-The other five courses, campaign unlock progression and natural-disaster
-encounters remain part of the full game goal. The selector marks those courses
-as in development. [Pandillo terrain and imagery preparation](research/pandillo-geography.json)
-is ready for its first environment preview.

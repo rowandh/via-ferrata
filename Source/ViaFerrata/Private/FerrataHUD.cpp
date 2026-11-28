@@ -318,22 +318,23 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
             else if (vf::sorrosal::IsTunnel(State.row)) Instruction = TEXT("W · Walk through the tunnel");
             Label(Instruction, 1272, 144, 16, Cyan);
         }
-        else if (Forward.lateral != 0)
-        {
-            Box(1256, 132, 310, 62, Glass);
-            Label(TEXT("FOLLOW THE TRAVERSE"), 1272, 143, 16, Cyan);
-            Label(Forward.lateral < 0 ? TEXT("A · Traverse left") : TEXT("D · Traverse right"), 1272, 168, 17, White);
-        }
         else if (Sim.IsLongReachAhead(1) || Sim.IsLongReachAhead(-1))
         {
             const bool bForward = Sim.IsLongReachAhead(1);
             const auto Across = bForward ? Forward : Reverse;
             Box(1256, 132, 310, bLowWetGrip ? 84 : 62, Glass);
             Label(TEXT("LONG REACH"), 1272, 143, 16, Amber);
-            Label(FString::Printf(TEXT("%s · Reach %s"), MoveKey(Across),
-                Across.vertical > 0 ? TEXT("up") : TEXT("down")), 1272, 168, 17, bLowWetGrip ? Muted : White);
+            const TCHAR* Direction = Across.lateral < 0 ? TEXT("left") : Across.lateral > 0 ? TEXT("right")
+                : Across.vertical > 0 ? TEXT("up") : TEXT("down");
+            Label(FString::Printf(TEXT("%s · Reach %s"), MoveKey(Across), Direction), 1272, 168, 17, bLowWetGrip ? Muted : White);
             if (bLowWetGrip)
                 Label(TEXT("Wait for at least 45% grip"), 1272, 193, 16, Amber);
+        }
+        else if (Forward.lateral != 0)
+        {
+            Box(1256, 132, 310, 62, Glass);
+            Label(TEXT("FOLLOW THE TRAVERSE"), 1272, 143, 16, Cyan);
+            Label(Forward.lateral < 0 ? TEXT("A · Traverse left") : TEXT("D · Traverse right"), 1272, 168, 17, White);
         }
         else if (Next && Next->kind == vf::HoldKind::Rock)
         {
@@ -419,7 +420,8 @@ void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
     if (bWon && !bPaused)
     {
         Panel(45, 635, 620, 210, Amber);
-        ArcadeLabel(TEXT("YOU EARNED THE VIEW"), 68, 658, 30, 574, White);
+        ArcadeLabel(Pawn.GetActiveCourse() == FerrataCourses::Penarruscos
+            ? TEXT("NORTHERN SPAIN COMPLETE") : TEXT("YOU EARNED THE VIEW"), 68, 658, 30, 574, White);
         Label(FString::Printf(TEXT("%s / SECTION COMPLETE"), FerrataCourses::Get(Pawn.GetActiveCourse()).Title), 70, 708, 15, Amber);
         Label(FString::Printf(TEXT("ASCENT %s   ·   %d FALLS"), *Clock(Pawn.ClimbSeconds), Pawn.Simulation().State().falls), 70, 748, 21, White);
         const int32 Next = Pawn.GetActiveCourse() + 1;
@@ -485,5 +487,7 @@ void AFerrataHUD::DrawHUD()
         GeographyCredit = TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
     else if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon || Pawn->GetActiveCourse() == FerrataCourses::Socueva)
         GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 / MDT25-cob1 2008-2015 · CC BY 4.0 · scne.es");
+    else if (Pawn->GetActiveCourse() == FerrataCourses::Penarruscos)
+        GeographyCredit = TEXT("IGN PNOA 2023 / MDT05–25 / BTN · CC BY 4.0 · scne.es   |   © OpenStreetMap contributors · ODbL");
     Label(GeographyCredit, 800, 876, 12, White, true);
 }

@@ -23,7 +23,7 @@ namespace
         {TEXT("SOCUEVA"), TEXT("ARREDONDO / CANTABRIA"), TEXT("K5 HARD VARIANT"),
             TEXT("Follow the direct limestone overhang, then cross open meadows to two upper walls above the Asón valley."), TEXT("/Game/Maps/Socueva")},
         {TEXT("PEÑARRUSCOS"), TEXT("LA HERMIDA / CANTABRIA"), TEXT("K6"),
-            TEXT("Sustained, technical climbing high above the dramatic La Hermida gorge."), nullptr}
+            TEXT("Sustained overhangs, a split-foot traverse and a dihedral above the Deva River."), TEXT("/Game/Maps/Penarruscos")}
     };
     static_assert(UE_ARRAY_COUNT(Courses) == FerrataCourses::Count);
 

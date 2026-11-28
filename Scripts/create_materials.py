@@ -162,7 +162,7 @@ def wire_rope_material():
     mat = material(name)
     if mat is None:
         mat = unreal.load_asset("/Game/Materials/" + name)
-        if LIBRARY.get_metadata_tag(mat, version) == "2":
+        if LIBRARY.get_metadata_tag(mat, version) == "3":
             return
         baked_lay = EDIT.get_material_property_input_node(mat, unreal.MaterialProperty.MP_NORMAL)
         if baked_lay:
@@ -180,8 +180,27 @@ def wire_rope_material():
     connect(variation, roughness, "Alpha", "G")
     output(roughness, unreal.MaterialProperty.MP_ROUGHNESS)
     output(scalar(mat, 0.95, -470, 420), unreal.MaterialProperty.MP_METALLIC)
+    # Long courses render the outside six strands in geometry. Add the smaller counterlay
+    # to those strands only and fade its normal contribution when a pixel covers a wire.
+    uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -710, 520)
+    phase_input = unreal.CustomInput()
+    phase_input.set_editor_property("input_name", "WireUV")
+    detail_input = unreal.CustomInput()
+    detail_input.set_editor_property("input_name", "Detail")
+    lay = node(mat, unreal.MaterialExpressionCustom, -455, 600,
+               description="Fine wire detail on resolved strands",
+               inputs=[phase_input, detail_input], output_type=unreal.CustomMaterialOutputType.CMOT_FLOAT3,
+               code="""
+float phase = WireUV.x / 2.1 + WireUV.y * 3.0;
+float resolved = Detail * (1.0 - smoothstep(0.22, 0.75, fwidth(phase)));
+float slope = resolved * sin(phase * 6.2831853);
+return normalize(float3(0.15 * slope, 0.17 * slope, 1.0));
+""")
+    connect(uv, lay, "WireUV")
+    connect(variation, lay, "Detail", "B")
+    output(lay, unreal.MaterialProperty.MP_NORMAL)
     EDIT.delete_unused_expressions(mat)
-    LIBRARY.set_metadata_tag(mat, version, "2")
+    LIBRARY.set_metadata_tag(mat, version, "3")
     finish(mat)
 
 

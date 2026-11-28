@@ -64,10 +64,11 @@ private:
     bool bSorrosalCrosswindBraced = false;
     int32 ValdeonWalkStart = INDEX_NONE;
     bool bValdeonWalkHeld = false;
-    UPROPERTY(Transient) TObjectPtr<UPlayerInput> SocuevaReplayInput;
+    UPROPERTY(Transient) TObjectPtr<UPlayerInput> ReplayPlayerInput;
     int32 SocuevaWalkStart = INDEX_NONE;
-    double SocuevaPriorGrip = 0.0;
+    double PriorOverhangGrip = 0.0;
     bool bSocuevaWalkHeld = false;
+    bool bPenarruscosLockVerified = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -178,7 +179,7 @@ private:
     bool bOpenGateVisible[2] = {false, false};
 
     void Input(const TCHAR* Name, void (AFerrataPawn::*Command)());
-    FKey SendSocuevaInput(void (AFerrataPawn::*Command)());
+    FKey SendReplayInput(void (AFerrataPawn::*Command)());
     bool RequestClipTransfer(const TCHAR* Name, int32 Side);
     bool HasPendingClipTransfers() const;
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
@@ -190,8 +191,10 @@ private:
     void DriveValdeon();
     void DriveValdeonFalls();
     void DriveSocueva();
-    void DriveSocuevaWet();
-    bool CheckSocuevaStance(const TCHAR* Name);
+    void DrivePenarruscos();
+    void DriveWetReach();
+    bool CheckFittedStance(const TCHAR* Name);
+    bool RestBeforePenarruscosOverhang();
     bool CheckValdeonBridge(int32 Bridge);
     bool SetValdeonCrestReviewCamera();
     bool SaveCampaignCheckpoint(int32 NextCourse) const;

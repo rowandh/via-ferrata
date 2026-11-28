@@ -3,6 +3,10 @@
 #include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
+#include "FerrataPenarruscos.h"
+#include "FerrataPenarruscosLayout.h"
+#include "FerrataPenarruscosRiver.h"
+#include "FerrataPenarruscosVillage.h"
 #include "FerrataProgress.h"
 #include "FerrataSorrosal.h"
 #include "FerrataSorrosalTerrain.h"
@@ -371,6 +375,65 @@ namespace
                 if (RootAt(Center.X + Random.FRandRange(-730.0, 730.0), Center.Y + Random.FRandRange(-805.0, 805.0), Root))
                     Grass[Random.RandRange(0, 2)].Emplace(FRotator(0, Random.FRandRange(0.0, 360.0), 0), Root,
                         FVector(Random.FRandRange(0.65, 1.58)));
+            }
+        }
+    }
+
+    void SamplePenarruscosApproach(const FTerrainSurvey& Survey, int32 Seed, TArray<FTransform> (&Grass)[3], FSurface& Scree)
+    {
+        namespace Route = vf::penarruscos;
+        const FVector Toe = ToUnrealVector(Route::WalkingFloor(Route::ToeRow() - 1));
+        const FVector Outward = (ToUnrealVector(Route::WalkingFloor(0)) - Toe).GetSafeNormal2D();
+        const FVector Sideways = FVector::CrossProduct(FVector::UpVector, Outward);
+        FRandomStream Random(Seed);
+        for (int32 I = 0; I < 2200; ++I)
+        {
+            const double Along = Random.FRandRange(60.0, 1640.0);
+            const double Across = Random.FRandRange(-960.0, 980.0);
+            const FVector Point = Toe + Outward * Along + Sideways * Across;
+            if (FMath::Abs(Across) < 77.0) continue;
+            FSurveySample Ground, East, South;
+            if (!Survey.AtSection(Point.X, Point.Y, Ground) || !Survey.AtSection(Point.X + 50.0, Point.Y, East)
+                || !Survey.AtSection(Point.X, Point.Y + 50.0, South)) continue;
+            const double Grade = FVector2D(East.Position.Z - Ground.Position.Z, South.Position.Z - Ground.Position.Z).Size() / 50.0;
+            const float Patch = Noise(Point.X / 264.0, Point.Y / 264.0, Seed);
+            if (Grade < 0.82 && Patch > -0.07 && Random.FRand() < 0.80)
+            {
+                Grass[Random.RandRange(0, 2)].Emplace(FRotator(0, Random.FRandRange(0.0, 360.0), 0),
+                    Ground.Position - FVector(0, 0, 3.0), FVector(Random.FRandRange(0.52, 1.26)));
+            }
+            else if (FMath::Abs(Across) > 135.0 && Grade < 1.08 && Patch < 0.17 && Random.FRand() < 0.24)
+            {
+                constexpr int32 Edges = 7;
+                const double Radius = Random.FRandRange(5.0, 29.0);
+                const double Height = Radius * Random.FRandRange(0.35, 0.91);
+                const double Aspect = Random.FRandRange(0.55, 1.12);
+                const double Yaw = Random.FRandRange(0.0, UE_DOUBLE_TWO_PI);
+                FVector Bottom[Edges], Crest[Edges];
+                for (int32 J = 0; J < Edges; ++J)
+                {
+                    const double Angle = Yaw + (UE_DOUBLE_TWO_PI / Edges) * (J + Random.FRandRange(-0.17, 0.17));
+                    const FVector Shape(FMath::Cos(Angle) * Radius, FMath::Sin(Angle) * Radius * Aspect, 0);
+                    Bottom[J] = Ground.Position + Shape + FVector(0, 0, -Radius * (0.38 + Grade));
+                    Crest[J] = Ground.Position + Shape * Random.FRandRange(0.53, 0.88)
+                        + FVector(0, 0, Height * Random.FRandRange(0.65, 1.12));
+                }
+                const FVector Top = Ground.Position + FVector(Radius * 0.20, -Radius * 0.15, Height);
+                const auto AddFace = [&Scree](const FVector& A, const FVector& B, const FVector& C)
+                {
+                    for (const FVector& Vertex : {A, C, B})
+                    {
+                        Scree.Triangles.Add(Scree.Vertices.Add(Vertex));
+                        Scree.UV.Emplace(Vertex.X / 75.0, Vertex.Y / 75.0);
+                    }
+                };
+                for (int32 J = 0; J < Edges; ++J)
+                {
+                    const int32 Next = (J + 1) % Edges;
+                    AddFace(Bottom[J], Bottom[Next], Crest[Next]);
+                    AddFace(Bottom[J], Crest[Next], Crest[J]);
+                    AddFace(Crest[J], Crest[Next], Top);
+                }
             }
         }
     }
@@ -780,7 +843,7 @@ namespace
             const float Finish = 0.55f + 0.19f * Noise(Distance * 0.24, WireId * 0.48, 141);
             const float Roughness = 0.48f + 0.22f * Noise(Distance * 0.37, WireId * 0.63, 277);
             Surface.UV.Emplace(Distance, static_cast<double>(Side) / (WireProfilePoints - 1));
-            Surface.Colors.Emplace(Finish, Roughness, 0.0f, 1.0f);
+            Surface.Colors.Emplace(Finish, Roughness, bStrand ? 1.0f : 0.0f, 1.0f);
             Surface.PreservedNormals.Add(Normal);
             Surface.PreservedTangents.Emplace(Along, true);
             return Index;
@@ -920,13 +983,24 @@ AFerrataEnvironment::AFerrataEnvironment()
 void AFerrataEnvironment::ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography)
 {
     check(!HasActorBegunPlay());
-    check(CourseIndex >= FerrataCourses::Pandillo && CourseIndex <= FerrataCourses::Socueva);
+    check(CourseIndex >= FerrataCourses::Pandillo && CourseIndex < FerrataCourses::Count);
     SceneCourseIndex = CourseIndex;
     bTerrainPreviewOnly = false;
     RootComponent->SetMobility(EComponentMobility::Static);
+    GeographyToSection = SectionToGeography.Inverse();
+    if (CourseIndex == FerrataCourses::Penarruscos)
+    {
+        GeographyFilename = TEXT("penarruscos_terrain.json");
+        TerrainMaterial = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Penarruscos/Materials/M_PenarruscosGeography.M_PenarruscosGeography"));
+        Sun->SetRelativeRotation(FRotator(-41, -107, 0));
+        Sun->LightSourceAngle = 0.8f;
+        SkyLight->SetIntensity(1.55f);
+        Fog->FogInscatteringLuminance = FLinearColor(0.61f, 0.70f, 0.78f);
+        return;
+    }
     const bool bPandillo = SceneCourseIndex == FerrataCourses::Pandillo;
     const bool bValdeon = SceneCourseIndex == FerrataCourses::Valdeon;
-    GeographyToSection = SectionToGeography.Inverse();
     const bool bSocueva = SceneCourseIndex == FerrataCourses::Socueva;
     GeographyFilename = bSocueva ? TEXT("socueva_terrain.json") : bValdeon ? TEXT("valdeon_terrain.json")
         : bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
@@ -953,6 +1027,7 @@ bool AFerrataEnvironment::SampleClimbingSurface(const FVector& Point, const FVec
 {
     if (SceneCourseIndex == FerrataCourses::Valdeon) return FerrataValdeon::SampleFace(Point, Forward, Distance);
     if (SceneCourseIndex == FerrataCourses::Socueva) return FerrataSocueva::SampleFace(Point, Forward, Distance);
+    if (SceneCourseIndex == FerrataCourses::Penarruscos) return FerrataPenarruscos::SampleFace(Point, Forward, Distance);
     float FaceX = 0;
     if (!SampleClimbingFaceX(Point.Y, Point.Z, FaceX)) return false;
     Distance = FaceX - Point.X;
@@ -1119,6 +1194,13 @@ void AFerrataEnvironment::BuildEnvironment()
         return;
     }
 
+    if (SceneCourseIndex == FerrataCourses::Penarruscos)
+    {
+        BuildGeography();
+        BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/penarruscos_trees.json"));
+        return;
+    }
+
     for (TActorIterator<AFerrataScannedCliff> It(GetWorld()); It; ++It)
     {
         if (It->IsAvailable()) { ScannedCliff = *It; break; }
@@ -1225,8 +1307,26 @@ void AFerrataEnvironment::BuildGeography()
     TSharedPtr<FJsonObject> Data;
     const FString Directory = bTerrainPreviewOnly ? FPaths::ProjectSavedDir() : FPaths::ProjectContentDir();
     const FString Path = Directory / TEXT("Geography") / GeographyFilename;
-    if (GeographyFilename != FPaths::GetCleanFilename(GeographyFilename) ||
-        !FFileHelper::LoadFileToString(Source, *Path) ||
+    if (GeographyFilename != FPaths::GetCleanFilename(GeographyFilename)) return;
+    FString TerrainSha1;
+    bool bLoaded = false;
+    if (SceneCourseIndex == FerrataCourses::Penarruscos)
+    {
+        TArray<uint8> Bytes;
+        bLoaded = FFileHelper::LoadFileToArray(Bytes, *Path) && !Bytes.IsEmpty();
+        if (bLoaded)
+        {
+            FSHAHash Hash;
+            FSHA1::HashBuffer(Bytes.GetData(), Bytes.Num(), Hash.Hash);
+            TerrainSha1 = Hash.ToString();
+            FFileHelper::BufferToString(Source, Bytes.GetData(), Bytes.Num());
+        }
+    }
+    else
+    {
+        bLoaded = FFileHelper::LoadFileToString(Source, *Path);
+    }
+    if (!bLoaded ||
         !FJsonSerializer::Deserialize(TJsonReaderFactory<>::Create(Source), Data) || !Data.IsValid())
     {
         UE_LOG(LogTemp, Error, TEXT("Terrain grid unavailable: %s"), *Path);
@@ -1410,6 +1510,46 @@ void AFerrataEnvironment::BuildGeography()
             AddGrassInstances(Grass);
         }
         if (SceneCourseIndex == FerrataCourses::Socueva) bFittedTerrainBuilt = Surface->GetNumSections() == 1;
+        if (SceneCourseIndex == FerrataCourses::Penarruscos)
+        {
+            const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
+            const auto GroundHeight = [&Survey](double X, double Y, double& Z)
+            {
+                FSurveySample Sample;
+                if (!Survey.AtSection(X, Y, Sample)) return false;
+                Z = Sample.Position.Z;
+                return true;
+            };
+            bFittedTerrainBuilt = Surface->GetNumSections() == 1 && FerrataPenarruscosRiver::Build(*this,
+                Directory / TEXT("Geography/penarruscos_deva.json"), TerrainSha1, [&GroundHeight](double X, double Y)
+                {
+                    double Z = 0.0;
+                    return GroundHeight(X, Y, Z) ? Z : -TNumericLimits<double>::Max();
+                });
+            UMaterialInterface* Rock = LoadObject<UMaterialInterface>(nullptr,
+                TEXT("/Game/Penarruscos/Materials/M_PenarruscosLimestone.M_PenarruscosLimestone"));
+            if (!Rock)
+            {
+                UE_LOG(LogTemp, Error, TEXT("Peñarruscos fitted limestone material missing"));
+                return;
+            }
+            UProceduralMeshComponent* Walls = NewSurface(TEXT("PenarruscosLimestone"), Rock);
+            const bool bRockBuilt = FerrataPenarruscos::BuildRock(*Walls, GroundHeight);
+            TArray<FTransform> Grass[3];
+            FSurface Scree;
+            SamplePenarruscosApproach(Survey, LandscapeSeed + 211, Grass, Scree);
+            AddGrassInstances(Grass);
+            if (!Scree.Triangles.IsEmpty())
+            {
+                UProceduralMeshComponent* LooseStone = NewSurface(TEXT("PenarruscosApproachScree"), Rock);
+                LooseStone->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+                Scree.Finish(LooseStone, false);
+            }
+            FerrataPenarruscosVillage::FBuildConfig Village;
+            Village.GeographyToSection = GeographyToSection;
+            Village.ExpectedTerrainSHA1 = TerrainSha1;
+            bFittedRockBuilt = bRockBuilt && FerrataPenarruscosVillage::Build(*this, *RootComponent, Village);
+        }
         return;
     }
     UMaterialInterface* Material = nullptr;
@@ -1709,7 +1849,8 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
         if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
         FSurface CableSurface;
-        const bool bIndividualWires = SceneCourseIndex < FerrataCourses::Valdeon;
+        const bool bIndividualWires = SceneCourseIndex < FerrataCourses::Valdeon
+            || (SceneCourseIndex == FerrataCourses::Penarruscos && I < 3);
         CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame, bIndividualWires);
         if (CableSurface.Triangles.IsEmpty()) continue;
 

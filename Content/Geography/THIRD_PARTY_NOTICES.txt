@@ -61,6 +61,9 @@ fit the photographed climb and the published clearance above the Cares.
 Socueva combines the 5 m MDT05 and 25 m MDT25 grids at an orthometric datum of
 437.633 m. The direct K5 line follows published descriptions and the terrain
 around three authored limestone walls, the San Juan shelter and upper grass.
+Peñarruscos combines both grids at a local datum of 111.095 m. The game fits
+an authored limestone spur and saddle and adjusts the sampled Deva banks to
+the paired river mesh.
 OpenStreetMap provides location references. © OpenStreetMap contributors:
 https://www.openstreetmap.org/copyright
 https://servicios.idee.es/wcs-inspire/mdt
@@ -74,7 +77,7 @@ Obra derivada de PNOA 2024 CC-BY 4.0 scne.es
 
 Instituto Geográfico Nacional / Centro Nacional de Información Geográfica /
 Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery
-for Camaleño, Pandillo, Valdeón and Socueva and July 2024 aerial imagery for Sorrosal.
+for Camaleño, Pandillo, Valdeón, Socueva and Peñarruscos and July 2024 aerial imagery for Sorrosal.
 https://scne.es/
 https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
@@ -82,6 +85,25 @@ https://creativecommons.org/licenses/by/4.0/
 
 Original WMS image bytes were retained. The game maps these images over resampled
 terrain, blends regional and local imagery, and applies real-time scene lighting.
+
+LA HERMIDA BUILDINGS, WOODLAND AND RIVER
+
+Obra derivada de BTN Continua CC-BY 4.0 ign.es
+Obra derivada de MDSNE 2008-2015 CC-BY 4.0 scne.es
+Obra derivada de MDSNV 2008-2015 CC-BY 4.0 scne.es
+The village uses modified BTN building outlines, roof heights from the MDSNE
+surface model where available and estimated heights elsewhere. MDSNV guided
+the placement and scale of woodland.
+https://www.ign.es/web/ign/portal/cbg-area-cartografia
+https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
+https://creativecommons.org/licenses/by/4.0/
+
+© OpenStreetMap contributors. The fitted Deva channel uses way 37079599 v24
+with adjustments from PNOA imagery. The source trace and derived channel data
+are in research/penarruscos-deva.json and Content/Geography/penarruscos_deva.json.
+https://www.openstreetmap.org/way/37079599
+https://www.openstreetmap.org/copyright
+https://opendatacommons.org/licenses/odbl/1-0/
 
 QUIXEL QUARRY CLIFF
 
@@ -100,7 +122,7 @@ Rock Boulder Dry by Dimitrios Savva and Rico Cilliers:
 https://polyhaven.com/a/rock_boulder_dry
 Forest Ground 01 by Rob Tuytel:
 https://polyhaven.com/a/forrest_ground_01
-Rock Face by Greg Zaal (photography), Dario Barresi (processing) for Sorrosal and Socueva:
+Rock Face by Greg Zaal (photography), Dario Barresi (processing) for Sorrosal, Socueva and Peñarruscos:
 https://polyhaven.com/a/rock_face
 CC0-1.0: https://polyhaven.com/license
 Asset sourcing powered by Poly Haven API.
