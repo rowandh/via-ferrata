@@ -10,7 +10,7 @@ class FFerrataLanyard
 public:
     static constexpr int32 RopePointCount = 13;
     static constexpr double FreeLengthCm = 45.0;
-    static FVector HookEye() { return FVector(0, 0, -6); }
+    static FVector HookEye();
 
     void Reset();
     FTransform StepHook(float DeltaSeconds, const FVector& Harness, const FVector& HarnessCenter, int32 Side,

@@ -227,8 +227,10 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
         Line(X, 803, X, 845, Color, 3);
         Label(FString::Printf(TEXT("%s   %s"), Clip == 0 ? TEXT("Q") : TEXT("E"),
             bAttached ? TEXT("CLIPPED") : TEXT("DETACHED")), X + 11, 800, 18, Color);
-        Label(bAttached ? FString::Printf(TEXT("Cable %02d"), State.clips[Clip] + 1) : TEXT("Detached"),
-            X + 11, 829, 15, White);
+        FString Detail = bAttached ? FString::Printf(TEXT("Cable %02d"), State.clips[Clip] + 1) : TEXT("Detached");
+        if (Pawn.IsClipTransferPending(Clip))
+            Detail = Pawn.GetClipTransferSpan(Clip) >= 0 ? TEXT("Moving clip") : TEXT("Queued");
+        Label(Detail, X + 11, 829, 15, White);
     }
     const bool bWet = State.condition == vf::AttemptCondition::Wet;
     const bool bLowWetGrip = bWet && State.stamina < vf::ClimbSimulation::WetReachMinGrip;

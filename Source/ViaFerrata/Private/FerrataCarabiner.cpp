@@ -1,0 +1,171 @@
+#include "FerrataCarabiner.h"
+#include "FerrataEnvironment.h"
+#include <array>
+
+namespace
+{
+constexpr double NoseDegrees = 38.0;
+constexpr double HingeDegrees = 328.0;
+constexpr double SeatClearance = 0.06;
+constexpr double SideClearance = 0.035;
+constexpr double AlignEnd = 0.16;
+constexpr double StraightStart = 0.55;
+constexpr double MinCrossingAlignment = 0.93;
+constexpr double WireRadius = FFerrataCableSpan::OuterRadiusCm;
+
+// Guide the wire below the nose before drawing it through the opening.
+const FVector CrossingGuide[] = {FVector(0, 0, 4.65), FVector(0, 0.75, 4.05), FVector(0, 1.0, 3.75),
+    FVector(0, 1.45, 2.85), FVector(0, 1.85, 2.5), FVector(0, 2.18, 2.0)};
+constexpr int32 GuidePointCount = UE_ARRAY_COUNT(CrossingGuide);
+const FVector Exterior(0, 4.8, 2.0);
+
+const std::array<double, GuidePointCount>& GuideDistances()
+{
+    static const auto Distances = [] {
+        std::array<double, GuidePointCount> Result{};
+        for (int32 I = 1; I < GuidePointCount; ++I)
+            Result[I] = Result[I - 1] + FVector::Distance(CrossingGuide[I - 1], CrossingGuide[I]);
+        return Result;
+    }();
+    return Distances;
+}
+
+FVector CrossingPoint(double Progress)
+{
+    if (Progress >= StraightStart)
+    {
+        const double Time = FMath::Clamp((Progress - StraightStart) /
+            (FFerrataClipPassage::CloseOutsideProgress - StraightStart), 0.0, 1.0);
+        // Slow the draw as the wire enters the mouth. A straight path through
+        // the gap also keeps interpolated poses below the nose.
+        const double Blend = FMath::SmoothStep(0.0, 1.0, Time * Time);
+        return FMath::Lerp(CrossingGuide[GuidePointCount - 1], Exterior, Blend);
+    }
+    const auto& Distances = GuideDistances();
+    const double Along = Distances.back() * FMath::SmoothStep(FFerrataClipPassage::GateOpenProgress,
+        StraightStart, Progress);
+    for (int32 I = 1; I < GuidePointCount; ++I)
+    {
+        if (Along <= Distances[I])
+        {
+            const double Alpha = (Along - Distances[I - 1]) / (Distances[I] - Distances[I - 1]);
+            return FMath::Lerp(CrossingGuide[I - 1], CrossingGuide[I], Alpha);
+        }
+    }
+    return CrossingGuide[GuidePointCount - 1];
+}
+
+double SignedGateSide(const FVector& LocalWire, double Alignment)
+{
+    const FVector Tip = FerrataCarabiner::BodyPoint(0);
+    const FVector Hinge = FerrataCarabiner::BodyPoint(FerrataCarabiner::BodyPointCount - 1);
+    const double DeltaY = Tip.Y - Hinge.Y;
+    const double DeltaZ = (Tip.Z - Hinge.Z) * Alignment;
+    const double Width = FMath::Sqrt(DeltaY * DeltaY + DeltaZ * DeltaZ);
+    // In the plane perpendicular to the wire, the closed gate separates the
+    // interior (negative) from the exterior (positive).
+    return ((LocalWire.Y - Hinge.Y) * DeltaZ
+          - (LocalWire.Z - Hinge.Z) * Alignment * DeltaY) / Width;
+}
+}
+
+FVector FerrataCarabiner::BodyPoint(int32 Index)
+{
+    const double Angle = FMath::DegreesToRadians(FMath::Lerp(NoseDegrees, HingeDegrees,
+        static_cast<double>(Index) / (BodyPointCount - 1)));
+    return FVector(0, FMath::Cos(Angle) * BodyHalfWidth, FMath::Sin(Angle) * BodyHalfHeight);
+}
+
+FerrataCarabiner::FGate FerrataCarabiner::GetGate(double OpenDegrees)
+{
+    const FVector Hinge = BodyPoint(BodyPointCount - 1);
+    const FVector Tip = Hinge + (BodyPoint(0) - Hinge).RotateAngleAxis(OpenDegrees, FVector::ForwardVector);
+    return {Hinge, Tip, FMath::Lerp(Hinge, Tip, 0.35), FMath::Lerp(Hinge, Tip, 0.70)};
+}
+
+FVector FerrataCarabiner::SeatPoint(double WireNormalAlignment)
+{
+    const double Alignment = FMath::Max(WireNormalAlignment, 0.1);
+    return FVector(0, 0, BodyHalfHeight - (WireRadius + BodyRadius + SeatClearance) / Alignment);
+}
+
+double FerrataCarabiner::MeasureWireGap(const FFerrataClipPassagePose& Pose,
+    const FVector& WireStart, const FVector& WireEnd)
+{
+    const FVector Start = Pose.Clip.InverseTransformPosition(WireStart);
+    const FVector End = Pose.Clip.InverseTransformPosition(WireEnd);
+    const auto Gap = [&](const FVector& A, const FVector& B, double Radius) {
+        FVector OnWire, OnClip;
+        FMath::SegmentDistToSegmentSafe(Start, End, A, B, OnWire, OnClip);
+        return FVector::Distance(OnWire, OnClip) - WireRadius - Radius;
+    };
+    const FGate Gate = GetGate(Pose.GateAngleDegrees);
+    double Minimum = FMath::Min(Gap(Gate.Hinge, Gate.Tip, GateRadius),
+        Gap(Gate.SleeveStart, Gate.SleeveEnd, SleeveRadius));
+    FVector Previous = BodyPoint(0);
+    for (int32 I = 1; I < BodyPointCount; ++I)
+    {
+        const FVector Current = BodyPoint(I);
+        Minimum = FMath::Min(Minimum, Gap(Previous, Current, BodyRadius));
+        Previous = Current;
+    }
+    return Minimum;
+}
+
+bool FFerrataClipPassage::Initialize(const FTransform& Seated, const FVector& WirePoint, const FVector& WireTangent)
+{
+    bInitialized = false;
+    ExitProgress = 1;
+    if (Seated.ContainsNaN() || WirePoint.ContainsNaN() || WireTangent.ContainsNaN()
+        || !Seated.GetScale3D().Equals(FVector::OneVector, 1.e-5))
+        return false;
+
+    FVector LocalAxis = Seated.InverseTransformVectorNoScale(WireTangent).GetSafeNormal();
+    if (LocalAxis.X < 0)
+        LocalAxis = -LocalAxis;
+    if (LocalAxis.X < 0.30 || FMath::Abs(LocalAxis.Y) > 1.e-3)
+        return false;
+    const FVector LocalSeat = Seated.InverseTransformPosition(WirePoint);
+    InitialSeatOffset = LocalSeat - FerrataCarabiner::SeatPoint(LocalAxis.X);
+    if (InitialSeatOffset.Size() > 0.025)
+        return false;
+
+    ClosedPose = Seated;
+    Pivot = WirePoint;
+    OriginalWireAngle = FMath::Atan2(LocalAxis.Z, LocalAxis.X);
+    const double ThreadAngle = FMath::Acos(MinCrossingAlignment);
+    const double AlignedWireAngle = FMath::Clamp(OriginalWireAngle, -ThreadAngle, ThreadAngle);
+    TurnToCrossing = AlignedWireAngle - OriginalWireAngle;
+
+    // The entire wire clears the original gate line during the straight draw.
+    const double Alignment = FMath::Cos(AlignedWireAngle);
+    const double SideBefore = SignedGateSide(CrossingGuide[GuidePointCount - 1], Alignment);
+    const double SideAfter = SignedGateSide(Exterior, Alignment);
+    const double Blend = (WireRadius + SideClearance - SideBefore) / (SideAfter - SideBefore);
+    // Recover the time that reaches this physical position on the eased draw.
+    const double Time = FMath::Sqrt(0.5 - FMath::Sin(FMath::Asin(1.0 - 2.0 * Blend) / 3.0));
+    ExitProgress = FMath::Lerp(StraightStart, CloseOutsideProgress, Time);
+    bInitialized = true;
+    return true;
+}
+
+FFerrataClipPassagePose FFerrataClipPassage::Sample(double Progress) const
+{
+    if (!bInitialized || !FMath::IsFinite(Progress))
+        return {};
+    const double T = FMath::Clamp(Progress, 0.0, 1.0);
+    if (T == 0)
+        return {ClosedPose, 0, false, true};
+
+    const double Align = FMath::SmoothStep(0.0, AlignEnd, T);
+    const double Turn = TurnToCrossing * Align;
+    const FQuat Rotation = (ClosedPose.GetRotation() * FQuat(FVector::RightVector, Turn)).GetNormalized();
+    const FVector Seat = FerrataCarabiner::SeatPoint(FMath::Cos(OriginalWireAngle + Turn))
+                       + InitialSeatOffset * (1.0 - Align);
+    const double Approach = FMath::SmoothStep(AlignEnd, CloseInsideProgress, T);
+    const FVector LocalWire = T < GateOpenProgress ? FMath::Lerp(Seat, CrossingGuide[0], Approach) : CrossingPoint(T);
+    const double Opening = FMath::SmoothStep(CloseInsideProgress, GateOpenProgress, T);
+    const double Closure = FMath::SmoothStep(CloseOutsideProgress, 1.0, T);
+    return {FTransform(Rotation, Pivot - Rotation.RotateVector(LocalWire)),
+        FerrataCarabiner::ThreadingGateDegrees * (Opening - Closure), T >= ExitProgress, T <= CloseInsideProgress};
+}

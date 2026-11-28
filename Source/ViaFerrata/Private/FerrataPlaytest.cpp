@@ -8,6 +8,7 @@
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
+#include "Camera/PlayerCameraManager.h"
 #include "Engine/Engine.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/PlayerController.h"
@@ -89,6 +90,37 @@ double TriangleSurfaceDistance(const FVector* A, const FVector* B)
     return Distance;
 }
 
+// Probe the rendered solid independently of the transfer solver's chosen path.
+double CableClearanceAtGate(UProceduralMeshComponent& Mesh, const FVector& Center, const FVector& Axis)
+{
+    const FVector CableStart = Center - Axis * 6, CableEnd = Center + Axis * 6;
+    double Distance = TNumericLimits<double>::Max();
+    for (int32 Section = 0; Section < 3; ++Section)
+    {
+        const FProcMeshSection* Part = Mesh.GetProcMeshSection(Section);
+        if (!Part) return -1;
+        for (int32 I = 0; I+2 < Part->ProcIndexBuffer.Num(); I += 3)
+        {
+            FVector V[3];
+            for (int32 J = 0; J < 3; ++J)
+                V[J] = FVector(Part->ProcVertexBuffer[Part->ProcIndexBuffer[I+J]].Position);
+            FVector Hit, Normal;
+            if (FMath::SegmentTriangleIntersection(CableStart,CableEnd,V[0],V[1],V[2],Hit,Normal))
+                return -FFerrataCableSpan::OuterRadiusCm;
+            for (int32 J = 0; J < 3; ++J)
+            {
+                FVector OnCable, OnMetal;
+                FMath::SegmentDistToSegmentSafe(CableStart,CableEnd,V[J],V[(J+1)%3],OnCable,OnMetal);
+                Distance = FMath::Min(Distance,FVector::Distance(OnCable,OnMetal));
+            }
+            const FVector NearStart = FMath::ClosestPointOnTriangleToPoint(CableStart,V[0],V[1],V[2]);
+            const FVector NearEnd = FMath::ClosestPointOnTriangleToPoint(CableEnd,V[0],V[1],V[2]);
+            Distance = FMath::Min3(Distance,FVector::Distance(CableStart,NearStart),FVector::Distance(CableEnd,NearEnd));
+        }
+    }
+    return Distance - FFerrataCableSpan::OuterRadiusCm;
+}
+
 const TCHAR* PhaseName(vf::ClimbPhase Phase)
 {
     switch (Phase)
@@ -123,12 +155,12 @@ void AFerrataPlaytest::BeginPlay()
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
-        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware");
+        || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware") || Scenario == TEXT("transfer");
     // Only the fixed allowlist above can become a directory name.
     OutputDirectory = FPaths::ConvertRelativePathToFull(FPaths::Combine(FPaths::ProjectSavedDir(), TEXT("Playtests"), bKnown ? Scenario : TEXT("invalid")));
     IFileManager::Get().MakeDirectory(*OutputDirectory, true);
     IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("result.json")));
-    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement, wet or hardware."));
+    if (!bKnown) Finish(false, TEXT("Unknown scenario. Use ascent, protected, fatal, misstep, loose, wind, rockfall, insects, movement, wet, hardware or transfer."));
 }
 
 void AFerrataPlaytest::Record(const FString& Action)
@@ -175,8 +207,24 @@ void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
 {
     (Pawn.Get()->*Command)();
     Record(Name);
-    // Let the .60s cosmetic clip sequence settle; logical attachment changes immediately.
     NextActionAt = Now + 0.65;
+}
+
+bool AFerrataPlaytest::RequestClipTransfer(const TCHAR* Name, int32 Side)
+{
+    const auto Previous = Pawn->Simulation().State().clips;
+    Input(Name, Side == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+    if (Pawn->Simulation().State().clips != Previous || !Pawn->IsClipTransferPending(Side))
+    {
+        Finish(false, TEXT("A clip command must queue a transfer and keep both attachments unchanged at keypress."));
+        return false;
+    }
+    return true;
+}
+
+bool AFerrataPlaytest::HasPendingClipTransfers() const
+{
+    return Pawn->IsClipTransferPending(0) || Pawn->IsClipTransferPending(1);
 }
 
 void AFerrataPlaytest::MoveAlongRoute(const TCHAR* Name,int32 RouteDelta)
@@ -290,8 +338,14 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         }
         // Observe every rendered pose before action/screenshot delays can skip reach phases.
         SampleMovement();
-        if (!bFinished) SampleClipProbe();
+        if (!bFinished) SampleClipProbe(DeltaSeconds);
         if (!bFinished) DriveMovement();
+        return;
+    }
+    if (Pawn && Scenario == TEXT("transfer") && Stage >= 5)
+    {
+        if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
+        if (!bFinished) DriveTransferReplay();
         return;
     }
     if (!Pawn || Now < NextActionAt) return;
@@ -800,12 +854,14 @@ void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
     if (!ClipProbeMesh)
     { Finish(false, TEXT("Clip probe could not find the actual generated carabiner mesh.")); return; }
     ClipProbeStartPose = Pawn->GetClipWorldPose(Index);
+    ClipProbeUncommandedLanyard = Pawn->Lanyards[Index];
     ClipProbeStartBone = Bones[Index];
     ClipProbeSupportBone = Bones[1-Index];
     ClipProbePoseVersion = Pawn->GetGearPoseVersion();
     ClipProbeStarted = Pawn->Simulation().State().elapsed;
     for (int32& Count : ClipPhaseSamples) Count = 0;
-    ClipFirstPoseJump = ClipFirstRotationJump = ClipFirstHandStep = 0;
+    ClipFirstFrameMotion = ClipFirstFrameRotation = 0;
+    ClipFirstUnexpectedMotion = ClipFirstUnexpectedRotation = ClipFirstHandStep = 0;
     ClipContactError = ClipSupportError = ClipMaxGateAngle = ClipCarryTravel = 0;
     ClipMaxGateSeparation = ClipFinalGateSeparation = 0;
     ClipGateGeometrySamples = 0;
@@ -817,14 +873,11 @@ void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
     ClipThumbPoseDiagnostics.Reset();
     ClipWorstThumbPose.Reset();
     bClipOtherAttached = true;
-    const bool bWasAttached = Pawn->Simulation().State().clips[Index] >= 0;
-    Input(Name, Index == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
-    if ((Pawn->Simulation().State().clips[Index] >= 0) == bWasAttached || Pawn->Simulation().State().clips[1-Index] < 0)
-    { Finish(false, TEXT("Clip visual probe did not change the logical attachment immediately while retaining the other clip.")); return; }
-    bClipProbeActive = true;
+    bClipProbeStartedAttached = Pawn->Simulation().State().clips[Index] >= 0;
+    bClipProbeActive = RequestClipTransfer(Name, Index);
 }
 
-void AFerrataPlaytest::SampleClipProbe()
+void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
 {
     if (!bClipProbeActive || Pawn->GetGearPoseVersion() == ClipProbePoseVersion) return;
     ClipProbePoseVersion = Pawn->GetGearPoseVersion();
@@ -832,6 +885,13 @@ void AFerrataPlaytest::SampleClipProbe()
     if (!ReadHandBones(Bones)) return;
     const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
     const int32 Phase = Pawn->GetClipVisualPhase(ClipProbeIndex);
+    if (Phase == 0 && HasPendingClipTransfers())
+    {
+        ClipProbeStartPose = Clip;
+        ClipProbeStartBone = Bones[ClipProbeIndex];
+        ClipProbeUncommandedLanyard = Pawn->Lanyards[ClipProbeIndex];
+        return;
+    }
     const FProcMeshSection* Gate = ClipProbeMesh->GetProcMeshSection(1);
     const FProcMeshSection* Body = ClipProbeMesh->GetProcMeshSection(0);
     // Tube emits ten vertices per ring. The body's first ring is the gate's closed top.
@@ -851,8 +911,16 @@ void AFerrataPlaytest::SampleClipProbe()
     const bool bFirst = ClipPhaseSamples[0]+ClipPhaseSamples[1]+ClipPhaseSamples[2]+ClipPhaseSamples[3] == 0;
     if (bFirst)
     {
-        ClipFirstPoseJump = FVector::Distance(Clip.GetLocation(), ClipProbeStartPose.GetLocation());
-        ClipFirstRotationJump = FMath::RadiansToDegrees(Clip.GetRotation().AngularDistance(ClipProbeStartPose.GetRotation()));
+        const FVector Pin = Pawn->GetHarnessPin(ClipProbeIndex);
+        const FVector Center = (Pin+Pawn->GetHarnessPin(1-ClipProbeIndex))*0.5;
+        const int32 Segment = Pawn->Simulation().State().clips[ClipProbeIndex];
+        const auto* Span = Pawn->Environment ? Pawn->Environment->GetCableSpan(Segment) : nullptr;
+        const FTransform Uncommanded = ClipProbeUncommandedLanyard.StepHook(
+            FMath::Min(DeltaSeconds,0.125f),Pin,Center,ClipProbeIndex,Span,false);
+        ClipFirstFrameMotion = FVector::Distance(Clip.GetLocation(),ClipProbeStartPose.GetLocation());
+        ClipFirstFrameRotation = FMath::RadiansToDegrees(Clip.GetRotation().AngularDistance(ClipProbeStartPose.GetRotation()));
+        ClipFirstUnexpectedMotion = FVector::Distance(Clip.GetLocation(),Uncommanded.GetLocation());
+        ClipFirstUnexpectedRotation = FMath::RadiansToDegrees(Clip.GetRotation().AngularDistance(Uncommanded.GetRotation()));
         ClipFirstHandStep = FVector::Distance(Bones[ClipProbeIndex], ClipProbeStartBone);
     }
     ++ClipPhaseSamples[Phase];
@@ -962,22 +1030,28 @@ void AFerrataPlaytest::SampleClipProbe()
     if (Phase == 0) CompleteClipProbe();
 }
 
-bool AFerrataPlaytest::CompleteClipProbe(bool bInterrupted)
+bool AFerrataPlaytest::CompleteClipProbe()
 {
     const double Duration = Pawn->Simulation().State().elapsed - ClipProbeStarted;
+    const bool bAttached = Pawn->Simulation().State().clips[ClipProbeIndex] >= 0;
     const bool bValid = ClipPhaseSamples[1] > 0 && ClipPhaseSamples[2] >= 2
-        && ClipFirstPoseJump <= 0.5 && ClipFirstRotationJump <= 0.5 && ClipFirstHandStep <= 12
+        && ClipFirstUnexpectedMotion <= 0.5 && ClipFirstUnexpectedRotation <= 0.5 && ClipFirstHandStep <= 12
         && ClipContactError <= 1 && ClipSupportError <= 1 && bClipOtherAttached
         && ClipMaxGateAngle > 10 && ClipCarryTravel > 5 && ClipMaxGateSeparation > 1 && ClipGateGeometrySamples >= 2
         && ClipThumbSurfaceSamples >= 2 && ClipMaxThumbGap <= 0.5 && ClipMaxThumbPenetration <= 0.2
-        && (bInterrupted || (ClipPhaseSamples[3] > 0 && Duration <= 0.75 && ClipFinalGateSeparation <= 0.1));
+        && ClipPhaseSamples[3] > 0 && ClipFinalGateSeparation <= 0.1
+        && bClipProbeStartedAttached != bAttached;
     TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
     Check->SetStringField(TEXT("name"), ClipProbeName);
     Check->SetNumberField(TEXT("clipIndex"), ClipProbeIndex);
     Check->SetBoolField(TEXT("passed"), bValid);
-    Check->SetBoolField(TEXT("interruptedByRepeatInput"), bInterrupted);
-    Check->SetNumberField(TEXT("firstClipPoseJumpCm"), ClipFirstPoseJump);
-    Check->SetNumberField(TEXT("firstClipRotationJumpDegrees"), ClipFirstRotationJump);
+    Check->SetBoolField(TEXT("attachedAtStart"), bClipProbeStartedAttached);
+    Check->SetBoolField(TEXT("attachedAfterTransfer"), bAttached);
+    Check->SetNumberField(TEXT("firstClipFrameMotionCm"), ClipFirstFrameMotion);
+    Check->SetNumberField(TEXT("firstClipFrameRotationDegrees"), ClipFirstFrameRotation);
+    Check->SetNumberField(TEXT("firstClipUnexpectedMotionCm"), ClipFirstUnexpectedMotion);
+    Check->SetNumberField(TEXT("firstClipUnexpectedRotationDegrees"), ClipFirstUnexpectedRotation);
+    Check->SetStringField(TEXT("firstClipReference"),TEXT("The previous rendered pose's isolated lanyard state is advanced for one frame using live harness position, cable span and gear timestep. Unexpected motion is the difference from that uncommanded prediction."));
     Check->SetNumberField(TEXT("firstHandPoseStepCm"), ClipFirstHandStep);
     Check->SetNumberField(TEXT("maxCarryKnuckleErrorCm"), ClipContactError);
     Check->SetNumberField(TEXT("maxPlantedOtherHandErrorCm"), ClipSupportError);
@@ -1000,7 +1074,7 @@ bool AFerrataPlaytest::CompleteClipProbe(bool bInterrupted)
     Check->SetStringField(TEXT("thumbPatchSelection"), TEXT("Imported LOD0: thumb3 weight >= .5, distal segment fraction .25 to 1.25, reference normal facing the palm; no synthetic contact vertices."));
     Check->SetNumberField(TEXT("carryTravelCm"), ClipCarryTravel);
     Check->SetNumberField(TEXT("observedDurationSeconds"), Duration);
-    Check->SetStringField(TEXT("limitation"), TEXT("Knuckle/spine and generated-gate checks plus selective UE CPU-skinned thumb-pad triangles versus generated sleeve triangles. Gap is triangle-to-triangle; penetration samples pad vertices, edge midpoints and triangle centers against the sleeve radius, not a full mesh collision proof. Logical attachment changes immediately."));
+    Check->SetStringField(TEXT("limitation"), TEXT("Knuckle/spine and generated-gate checks plus selective UE CPU-skinned thumb-pad triangles versus generated sleeve triangles. Gap is triangle-to-triangle. Penetration samples pad vertices, edge midpoints and triangle centers against the sleeve radius."));
     MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
     bClipProbeActive = false;
     if (!bValid)
@@ -1008,8 +1082,8 @@ bool AFerrataPlaytest::CompleteClipProbe(bool bInterrupted)
         // Preserve the failed measured result, then replay visually without collecting more quantitative samples.
         ClipFailureMessage = FString::Printf(TEXT("Clip visual contact/continuity check failed: %s"), *ClipProbeName);
         Input(TEXT("inspect_gear_for_failed_thumb_visual"),&AFerrataPawn::InspectGear);
-        Input(TEXT("restore_clip_for_failed_thumb_replay"),ClipProbeIndex == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
-        NextActionAt = Now+0.7;
+        if (!RequestClipTransfer(TEXT("restore_clip_for_failed_thumb_replay"), ClipProbeIndex)) return false;
+        NextActionAt = Now;
         ClipFailureVisualStep = 1;
     }
     return bValid;
@@ -1019,19 +1093,19 @@ void AFerrataPlaytest::DriveMovement()
 {
     if (ClipFailureVisualStep > 0)
     {
-        if (ClipFailureVisualStep == 1 && Now >= NextActionAt)
+        if (ClipFailureVisualStep == 1 && !HasPendingClipTransfers() && Now >= NextActionAt)
         {
-            Input(TEXT("reproduce_failed_thumb_transfer_visual_only"),ClipProbeIndex == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
-            ClipFailureVisualStarted = Pawn->Simulation().State().elapsed;
+            if (!RequestClipTransfer(TEXT("reproduce_failed_thumb_transfer_visual_only"), ClipProbeIndex)) return;
             ClipFailureVisualStep = 2;
         }
         else if (ClipFailureVisualStep == 2 && Pawn->GetClipVisualPhase(ClipProbeIndex) == 2
-            && Pawn->Simulation().State().elapsed-ClipFailureVisualStarted >= 0.29)
+            && Pawn->GetClipGateAngle(ClipProbeIndex) > 5)
         {
             Capture(TEXT("04_thumb_contact_failure_carry"));
             ClipFailureVisualStep = 3;
         }
-        else if ((ClipFailureVisualStep == 3 || ClipFailureVisualStep == 2) && Now >= NextActionAt)
+        else if ((ClipFailureVisualStep == 3 || ClipFailureVisualStep == 2)
+            && !HasPendingClipTransfers() && Now >= NextActionAt)
             Finish(false,ClipFailureMessage);
         return;
     }
@@ -1074,36 +1148,35 @@ void AFerrataPlaytest::DriveMovement()
     if (MovementStep == 13 && Pawn->GetHandReachPhase() > 0
         && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.07)
     {
-        Input(TEXT("detach_left_during_reach"), &AFerrataPawn::ToggleLeftClip);
-        if (Pawn->Simulation().AttachedCount() != 1)
-        { Finish(false,TEXT("Clip-during-reach check did not preserve the other attachment.")); return; }
+        if (!RequestClipTransfer(TEXT("detach_left_during_reach"), 0)) return;
         NextActionAt = Now + 0.08;
         MovementStep = 14;
         return;
     }
-    if (MovementStep == 24 && bClipProbeActive && Pawn->GetClipVisualPhase(0) == 2
-        && ClipPhaseSamples[2] >= 2 && ClipMaxGateAngle >= 20)
+    if (MovementStep == 14 && Now >= NextActionAt)
     {
-        if (!CompleteClipProbe(true)) return;
-        BeginClipProbe(TEXT("clip_repeat_retarget_continuity"));
-        MovementStep = 25;
+        if (!Pawn->IsClipTransferPending(0))
+        { Finish(false,TEXT("Repeated clip input did not reach an active transfer.")); return; }
+        if (!RequestClipTransfer(TEXT("queue_reattach_left_during_transfer"), 0)) return;
+        NextActionAt = Now;
+        MovementStep = 15;
         return;
     }
     if (MovementStep == 27 && Pawn->GetClipVisualPhase(0) == 2
-        && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.29)
+        && Pawn->GetClipGateAngle(0) > 5)
     {
         Capture(TEXT("04_clip_carry_contact"));
         MovementStep = 28;
         return;
     }
     if (MovementStep == 32 && Pawn->GetClipVisualPhase(1) == 2
-        && Pawn->Simulation().State().elapsed - MovementVisualStarted >= 0.29)
+        && Pawn->GetClipGateAngle(1) > 5)
     {
         Capture(TEXT("04_clip_right_carry_contact"));
         MovementStep = 33;
         return;
     }
-    if (bMovementProbeActive || bClipProbeActive || Now < NextActionAt) return;
+    if (bMovementProbeActive || bClipProbeActive || HasPendingClipTransfers() || Now < NextActionAt) return;
     if (MovementStep == 0)
     {
         const TCHAR* Names[] = {TEXT("measure_up"), TEXT("measure_second_up"), TEXT("measure_down"), TEXT("measure_up_after_reversal")};
@@ -1208,17 +1281,11 @@ void AFerrataPlaytest::DriveMovement()
     }
     else if (MovementStep == 13)
         Finish(false,TEXT("Clip-during-reach check did not observe an active reach."));
-    else if (MovementStep == 14)
-    {
-        Input(TEXT("reattach_left_repeated_input"), &AFerrataPawn::ToggleLeftClip);
-        if (Pawn->Simulation().AttachedCount() != 2)
-        { Finish(false,TEXT("Repeated clip input did not restore both attachments.")); return; }
-        NextActionAt = Now + 0.7;
-        MovementStep = 15;
-    }
     else if (MovementStep == 15)
     {
         if (!CheckSettledHands(TEXT("repeated_clip_during_reach_resets_targets"))) return;
+        if (Pawn->Simulation().AttachedCount() != 2)
+        { Finish(false,TEXT("The queued reattach did not restore both clips after the reach.")); return; }
         Input(TEXT("return_to_visual_finish_hold"), &AFerrataPawn::MoveUp);
         NextActionAt = Now + 0.7;
         MovementStep = 16;
@@ -1265,13 +1332,6 @@ void AFerrataPlaytest::DriveMovement()
     }
     else if (MovementStep == 23)
     {
-        BeginClipProbe(TEXT("clip_repeat_prefix_contact"));
-        MovementStep = 24;
-    }
-    else if (MovementStep == 24)
-        Finish(false, TEXT("Repeated clipping did not observe a carry pose before completion."));
-    else if (MovementStep == 25)
-    {
         if (!CheckSettledHands(TEXT("clip_contact_checks_return_to_rung"))) return;
         BeginClipProbe(TEXT("clip_right_detach_carry_contact"), 1);
         MovementStep = 30;
@@ -1289,31 +1349,27 @@ void AFerrataPlaytest::DriveMovement()
     }
     else if (MovementStep == 26)
     {
-        Input(TEXT("visual_only_clip_detach"), &AFerrataPawn::ToggleLeftClip);
-        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        if (!RequestClipTransfer(TEXT("visual_only_clip_detach"), 0)) return;
         MovementStep = 27;
     }
     else if (MovementStep == 27)
         Finish(false, TEXT("No carry pose observed for the separate clipping visual capture."));
     else if (MovementStep == 28)
     {
-        Input(TEXT("restore_clip_after_visual_capture"), &AFerrataPawn::ToggleLeftClip);
-        NextActionAt = Now + 0.7;
+        if (!RequestClipTransfer(TEXT("restore_clip_after_visual_capture"), 0)) return;
         MovementStep = 29;
     }
     else if (MovementStep == 29)
     {
         if (!CheckSettledHands(TEXT("clip_visual_pass_return_to_rung"))) return;
-        Input(TEXT("visual_only_right_clip_detach"), &AFerrataPawn::ToggleRightClip);
-        MovementVisualStarted = Pawn->Simulation().State().elapsed;
+        if (!RequestClipTransfer(TEXT("visual_only_right_clip_detach"), 1)) return;
         MovementStep = 32;
     }
     else if (MovementStep == 32)
         Finish(false, TEXT("No carry pose observed for the separate right clipping visual capture."));
     else if (MovementStep == 33)
     {
-        Input(TEXT("restore_right_clip_after_visual_capture"), &AFerrataPawn::ToggleRightClip);
-        NextActionAt = Now + 0.7;
+        if (!RequestClipTransfer(TEXT("restore_right_clip_after_visual_capture"), 1)) return;
         MovementStep = 34;
     }
     else if (MovementStep == 34)
@@ -1321,7 +1377,7 @@ void AFerrataPlaytest::DriveMovement()
         if (!CheckSettledHands(TEXT("clip_right_visual_pass_return_to_rung"))) return;
         const auto& State = Pawn->Simulation().State();
         Finish(State.row == EarlyVisibilityRow-1 && State.lean == 0 && State.falls == 0 && Pawn->Simulation().AttachedCount() == 2,
-            TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, clipping during movement and repeat-clip carry contact."));
+            TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, queued clipping during movement and both gloves' carry contact."));
     }
 }
 
@@ -1344,6 +1400,317 @@ bool AFerrataPlaytest::CheckInsectVisual(bool bActive)
     if (Checked != 2) { Finish(false, TEXT("Missing insect body/wing components.")); return false; }
     Record(bActive ? TEXT("insect_instances_visible") : TEXT("insect_instances_cleared"));
     return true;
+}
+
+void AFerrataPlaytest::CaptureTransferGate(const FVector& AperturePoint)
+{
+    APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
+    const UCameraComponent* PlayerCamera = Pawn->FindComponentByClass<UCameraComponent>();
+    if (!Controller || !PlayerCamera)
+    { Record(TEXT("gate_capture_camera_unavailable")); return; }
+    constexpr float ReviewFov = 45;
+    const FVector Eye = PlayerCamera->GetComponentLocation();
+    const FRotator Aim = (AperturePoint-Eye).Rotation();
+    FActorSpawnParameters Params;
+    Params.Owner = this;
+    Params.ObjectFlags |= RF_Transient;
+    Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+    VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(Eye,Aim,Params);
+    if (!VisualReviewCamera)
+    { Record(TEXT("gate_capture_camera_unavailable")); return; }
+    UCameraComponent* ReviewCamera = VisualReviewCamera->GetCameraComponent();
+    ReviewCamera->SetFieldOfView(ReviewFov);
+    ReviewCamera->SetAspectRatio(PlayerCamera->AspectRatio);
+    ReviewCamera->bConstrainAspectRatio = PlayerCamera->bConstrainAspectRatio;
+    ReviewCamera->PostProcessSettings = PlayerCamera->PostProcessSettings;
+    ReviewCamera->PostProcessBlendWeight = PlayerCamera->PostProcessBlendWeight;
+    Controller->SetViewTarget(VisualReviewCamera);
+    // The aperture can close on the next frame. Update the view for this capture.
+    if (Controller->PlayerCameraManager) Controller->PlayerCameraManager->UpdateCamera(0);
+    Record(TEXT("visual_review_open_gate_from_player_eye"));
+    const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+    Entry->SetNumberField(TEXT("cameraXcm"),Eye.X);
+    Entry->SetNumberField(TEXT("cameraYcm"),Eye.Y);
+    Entry->SetNumberField(TEXT("cameraZcm"),Eye.Z);
+    Entry->SetNumberField(TEXT("yawDegrees"),Aim.Yaw);
+    Entry->SetNumberField(TEXT("pitchDegrees"),Aim.Pitch);
+    Entry->SetNumberField(TEXT("fieldOfViewDegrees"),ReviewFov);
+    Capture(TEXT("04_wire_at_open_gate"));
+}
+
+void AFerrataPlaytest::SamplePhysicalTransfer()
+{
+    const uint32 PoseVersion = Pawn->GetGearPoseVersion();
+    if (TransferPoseVersion == PoseVersion) return;
+    TransferPoseVersion = PoseVersion;
+    const auto& State = Pawn->Simulation().State();
+    int32 Side = INDEX_NONE, Phase = 0, SpanIndex = INDEX_NONE;
+    for (int32 I = 0; I < 2; ++I)
+    {
+        const int32 VisualPhase = Pawn->GetClipVisualPhase(I);
+        const int32 WireSpan = Pawn->GetClipTransferSpan(I);
+        if (VisualPhase == 0 || WireSpan == INDEX_NONE) continue;
+        if (Side != INDEX_NONE)
+        { Finish(false,TEXT("Queued clip commands animated both hands at once.")); return; }
+        Side = I;
+        Phase = VisualPhase;
+        SpanIndex = WireSpan;
+    }
+    for (int32 I = 0; I < 2; ++I)
+        if (I != Side && State.clips[I] != TransferCommittedSegments[I])
+        { Finish(false,TEXT("Attachment changed without an active rendered gate transfer.")); return; }
+
+    FPhysicalTransfer& Transfer = PhysicalTransfer;
+    if (Side == INDEX_NONE)
+    {
+        if (Transfer.Side != INDEX_NONE && !Transfer.bCommitted && !HasPendingClipTransfers())
+            Finish(false,TEXT("The gate returned to idle without completing the requested transfer."));
+        if (Transfer.bCommitted) Transfer = {};
+        return;
+    }
+    if (Transfer.Side != Side || Transfer.Span != SpanIndex || (Transfer.bCommitted && Phase == 1 && Transfer.Phase != 1))
+    {
+        if (Transfer.Side != INDEX_NONE && !Transfer.bCommitted)
+        { Finish(false,TEXT("Another transfer started before the active gate had committed.")); return; }
+        Transfer = {};
+        Transfer.Side = Side;
+        Transfer.Span = SpanIndex;
+        Transfer.bAttaching = TransferCommittedSegments[Side] < 0;
+        Transfer.Started = State.elapsed;
+    }
+    Transfer.Phase = Phase;
+    if (Transfer.bCommitted) return;
+
+    const FFerrataCableSpan* Span = Pawn->Environment ? Pawn->Environment->GetCableSpan(SpanIndex) : nullptr;
+    UProceduralMeshComponent& Mesh = *Pawn->Gear[Side];
+    const FProcMeshSection* Gate = Mesh.GetProcMeshSection(1);
+    const FProcMeshSection* Body = Mesh.GetProcMeshSection(0);
+    constexpr int32 RingSize = 10;
+    if (!Span || !Gate || !Body || Gate->ProcVertexBuffer.Num() != 2*RingSize || Body->ProcVertexBuffer.Num() < RingSize)
+    { Finish(false,TEXT("The gate crossing probe requires the actual cable span and rendered carabiner rings.")); return; }
+    const auto RingCenter = [](const FProcMeshSection& Section, int32 Offset)
+    {
+        FVector Center = FVector::ZeroVector;
+        for (int32 I = 0; I < RingSize; ++I)
+            Center += FVector(Section.ProcVertexBuffer[Offset+I].Position);
+        return Center / RingSize;
+    };
+    const FVector Hinge = RingCenter(*Gate,0), Lip = RingCenter(*Body,0);
+    const FVector Chord = Lip-Hinge;
+    const FVector Outside = FVector::CrossProduct(Chord,FVector::ForwardVector).GetSafeNormal();
+    FTransferGateSample Current;
+    Current.GateOpening = FVector::Distance(RingCenter(*Gate,RingSize),Lip);
+    const FTransform Clip = Pawn->GetClipWorldPose(Side);
+    FVector A = Clip.InverseTransformPosition(Span->Sample(0));
+    double Nearest = FMath::Square(14.0);
+    for (int32 I = 1; I <= FFerrataCableSpan::Pieces; ++I)
+    {
+        const FVector B = Clip.InverseTransformPosition(Span->Sample(static_cast<double>(I)/FFerrataCableSpan::Pieces));
+        if ((A.X <= 0 && B.X >= 0) || (A.X >= 0 && B.X <= 0))
+        {
+            const FVector AB = B-A;
+            if (!FMath::IsNearlyZero(AB.X))
+            {
+                const FVector Point = A + AB * (-A.X/AB.X);
+                const double Score = FVector::DistSquared(Point,(Hinge+Lip)*0.5);
+                if (Score < Nearest)
+                {
+                    Nearest = Score;
+                    Current.bCableInPlane = true;
+                    Current.CablePoint = Point;
+                    Current.CableAxis = AB.GetSafeNormal();
+                    Current.SignedDistance = FVector::DotProduct(Point-Hinge,Outside);
+                }
+            }
+        }
+        A = B;
+    }
+
+    constexpr double CableRadius = FFerrataCableSpan::OuterRadiusCm;
+    constexpr double OpenMouth = 2*CableRadius+0.05;
+    const bool bChanged = State.clips[Side] != TransferCommittedSegments[Side];
+    const bool bOpen = Current.bCableInPlane && Current.GateOpening >= OpenMouth;
+    const double Direction = Transfer.bAttaching ? -1.0 : 1.0;
+    if (bOpen)
+    {
+        ++Transfer.OpenSamples;
+        if (!bChanged && Direction*Current.SignedDistance < 0) Transfer.bOpenedBeforeCommit = true;
+    }
+    const FTransferGateSample& Last = Transfer.Last;
+    if (bOpen && Last.bCableInPlane && Last.GateOpening >= OpenMouth
+        && Direction*Last.SignedDistance < 0 && Direction*Current.SignedDistance >= 0)
+    {
+        const double Fraction = Last.SignedDistance / (Last.SignedDistance-Current.SignedDistance);
+        const FVector Crossing = FMath::Lerp(Last.CablePoint,Current.CablePoint,Fraction);
+        const FVector Axis = FMath::Lerp(Last.CableAxis,Current.CableAxis,Fraction).GetSafeNormal();
+        const double Along = FVector::DotProduct(Crossing-Hinge,Chord)/Chord.SizeSquared();
+        if (Along > 0 && Along < 1 && FMath::Abs(Axis.X) >= 0.8 && FMath::Abs(Last.GateOpening-Current.GateOpening) <= 0.1)
+        {
+            Transfer.CrossingClearance = CableClearanceAtGate(Mesh,Crossing,Axis);
+            if (TransferStep == ETransferReplayStep::CheckBurst && BurstCommits == 0 && Transfer.CrossingClearance > 0.025)
+                CaptureTransferGate(Clip.TransformPosition(Crossing));
+        }
+    }
+    Transfer.Last = Current;
+    if (!bChanged) return;
+
+    // For an oblique wire the footprint in the plane can be larger than its radius.
+    const double RequiredSide = CableRadius/FMath::Max(0.5,FMath::Abs(Current.CableAxis.X)) - 0.02;
+    const bool bCorrectSide = Current.bCableInPlane && Direction*Current.SignedDistance >= RequiredSide;
+    const bool bCorrectGate = Transfer.bAttaching ? Current.GateOpening <= 0.1 : bOpen;
+    const int32 ExpectedSpan = Transfer.bAttaching ? SpanIndex : INDEX_NONE;
+    bool bOrder = true;
+    if (TransferStep == ETransferReplayStep::CheckBurst)
+    {
+        bOrder = BurstCommits < 4 && Side == BurstCommits/2 && Transfer.bAttaching == (BurstCommits%2 == 1);
+        ++BurstCommits;
+    }
+    const bool bPass = Transfer.bOpenedBeforeCommit && Transfer.CrossingClearance > 0.025
+        && bCorrectSide && bCorrectGate && bOrder && State.clips[Side] == ExpectedSpan;
+    TSharedRef<FJsonObject> Evidence = MakeShared<FJsonObject>();
+    Evidence->SetBoolField(TEXT("passed"),bPass);
+    Evidence->SetNumberField(TEXT("side"),Side);
+    Evidence->SetNumberField(TEXT("span"),SpanIndex);
+    Evidence->SetBoolField(TEXT("attaching"),Transfer.bAttaching);
+    Evidence->SetBoolField(TEXT("commandOrderCorrect"),bOrder);
+    Evidence->SetBoolField(TEXT("observedOpenGateBeforeCommit"),Transfer.bOpenedBeforeCommit);
+    Evidence->SetNumberField(TEXT("openGatePoseSamples"),Transfer.OpenSamples);
+    Evidence->SetNumberField(TEXT("crossingClearanceCm"),Transfer.CrossingClearance);
+    Evidence->SetNumberField(TEXT("signedCableDistanceAtCommitCm"),Current.SignedDistance);
+    Evidence->SetNumberField(TEXT("requiredClearSideDistanceCm"),RequiredSide);
+    Evidence->SetNumberField(TEXT("gateOpeningAtCommitCm"),Current.GateOpening);
+    Evidence->SetNumberField(TEXT("secondsFromFirstRenderedFrame"),State.elapsed-Transfer.Started);
+    PhysicalTransferChecks.Add(MakeShared<FJsonValueObject>(Evidence));
+    if (!bPass)
+    { Finish(false,TEXT("Clip engagement did not follow the rendered cable crossing, gate position or command order.")); return; }
+    TransferCommittedSegments[Side] = State.clips[Side];
+    Transfer.bCommitted = true;
+    Record(Transfer.bAttaching ? TEXT("observed_closed_attachment") : TEXT("observed_cable_cleared_gate"));
+}
+
+void AFerrataPlaytest::DriveTransferReplay()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    switch (TransferStep)
+    {
+        case ETransferReplayStep::Approach:
+            if (Now < NextActionAt) return;
+            if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0 || Sim.AttachedCount() != 2)
+            { Finish(false,TEXT("The gate replay could not begin on a sound hold with two seated clips.")); return; }
+            if (State.row < ProtectedReleaseRow)
+            {
+                MoveAlongRoute(TEXT("approach_gate_replay_hold"));
+                return;
+            }
+            for (int32 Side = 0; Side < 2; ++Side) TransferCommittedSegments[Side] = State.clips[Side];
+            bTrackTransfers = true;
+            Input(TEXT("inspect_gates"),&AFerrataPawn::InspectGear);
+            TransferStep = bRestartedTransferReplay ? ETransferReplayStep::DetachBoth : ETransferReplayStep::QueueBurst;
+            return;
+
+        case ETransferReplayStep::QueueBurst:
+            if (Now < NextActionAt) return;
+            if (!RequestClipTransfer(TEXT("burst_Q_detach"),0) || !RequestClipTransfer(TEXT("burst_Q_attach"),0)
+                || !RequestClipTransfer(TEXT("burst_E_detach"),1) || !RequestClipTransfer(TEXT("burst_E_attach"),1)) return;
+            if (!Pawn->IsClipTransferPending(0) || !Pawn->IsClipTransferPending(1))
+            { Finish(false,TEXT("The rapid Q/Q/E/E burst did not retain work for both clips.")); return; }
+            TransferStep = ETransferReplayStep::CheckBurst;
+            return;
+
+        case ETransferReplayStep::CheckBurst:
+            if (HasPendingClipTransfers()) return;
+            if (BurstCommits != 4 || Sim.AttachedCount() != 2 || State.falls != 0)
+            { Finish(false,TEXT("The four queued commands did not detach and reattach each clip in order.")); return; }
+            if (IsValid(VisualReviewCamera))
+            {
+                RestorePlayerView();
+                Record(TEXT("restore_player_view_after_gate_capture"));
+            }
+            Record(TEXT("rapid_Q_Q_E_E_committed_in_order"));
+            TransferStep = ETransferReplayStep::DetachBoth;
+            return;
+
+        case ETransferReplayStep::DetachBoth:
+            if (HasPendingClipTransfers() || Now < NextActionAt) return;
+            if (!RequestClipTransfer(TEXT("unclip_left_for_engagement_fall"),0)
+                || !RequestClipTransfer(TEXT("unclip_right_for_engagement_fall"),1)) return;
+            TransferStep = ETransferReplayStep::BeginAttach;
+            return;
+
+        case ETransferReplayStep::BeginAttach:
+            if (HasPendingClipTransfers()) return;
+            if (Sim.AttachedCount() != 0)
+            { Finish(false,TEXT("Expected two detached clips before the engagement-fall test.")); return; }
+            if (!RequestClipTransfer(TEXT("begin_unprotected_reattach"),0)) return;
+            TransferStep = ETransferReplayStep::Release;
+            return;
+
+        case ETransferReplayStep::Release:
+            if (bRestartedTransferReplay)
+            {
+                if (State.clips[0] < 0 && Pawn->IsClipTransferPending(0)) return;
+                if (State.clips[0] < 0 || State.clips[1] >= 0 || Pawn->GetClipGateAngle(0) > 0.1)
+                { Finish(false,TEXT("The protected release must occur on the first closed engagement of the left clip alone.")); return; }
+                bReleasedProtected = true;
+                Input(TEXT("release_after_closed_engagement"),&AFerrataPawn::ReleaseHold);
+            }
+            else
+            {
+                if (Sim.AttachedCount() != 0 || !Pawn->IsClipTransferPending(0))
+                { Finish(false,TEXT("The pre-engagement release did not find a pending transfer with zero attachments.")); return; }
+                const FTransferGateSample& Gate = PhysicalTransfer.Last;
+                if (PhysicalTransfer.Side != 0 || !Gate.bCableInPlane || PhysicalTransfer.CrossingClearance <= 0.025
+                    || Gate.SignedDistance >= 0 || Gate.GateOpening < 2*FFerrataCableSpan::OuterRadiusCm) return;
+                if (!RequestClipTransfer(TEXT("queue_right_reattach_before_fall"),1)) return;
+                Input(TEXT("release_before_gate_engagement"),&AFerrataPawn::ReleaseHold);
+                const TSharedPtr<FJsonObject> Evidence = Actions.Last()->AsObject();
+                Evidence->SetNumberField(TEXT("signedCableDistanceAtReleaseCm"),Gate.SignedDistance);
+                Evidence->SetNumberField(TEXT("gateOpeningAtReleaseCm"),Gate.GateOpening);
+                Evidence->SetNumberField(TEXT("crossingClearanceCm"),PhysicalTransfer.CrossingClearance);
+            }
+            if (State.phase != vf::ClimbPhase::Falling)
+            { Finish(false,TEXT("Releasing the hold did not start the engagement test fall.")); return; }
+            TransferStep = ETransferReplayStep::ObserveFall;
+            return;
+
+        case ETransferReplayStep::ObserveFall:
+            if ((!bReleasedProtected && Sim.AttachedCount() != 0)
+                || (bReleasedProtected && (State.clips[0] < 0 || State.clips[1] >= 0)))
+            { Finish(false,TEXT("A pending command changed the committed attachments after the fall began.")); return; }
+            if (State.phase == vf::ClimbPhase::Falling)
+            {
+                if (Pawn->GetGearPoseVersion() != TransferPoseVersion && HasPendingClipTransfers())
+                    Finish(false,TEXT("The first rendered fall pose kept pending clip work."));
+                return;
+            }
+            if (HasPendingClipTransfers() || State.falls != 1)
+            { Finish(false,TEXT("The fall did not cancel all pending clip work.")); return; }
+            if (bReleasedProtected)
+            {
+                if (State.phase != vf::ClimbPhase::Arrested || State.clips[0] < 0 || State.clips[1] >= 0)
+                { Finish(false,TEXT("The freshly closed attachment failed to arrest the fall.")); return; }
+                if (LanyardSamples.Loaded == 0) return;
+                Finish(PhysicalTransferChecks.Num() == 9,TEXT("Queued Q/Q/E/E transferred in order. Open unengaged clips gave no protection, and the closed engaged clip arrested the later fall."));
+            }
+            else
+            {
+                if (State.phase != vf::ClimbPhase::Dead || Sim.AttachedCount() != 0)
+                { Finish(false,TEXT("A pending attachment incorrectly protected the fall before engagement.")); return; }
+                Capture(TEXT("04_fall_before_engagement"));
+                TransferStep = ETransferReplayStep::Restart;
+            }
+            return;
+
+        case ETransferReplayStep::Restart:
+            if (Now < NextActionAt) return;
+            bTrackTransfers = false;
+            PhysicalTransfer = {};
+            bRestartedTransferReplay = true;
+            Input(TEXT("restart_for_closed_engagement_fall"),&AFerrataPawn::Confirm);
+            TransferStep = ETransferReplayStep::Approach;
+            return;
+    }
 }
 
 void AFerrataPlaytest::DriveClimb()
@@ -1518,13 +1885,14 @@ void AFerrataPlaytest::DriveClimb()
     }
     if (Scenario==TEXT("fatal") && (State.row>=vf::ClimbSimulation::FirstMissingRow-3 || ScenarioStep>0))
     {
+        if (HasPendingClipTransfers()) return;
         if (ScenarioStep==0)
         {
-            Input(TEXT("detach_left_clip"),&AFerrataPawn::ToggleLeftClip);
+            if (!RequestClipTransfer(TEXT("detach_left_clip"),0)) return;
         }
         else if (ScenarioStep==1)
         {
-            Input(TEXT("detach_right_clip"),&AFerrataPawn::ToggleRightClip);
+            if (!RequestClipTransfer(TEXT("detach_right_clip"),1)) return;
             NextActionAt=Now+1.5;
         }
         else
@@ -1633,21 +2001,21 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (GearCaptureStep == 2)
         {
-            Input(TEXT("detach_left_for_visual_check"), &AFerrataPawn::ToggleLeftClip);
-            NextActionAt = Now + 0.25;
+            if (!RequestClipTransfer(TEXT("detach_left_for_visual_check"), 0)) return;
+            NextActionAt = Now;
             GearCaptureStep = 3;
         }
         else if (GearCaptureStep == 3)
         {
-            if (State.clips[0] >= 0 || State.clips[1] < 0)
+            if (Pawn->GetClipVisualPhase(0) == 2 && Pawn->GetClipGateAngle(0) > 5 && State.clips[1] >= 0)
             {
-                Finish(false, TEXT("Visual transfer check expected an open left clip and protected right clip."));
-                return;
+                Capture(TEXT("04_gear_left_open"));
+                GearCaptureStep = 4;
             }
-            Capture(TEXT("04_gear_left_open"));
-            GearCaptureStep = 4;
+            else if (!Pawn->IsClipTransferPending(0))
+                Finish(false, TEXT("Visual transfer replay missed the open left gate with the right clip attached."));
         }
-        else if (State.clips[0] == 1 && State.clips[1] == 1)
+        else if (!HasPendingClipTransfers() && State.clips[0] == 1 && State.clips[1] == 1)
         {
             Input(TEXT("finish_gear_inspection"), &AFerrataPawn::InspectGear);
             GearCaptureStep = 5;
@@ -1865,6 +2233,7 @@ void AFerrataPlaytest::DriveClimb()
 
 void AFerrataPlaytest::Navigate()
 {
+    if (HasPendingClipTransfers()) return;
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
     if (State.stamina < 35)
@@ -1880,8 +2249,7 @@ void AFerrataPlaytest::Navigate()
         {
             if (State.clips[Clip] == Target) continue;
             if (Sim.AttachedCount() == 0) { Finish(false, TEXT("Safe ascent driver unexpectedly lost both clip attachments.")); return; }
-            Input(Clip == 0 ? TEXT("transfer_left_clip") : TEXT("transfer_right_clip"),
-                  Clip == 0 ? &AFerrataPawn::ToggleLeftClip : &AFerrataPawn::ToggleRightClip);
+            RequestClipTransfer(Clip == 0 ? TEXT("transfer_left_clip") : TEXT("transfer_right_clip"), Clip);
             return;
         }
     }
@@ -1975,8 +2343,8 @@ void AFerrataPlaytest::Finish(bool bSuccess, const FString& Message)
     if (bFinished) return;
     RestorePlayerView();
     bFinished = true;
-    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent");
-    const bool bExpectLoaded=Scenario==TEXT("protected");
+    const bool bExpectFree=Scenario==TEXT("movement") || Scenario==TEXT("fatal") || Scenario==TEXT("ascent") || Scenario==TEXT("transfer");
+    const bool bExpectLoaded=Scenario==TEXT("protected") || Scenario==TEXT("transfer");
     const bool bExpectTraverse=Scenario==TEXT("ascent");
     const bool bLanyardPass=LanyardSamples.bFinite && LanyardSamples.Attached>0 && LanyardSamples.MaxEndpointError<0.1
         && LanyardSamples.MaxCableError<0.1 && LanyardSamples.MinSameCableSpacing>=14.9
@@ -2040,6 +2408,13 @@ void AFerrataPlaytest::WriteResultAndExit()
         Report->SetStringField(TEXT("movementVisualCameraPolicy"), TEXT("Neutral ascent/descent use ordinary gameplay framing after restart, without test camera overrides. The later gear-inspection descent follows the Pawn's normal transition back to gameplay framing when a move is accepted."));
     }
     else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
+    if (Scenario == TEXT("transfer"))
+    {
+        Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
+        Report->SetNumberField(TEXT("queuedBurstCommitCount"),BurstCommits);
+        Report->SetStringField(TEXT("transferGeometryMethod"),TEXT("The replay projects the rendered wire centreline into the plane of the actual generated gate rings. It interpolates two open poses bracketing each crossing and measures centreline-to-metal triangle distance minus the wire's enclosing radius. It separately verifies committed attachment against cable position and rendered gate closure. Clearance covers the sampled crossing, not continuous motion."));
+        Report->SetStringField(TEXT("transferVisualFraming"),TEXT("The optional close-up uses a temporary 45-degree review camera at the live player eye, aimed at the measured open aperture. The player view is restored before later commands. Geometry checks and Q/E input timing are independent of the review camera."));
+    }
     TSharedRef<FJsonObject> Performance = IntervalStatistics(FrameIntervalsMs);
     Performance->SetStringField(TEXT("method"), TEXT("Raw wall-clock intervals between actor ticks while the climbing screen is active, after 3 seconds of gameplay warm-up and before scenario completion. These are not GPU render timings."));
     Performance->SetStringField(TEXT("limitation"), TEXT("Scripted screenshot capture, asset streaming, shader compilation, frame caps and other system activity can stall these intervals. No outliers or screenshot stalls are removed; this is playback evidence, not an isolated benchmark."));

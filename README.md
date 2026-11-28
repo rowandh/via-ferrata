@@ -15,19 +15,19 @@ missing full-body art remain limiting, particularly when looking down the wall.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review12/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review13/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review12`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review13`.
 
-Review12 fits each staple and cable anchor independently to the face. The
-gloves follow the angle of each ribbed bar, and the line keeps its modeled
-steel strands through the traverse. Slack carabiners settle downhill and
-rotate toward the harness under load. Released clips swing from their lanyards.
+Review13 routes the wire through the open gate during each transfer. The release
+and attachment events follow the rendered gate and wire. Released clips swing
+from their lanyards. The fitted staples carry sharper raised ribs, and the wire
+rope's six outer strands wind around the core through the traverse.
 [Hardware references](research/camaleno-hardware.md) · [Route spacing](research/route-layout.md)
 
 The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review12`. The scripted runs include the hardware
-close-ups, the ascent, fall recovery, an unclipped misstep and wet rock.
+`Saved/PackagedPlaytests/Review13`. The scripted runs include the hardware
+close-ups, the ascent, falls before and after gate closure, and wet rock.
 Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
@@ -82,7 +82,8 @@ Gamepad D-pad, shoulders, bottom/left face buttons, right stick and Start provid
 the main climb, clip, brace/recovery, look and confirm actions. Controller feel
 and complete menu navigation still require hardware validation.
 
-At each anchor, transfer one carabiner to the next cable segment, then the other.
+At each anchor, detach and reattach one carabiner to the next cable segment,
+then repeat with the other. Wait until the first gate closes to confirm protection.
 Follow the route direction shown in the HUD. Normal framing follows the route
 until you take over with the mouse or right stick.
 At a missing staple, follow the prompt to lean and then make the longer reach
@@ -96,14 +97,12 @@ lean away from falling stone, and tuck your face for insects. A long reach on
 wet rock needs at least 45% grip. The climb is an authored game adaptation of
 Camaleño, with fictional equipment damage and encounters. [Route research](research/route-layout.md)
 links the first-hand and official references for the direction, traverse and rock holds.
-Attachment changes immediately on Q/E and is shown as Clipped or Detached.
-The glove performs a 0.60-second reach, carry and return; during carry it follows
-the carabiner spine while the gate opens and closes. Repeated input retargets
-from the displayed pose. Imported thumb-pad skin follows the gate sleeve during
-carry. Six native and packaged probes check a maximum 5 mm gap and 2 mm sampled
-penetration; Review8 measured at most 1.26 mm gap and no sampled penetration.
-This is not a full-hand collision proof, and the right palm obscures the gate
-in the preset inspection view.
+Q and E queue clip operations. One hand transfers its clip at a time, keeping
+the other hand on the route. Detaching takes about 0.6 seconds. Reattaching
+takes about 0.8 seconds so the hand can lift the clip to the cable. The HUD
+shows the current attachment and marks pending motion. Detachment registers
+when the wire clears the gate. Attachment registers when the gate closes around
+the wire. The glove follows the clip spine and its thumb follows the gate sleeve.
 
 The two hooks slide and pivot on the rendered cable. A detached hook drops
 under gravity and swings from its lanyard. The lanyard joins the harness to
@@ -117,6 +116,7 @@ simulation follows the climbing rules and does not decide who survives a fall.
 python3 Scripts/project.py test
 
 # After build and prepare, actual rendered Unreal playbacks:
+python3 Scripts/project.py playtest --scenario transfer
 python3 Scripts/project.py playtest --scenario movement
 python3 Scripts/project.py playtest --scenario ascent
 python3 Scripts/project.py playtest --scenario protected

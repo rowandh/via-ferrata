@@ -38,6 +38,8 @@ public:
     FVector GetHandGripContact(int32 Index) const { return HandContacts[FMath::Clamp(Index, 0, 1)]; }
     FVector GetHandPoseTarget(int32 Index) const { return HandPoseTargets[FMath::Clamp(Index, 0, 1)]; }
     int32 GetClipVisualPhase(int32 Index) const { return ClipVisualPhase[FMath::Clamp(Index, 0, 1)]; }
+    bool IsClipTransferPending(int32 Side) const;
+    int32 GetClipTransferSpan(int32 Side) const;
     uint32 GetGearPoseVersion() const { return GearPoseVersion; }
     float GetClipGateAngle(int32 Index) const { return ClipGateAngles[FMath::Clamp(Index, 0, 1)]; }
     FTransform GetClipWorldPose(int32 Index) const;
@@ -86,20 +88,29 @@ private:
     UPROPERTY() TObjectPtr<USoundWaveProcedural> WindWave;
     UPROPERTY() TObjectPtr<UMaterialInterface> RopeMaterial;
     FFerrataLanyard Lanyards[2];
-    bool bFreeHookReleased[2] = {true,true};
-    FVector ClipReleaseContact[2];
     float LookYaw = 6;
     float LookPitch = -8;
     float RouteFov = 78;
     float TraverseLean = 0;
     float StepAnimation = 0;
     float FaceTuck = 0;
-    float ClipAnimation[2] = {0,0};
-    FTransform ClipStartPoses[2];
+    enum class EClipPhase : uint8 { Reach, Carry, Return };
+    struct FClipTransfer
+    {
+        int32 Hand = INDEX_NONE;
+        int32 Span = INDEX_NONE;
+        EClipPhase Phase = EClipPhase::Reach;
+        bool bAttaching = false;
+        bool bCommitted = false;
+        float Time = 0;
+        FVector HandStart = FVector::ZeroVector;
+        FVector ReleaseContact = FVector::ZeroVector;
+        FTransform PickedUpPose = FTransform::Identity;
+    };
+    FClipTransfer ClipTransfer;
+    TArray<int32, TInlineAllocator<4>> QueuedClips;
     float ClipGateAngles[2] = {0,0};
-    float ClipStartGateAngles[2] = {0,0};
     float ClipGripBlend[2] = {0,0};
-    float ClipStartGripBlend[2] = {0,0};
     int32 ClipVisualPhase[2] = {0,0}; // 0 idle, 1 reach, 2 carry, 3 return; last rendered pose.
     uint32 GearPoseVersion = 0;
     struct FHandReach
@@ -119,7 +130,6 @@ private:
     FVector HandContacts[2] = {FVector::ZeroVector, FVector::ZeroVector};
     int32 HandSupportRows[2] = {INDEX_NONE, INDEX_NONE};
     FVector HandPoseTargets[2] = {FVector::ZeroVector, FVector::ZeroVector};
-    FVector ClipHandStarts[2] = {FVector::ZeroVector, FVector::ZeroVector};
     float HandRelease[2] = {0, 0};
     float HandRockBlend[2] = {0, 0};
     float HandGripYaw[2] = {0, 0};
@@ -129,7 +139,6 @@ private:
     int32 HandBodyRow = 0;
     bool bHandsInitialized = false;
     vf::ClimbPhase HandAnimationPhase = vf::ClimbPhase::Climbing;
-    float GearUpdate = 0;
     double AudioPhase = 0;
     uint32 NoiseSeed = 1234567;
     FVector CameraPosition;
@@ -143,6 +152,9 @@ private:
     bool bBlendLookPreset = false;
     void Move(int Vertical, int Lateral);
     void Clip(int Index);
+    void StartQueuedClip();
+    void AbortClipTransfer();
+    FTransform PoseClip(int32 Hand, float Dt, const FVector& HarnessCenter, bool bHanging, FVector& HandTarget);
     void StartClimb();
     void LookHorizontal(float Value);
     void LookVertical(float Value);
@@ -154,6 +166,7 @@ private:
     void FocusRoute(bool bBlend = true);
     void ApplyHardwarePlacement();
     FVector HoldStance(const vf::Hold& Hold) const;
+    FVector KeepHarnessClear(FVector Eye) const;
     float GripYawForRow(int32 Row) const;
     FVector GripContactForHold(const vf::Hold& Hold, int32 Side, double StapleOffset) const;
     TArray<TStaticArray<FVector,2>> RockGripContacts;

@@ -1,4 +1,5 @@
 #include "FerrataLanyard.h"
+#include "FerrataCarabiner.h"
 #include "FerrataEnvironment.h"
 #include "Math/RotationMatrix.h"
 
@@ -89,6 +90,11 @@ void SeatOnCable(const FFerrataCableSpan& Span, const FVector& Target, int32 Sid
         }
     }
 }
+}
+
+FVector FFerrataLanyard::HookEye()
+{
+    return FerrataCarabiner::RopeEye();
 }
 
 void FFerrataLanyard::Reset()
@@ -221,10 +227,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         if (FVector::DotProduct(Normal, PreviousNormal) < 0)
             Normal = -Normal;
         const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, Normal).ToQuat();
-        // Seat the cable against the inside of the top arc. The oblique cable's
-        // distance to the arc is (6 - SeatZ) * sin(tilt), not its local Z gap.
-        constexpr double SumOfRadiiAndClearance = 0.55 + FFerrataCableSpan::OuterRadiusCm + 0.06;
-        LocalCablePoint = FVector(0, 0, 6.0 - SumOfRadiiAndClearance / Across);
+        LocalCablePoint = FerrataCarabiner::SeatPoint(Across);
         Hook = FTransform(Rotation, CablePivot - Rotation.RotateVector(LocalCablePoint));
         bFreeInitialized = false;
     }

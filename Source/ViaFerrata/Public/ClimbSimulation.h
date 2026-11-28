@@ -96,6 +96,9 @@ public:
     // Camaleño-only compatibility for the existing native playtest entry point.
     static int SegmentForPoint(int point);
     bool IsInRockfallPath() const;
+    // The host commits at contact. Pass -1 to detach or the recorded cable segment to attach.
+    bool CanCommitClip(int index, int segment) const;
+    bool CommitClip(int index, int segment);
     bool ToggleClip(int index);
     bool Brace();
     bool Recover();

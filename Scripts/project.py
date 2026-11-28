@@ -330,7 +330,7 @@ def main():
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
-                                               "insects", "movement", "wet", "hardware"], default="ascent")
+                                               "insects", "movement", "wet", "hardware", "transfer"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()

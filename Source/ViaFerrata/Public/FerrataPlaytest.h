@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/Actor.h"
+#include "FerrataLanyard.h"
 #include "FerrataPlaytest.generated.h"
 
 class AFerrataPawn;
@@ -108,9 +109,11 @@ private:
     uint32 ClipProbePoseVersion = 0;
     int32 ClipPhaseSamples[4] = {0,0,0,0};
     FTransform ClipProbeStartPose;
+    FFerrataLanyard ClipProbeUncommandedLanyard;
     FVector ClipProbeStartBone, ClipProbeSupportBone;
     double ClipProbeStarted = 0;
-    double ClipFirstPoseJump = 0, ClipFirstRotationJump = 0, ClipFirstHandStep = 0;
+    double ClipFirstFrameMotion = 0, ClipFirstFrameRotation = 0;
+    double ClipFirstUnexpectedMotion = 0, ClipFirstUnexpectedRotation = 0, ClipFirstHandStep = 0;
     double ClipContactError = 0, ClipSupportError = 0, ClipMaxGateAngle = 0, ClipCarryTravel = 0;
     double ClipMaxGateSeparation = 0, ClipFinalGateSeparation = 0;
     int32 ClipGateGeometrySamples = 0;
@@ -122,11 +125,42 @@ private:
     TArray<TSharedPtr<FJsonValue>> ClipThumbPoseDiagnostics;
     TSharedPtr<FJsonObject> ClipWorstThumbPose;
     int32 ClipFailureVisualStep = 0;
-    double ClipFailureVisualStarted = 0;
     FString ClipFailureMessage;
     bool bClipOtherAttached = true;
+    bool bClipProbeStartedAttached = false;
+
+    enum class ETransferReplayStep : uint8
+    {
+        Approach, QueueBurst, CheckBurst, DetachBoth, BeginAttach, Release, ObserveFall, Restart
+    };
+    struct FTransferGateSample
+    {
+        bool bCableInPlane = false;
+        FVector CablePoint = FVector::ZeroVector;
+        FVector CableAxis = FVector::ZeroVector;
+        double SignedDistance = 0;
+        double GateOpening = 0;
+    };
+    struct FPhysicalTransfer
+    {
+        int32 Side = INDEX_NONE, Span = INDEX_NONE, Phase = 0;
+        bool bAttaching = false, bOpenedBeforeCommit = false, bCommitted = false;
+        int32 OpenSamples = 0;
+        double Started = 0;
+        double CrossingClearance = -1;
+        FTransferGateSample Last;
+    };
+    ETransferReplayStep TransferStep = ETransferReplayStep::Approach;
+    FPhysicalTransfer PhysicalTransfer;
+    TArray<TSharedPtr<FJsonValue>> PhysicalTransferChecks;
+    int32 TransferCommittedSegments[2] = {INDEX_NONE, INDEX_NONE};
+    int32 BurstCommits = 0;
+    uint32 TransferPoseVersion = 0;
+    bool bTrackTransfers = false, bRestartedTransferReplay = false, bReleasedProtected = false;
 
     void Input(const TCHAR* Name, void (AFerrataPawn::*Command)());
+    bool RequestClipTransfer(const TCHAR* Name, int32 Side);
+    bool HasPendingClipTransfers() const;
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
@@ -139,13 +173,16 @@ private:
     bool CompleteMovementProbe(bool bInterrupted = false);
     bool CheckSettledHands(const TCHAR* Name);
     void BeginClipProbe(const TCHAR* Name, int32 Index = 0);
-    void SampleClipProbe();
-    bool CompleteClipProbe(bool bInterrupted = false);
+    void SampleClipProbe(float DeltaSeconds);
+    bool CompleteClipProbe();
     bool CheckNeutralRungVisibility(const TCHAR* Name);
     double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;
     bool CheckInsectVisual(bool bActive);
     bool CaptureMovementVisual(const TCHAR* Prefix, bool& bLeadCaptured, bool& bFollowerCaptured);
     void DriveMovement();
+    void DriveTransferReplay();
+    void SamplePhysicalTransfer();
+    void CaptureTransferGate(const FVector& AperturePoint);
     bool RunInputBindingChecks();
     bool CheckTransitionGeometry();
     void SampleLanyards();

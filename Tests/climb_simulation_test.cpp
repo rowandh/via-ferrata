@@ -312,6 +312,68 @@ int main() {
     }
     {
         ClimbSimulation climb;
+        climbTo(climb, FirstAnchor);
+        assert(!climb.CanCommitClip(0, 1)); // An attached clip must first detach.
+        assert(!climb.CommitClip(-1, -1) && !climb.CommitClip(2, -1));
+        assert(climb.CanCommitClip(1, -1) && climb.CommitClip(1, -1));
+        assert(climb.CanCommitClip(1, 0) && climb.CanCommitClip(1, 1));
+        assert(climb.CommitClip(1, 1));
+        assert(climb.CanCommitClip(0, -1));
+        assert(climb.State().clips[0] == 0 && climb.AttachedCount() == 2);
+        climb.Tick(0.4);
+        assert(!climb.Step(1, 0)); // A queued detach still leaves the old cable stop live.
+        assert(climb.CommitClip(0, -1));
+        const int recordedSegment = climb.State().clipTargetSegment;
+        assert(recordedSegment == 1 && climb.CanCommitClip(0, recordedSegment));
+        assert(!climb.Step(-1, 0) && climb.State().clipTargetSegment == 0);
+        assert(climb.CommitClip(0, recordedSegment));
+        assert(climb.State().clips[0] == 1 && climb.State().clipTargetSegment == 0);
+        assert(climb.AttachedCount() == 2);
+    }
+    {
+        ClimbSimulation climb;
+        climbTo(climb, FirstAnchor);
+        assert(climb.CommitClip(0, -1) && climb.CommitClip(1, -1));
+        assert(climb.CanCommitClip(0, 0)); // The old span is still reachable from the stop.
+        move(climb);
+        const auto before = climb.State();
+        assert(!climb.CanCommitClip(0, 0) && !climb.CommitClip(0, 0));
+        assert(!climb.CommitClip(0, -1) && !climb.CommitClip(0, -2));
+        assert(!climb.CommitClip(0, std::numeric_limits<int>::max()));
+        assert(climb.State().clips == before.clips && climb.State().message == before.message);
+        assert(climb.State().clipTargetSegment == before.clipTargetSegment && climb.State().row == before.row);
+        assert(climb.ToggleClip(0) && climb.State().clips[0] == 1);
+    }
+    {
+        ClimbSimulation ready;
+        climbTo(ready, FirstAnchor);
+        assert(ready.CommitClip(0, -1) && ready.CommitClip(1, -1));
+        assert(ready.CanCommitClip(0, 1) && ready.AttachedCount() == 0);
+        auto beforeContact = ready;
+        beforeContact.ForceFall();
+        const auto falling = beforeContact.State();
+        assert(!beforeContact.CanCommitClip(0, 1) && !beforeContact.CommitClip(0, 1));
+        assert(beforeContact.State().clips == falling.clips && beforeContact.State().message == falling.message);
+        beforeContact.Tick(2);
+        assert(beforeContact.State().phase == ClimbPhase::Dead);
+
+        assert(ready.CommitClip(0, 1));
+        assert(ready.CanCommitClip(0, -1));
+        auto afterRelease = ready;
+        assert(afterRelease.CommitClip(0, -1));
+        afterRelease.ForceFall();
+        afterRelease.Tick(2);
+        assert(afterRelease.State().phase == ClimbPhase::Dead);
+
+        ready.ForceFall(); // The queued release has not taken effect.
+        assert(!ready.CanCommitClip(0, -1) && !ready.CommitClip(0, -1));
+        assert(ready.AttachedCount() == 1);
+        ready.Tick(2);
+        assert(ready.State().phase == ClimbPhase::Arrested);
+        assert(!ready.CommitClip(0, -1));
+    }
+    {
+        ClimbSimulation climb;
         auto clipped = climb;
         climb.ToggleClip(0);
         climb.ToggleClip(1);

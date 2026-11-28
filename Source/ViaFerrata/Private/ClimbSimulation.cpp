@@ -333,18 +333,36 @@ void ClimbSimulation::EnterHold() {
     }
 }
 
-bool ClimbSimulation::ToggleClip(int index) {
-    if (index < 0 || index >= 2 || state_.phase != ClimbPhase::Climbing)
+bool ClimbSimulation::CanCommitClip(int index, int segment) const {
+    if (index < 0 || static_cast<std::size_t>(index) >= state_.clips.size()
+        || state_.phase != ClimbPhase::Climbing)
         return false;
-    int& clip = state_.clips[static_cast<std::size_t>(index)];
-    if (clip >= 0) {
-        clip = -1;
+    const bool attached = state_.clips[static_cast<std::size_t>(index)] >= 0;
+    if (segment == -1)
+        return attached;
+    const auto& anchors = Anchors();
+    if (attached || segment < 0 || static_cast<std::size_t>(segment) >= anchors.size() - 1)
+        return false;
+    return state_.row >= anchors[segment] && state_.row <= anchors[segment + 1];
+}
+
+bool ClimbSimulation::CommitClip(int index, int segment) {
+    if (!CanCommitClip(index, segment))
+        return false;
+    state_.clips[static_cast<std::size_t>(index)] = segment;
+    if (segment == -1) {
         state_.message = AttachedCount() == 0 ? "UNPROTECTED / Both clips are detached. A fall is fatal." : "ONE CLIP HOLDS / Reattach the detached clip before releasing the other.";
     } else {
-        clip = state_.clipTargetSegment;
         state_.message = AttachedCount() == 2 ? "BOTH CLIPS ATTACHED / Check your next hold." : "CLIP ATTACHED / One attachment is protecting you.";
     }
     return true;
+}
+
+bool ClimbSimulation::ToggleClip(int index) {
+    if (index < 0 || static_cast<std::size_t>(index) >= state_.clips.size())
+        return false;
+    const int clip = state_.clips[static_cast<std::size_t>(index)];
+    return CommitClip(index, clip >= 0 ? -1 : state_.clipTargetSegment);
 }
 
 bool ClimbSimulation::Brace() {
