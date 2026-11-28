@@ -20,6 +20,7 @@ namespace FerrataCourses
     // The order is part of the save format and the Northern Spain circuit.
     inline constexpr int32 Camaleno = 0;
     inline constexpr int32 Pandillo = 1;
+    inline constexpr int32 Sorrosal = 2;
     inline constexpr int32 Count = 6;
 
     VIAFERRATA_API const FFerrataCourse& Get(int32 CourseIndex);

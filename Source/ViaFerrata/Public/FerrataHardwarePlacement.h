@@ -1,9 +1,10 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "ClimbSimulation.h"
+#include "Containers/StaticArray.h"
 
 class AFerrataScannedCliff;
-namespace vf { class ClimbSimulation; }
 
 struct FFerrataStaplePlacement
 {
@@ -12,6 +13,7 @@ struct FFerrataStaplePlacement
     double GripWidthCm = 32.0;
     double LeftDepthCm = 0.0;
     double RightDepthCm = 0.0;
+    bool bDrawStaple = true;
 
     FQuat GripRotation() const { return FQuat(FVector::UpVector, FMath::DegreesToRadians(YawDegrees)); }
 };
@@ -28,4 +30,12 @@ struct FFerrataHardwarePlacement
     TMap<int32, FFerrataAnchorPlacement> Anchors;
 
     bool LoadCamaleno(const vf::ClimbSimulation& Climb, const AFerrataScannedCliff& Cliff);
+};
+
+struct FFerrataFittedCourse
+{
+    vf::CourseProfile Profile;
+    FFerrataHardwarePlacement Hardware;
+    TArray<FVector> Stances;
+    TArray<TStaticArray<FVector, 2>> RockContacts;
 };

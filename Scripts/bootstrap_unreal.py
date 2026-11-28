@@ -41,6 +41,9 @@ def prepare():
     runpy.run_path(str(ROOT / "Scripts/import_grass.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_arms.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_pandillo.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_sorrosal_rock.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_sorrosal.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_sorrosal_water.py"), run_name="__main__")
     if (ROOT / "Assets/Generated/ClimberBody/body-manifest.json").is_file():
         runpy.run_path(str(ROOT / "Scripts/import_climber_body.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/tune_clouds.py"), run_name="__main__")
@@ -64,7 +67,7 @@ def prepare():
         unreal.EditorAssetLibrary.save_asset("/Game/Blueprints/" + name)
 
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
-    maps = ["/Game/Maps/Camaleno", "/Game/Maps/Pandillo"]
+    maps = ["/Game/Maps/Camaleno", "/Game/Maps/Pandillo", "/Game/Maps/Sorrosal"]
     for map_path in maps:
         if unreal.EditorAssetLibrary.does_asset_exist(map_path):
             continue
@@ -77,7 +80,10 @@ def prepare():
     unreal.EditorAssetLibrary.save_directory("/Game", only_if_is_dirty=True, recursive=True)
     required = [*maps, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain",
                 "/Game/Materials/M_Steel", "/Game/Materials/M_StapleSteel", "/Game/Materials/M_WireRope",
-                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography"]
+                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography",
+                "/Game/Sorrosal/Materials/M_SorrosalGeography", "/Game/Sorrosal/Materials/M_SorrosalFlysch",
+                "/Game/Sorrosal/Materials/M_SorrosalFall", "/Game/Sorrosal/Materials/M_SorrosalWaterSurface",
+                "/Game/Sorrosal/Materials/M_SorrosalSpray"]
     for path in required:
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"Required content missing after bootstrap: {path}")
@@ -95,4 +101,4 @@ except Exception as error:
 else:
     STATUS.parent.mkdir(parents=True, exist_ok=True)
     STATUS.write_text(json.dumps(result, indent=2))
-    unreal.log("VIA FERRATA: Camaleno and Pandillo content prepared.")
+    unreal.log("VIA FERRATA: Camaleno, Pandillo and Sorrosal content prepared.")

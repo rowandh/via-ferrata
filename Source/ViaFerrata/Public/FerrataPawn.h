@@ -9,6 +9,7 @@
 #include "FerrataPawn.generated.h"
 
 class UCameraComponent;
+class USpotLightComponent;
 class UFerrataClimberArms;
 class UFerrataHarness;
 class UProceduralMeshComponent;
@@ -33,6 +34,7 @@ public:
     virtual void SetupPlayerInputComponent(UInputComponent* Input) override;
     const vf::ClimbSimulation& Simulation() const { return Climb; }
     int32 GetActiveCourse() const { return ActiveCourse; }
+    bool IsWalkingSection() const;
     int32 GetHandReachPhase() const { return HandReachPhase; }
     int32 GetHandReachLead() const { return HandReachLead; }
     float GetHandReachDuration() const { return HandReaches[0].Duration + HandReaches[1].Duration; }
@@ -86,6 +88,7 @@ private:
     FFerrataHardwarePlacement FittedHardware;
     TArray<FVector> FittedStances;
     UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+    UPROPERTY() TObjectPtr<USpotLightComponent> TunnelLamp;
     UPROPERTY() TObjectPtr<AFerrataEnvironment> Environment;
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
     UPROPERTY() TObjectPtr<UFerrataProgress> Progress;
@@ -104,6 +107,7 @@ private:
     FVector HeadPeek = FVector::ZeroVector;
     float StepAnimation = 0;
     float FaceTuck = 0;
+    float TunnelLampBlend = 0;
     enum class EClipPhase : uint8 { Reach, Carry, Return };
     struct FClipTransfer
     {

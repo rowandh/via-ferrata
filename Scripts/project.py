@@ -288,10 +288,11 @@ def preview_pandillo(engine):
 
 
 def play(engine, scenario=None):
-    require_map()
+    map_name = "Sorrosal" if scenario == "sorrosal-section" else "Camaleno"
+    require_map(map_name)
     logs = ROOT / "Saved/Logs"
     logs.mkdir(parents=True, exist_ok=True)
-    command = [editor(engine), PROJECT, "/Game/Maps/Camaleno", "-game", "-windowed",
+    command = [editor(engine), PROJECT, f"/Game/Maps/{map_name}", "-game", "-windowed",
                "-ResX=1600", "-ResY=900", "-nosplash", "-log",
                "-abslog=" + str(logs / ("Playtest-" + scenario + ".log" if scenario else "Play.log"))]
     if scenario:
@@ -312,8 +313,9 @@ def play(engine, scenario=None):
         if not report.get("passed"):
             raise RuntimeError(f"Native playtest failed: {report}")
         runtime_log = (logs / ("Playtest-" + scenario + ".log")).read_text(errors="replace")
-        if re.search(r"LogOutputDevice: Error:|Fatal error:|Assertion failed:", runtime_log):
-            raise RuntimeError("Gameplay scenario completed, but Unreal reported runtime errors. Inspect Saved/Logs/Playtest-" + scenario + ".log")
+        errors = r"LogOutputDevice: Error:|Fatal error:|Assertion failed:|Failed to compile Material for platform|will use default material"
+        if re.search(errors, runtime_log, re.IGNORECASE):
+            raise RuntimeError("Gameplay completed, but Unreal reported a runtime error or material fallback. Inspect Saved/Logs/Playtest-" + scenario + ".log")
         captures = list(directory.glob("*.png"))
         if not captures:
             raise RuntimeError("Gameplay report passed but no rendered screenshot was captured.")
@@ -330,7 +332,8 @@ def main():
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
-                                               "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo"], default="ascent")
+                                               "insects", "movement", "wet", "hardware", "transfer", "tremor", "pandillo",
+                                               "sorrosal", "sorrosal-section"], default="ascent")
     args = parser.parse_args()
     if args.command == "test-core":
         test_core()
@@ -351,6 +354,7 @@ def main():
     else:
         require_map()
         require_map("Pandillo")
+        require_map("Sorrosal")
         archive = args.archive_dir.expanduser().resolve()
         run(["/bin/bash", engine / "Engine/Build/BatchFiles/RunUAT.sh", "BuildCookRun",
              "-project=" + str(PROJECT), "-noP4", "-platform=Mac", "-clientconfig=Development",

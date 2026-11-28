@@ -5,7 +5,7 @@
 #include "FerrataClimberArms.generated.h"
 
 class UProceduralMeshComponent;
-class AFerrataScannedCliff;
+class AFerrataEnvironment;
 
 struct FFerrataThumbGate
 {
@@ -30,7 +30,7 @@ class VIAFERRATA_API UFerrataClimberArms : public UPoseableMeshComponent
     GENERATED_BODY()
 public:
     UFerrataClimberArms();
-    bool InitializeArms(AFerrataScannedCliff* Cliff, bool bPandillo);
+    bool InitializeArms(AFerrataEnvironment* Environment);
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     bool ReadArmJoints(FVector (&Joints)[2][3]) const;
@@ -69,8 +69,7 @@ private:
     TArray<FClothesSection> ClothesSections;
     FSleeveOpening SleeveOpenings[2];
     struct FLegPose { double TiltDegrees = 0; double HipRetreatCm = 0; };
-    TWeakObjectPtr<AFerrataScannedCliff> ClothesCliff;
-    bool bPandilloClothing = false;
+    TWeakObjectPtr<AFerrataEnvironment> ClothesEnvironment;
     TArray<FVector> LegProbes[2];
     FVector LastLegWaist = FVector::ZeroVector;
     FLegPose LastLegPose;

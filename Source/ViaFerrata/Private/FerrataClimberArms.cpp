@@ -1,6 +1,5 @@
 #include "FerrataClimberArms.h"
-#include "FerrataPandillo.h"
-#include "FerrataScannedCliff.h"
+#include "FerrataEnvironment.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
@@ -49,7 +48,7 @@ UFerrataClimberArms::UFerrataClimberArms()
     SetBoundsScale(3.0f);
 }
 
-bool UFerrataClimberArms::InitializeArms(AFerrataScannedCliff* Cliff, bool bPandillo)
+bool UFerrataClimberArms::InitializeArms(AFerrataEnvironment* Environment)
 {
     USkeletalMesh* Mesh = LoadObject<USkeletalMesh>(nullptr, TEXT("/Game/Scans/Arms/SK_ClimberArms.SK_ClimberArms"));
     if (!Mesh)
@@ -95,8 +94,7 @@ bool UFerrataClimberArms::InitializeArms(AFerrataScannedCliff* Cliff, bool bPand
     }
     CacheThumbPads();
     bReady = true;
-    ClothesCliff = Cliff;
-    bPandilloClothing = bPandillo;
+    ClothesEnvironment = Environment;
     InitializeClothes();
     return true;
 }
@@ -199,8 +197,8 @@ void UFerrataClimberArms::CacheLegProbes()
 
 UFerrataClimberArms::FLegPose UFerrataClimberArms::ResolveLegPose(const FVector& Waist, bool bHanging)
 {
-    const AFerrataScannedCliff* Cliff = ClothesCliff.Get();
-    if ((!Cliff && !bPandilloClothing) || LegProbes[bHanging].IsEmpty()) return {};
+    const AFerrataEnvironment* Environment = ClothesEnvironment.Get();
+    if (!Environment || LegProbes[bHanging].IsEmpty()) return {};
     // Stationary poses repeat across many frames. Avoid resampling a fixed set of rays.
     if (bLegPoseReady && bLastPoseHanging == bHanging && FVector::DistSquared(Waist, LastLegWaist) < FMath::Square(.35))
         return LastLegPose;
@@ -215,9 +213,7 @@ UFerrataClimberArms::FLegPose UFerrataClimberArms::ResolveLegPose(const FVector&
             const double Weight = HipBlend(Probe.Z);
             const FVector Point = Waist + TiltLegPoint(Probe, Tilt, LegBlend(Probe.Z));
             float RockX = 0;
-            const bool bRockHit = bPandilloClothing ? FerrataPandillo::SampleFaceX(Point.Y, Point.Z, RockX)
-                : Cliff->SampleRockX(Point.Y, Point.Z, RockX);
-            if (!bRockHit) continue;
+            if (!Environment->SampleClimbingFaceX(Point.Y, Point.Z, RockX)) continue;
             // The query mesh approximates the visible Raw edge. Leave clearance for its protrusions.
             const double Clearance = FMath::Lerp(1., 9., Weight);
             Retreat = FMath::Max(Retreat, (Point.X + Clearance - RockX) / FMath::Max(Weight, .065));

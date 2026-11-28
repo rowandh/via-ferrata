@@ -7,7 +7,7 @@
     "Rock Boulder Dry is a neutral natural-rock material for an inspired recreation, not a geological scan of Camale\u00f1o.",
     "Normal maps use DirectX tangent convention; disable sRGB and select normal-map compression in Unreal.",
     "Roughness maps are linear data; disable sRGB.",
-    "JPG source maps selected to keep the initial download compact; upgrade normal maps to lossless if close-up review reveals compression artifacts."
+    "Colour and roughness use compact source JPG files. Sorrosal uses the provider\u2019s lossless DirectX normal map for close flysch detail."
   ],
   "assets": [
     {
@@ -86,6 +86,46 @@
           "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/2k/forrest_ground_01/forrest_ground_01_rough_2k.jpg",
           "path": "Assets/Source/forrest_ground_01/forrest_ground_01_rough_2k.jpg",
           "sha256": "e09258c7f055156a7607f1b21dccf38c7efd847e7d030271d5ffcc4a722df37d"
+        }
+      ]
+    },
+    {
+      "id": "rock_face",
+      "name": "Rock Face",
+      "author": {
+        "Greg Zaal": "Photography",
+        "Dario Barresi": "Processing"
+      },
+      "source": "https://polyhaven.com/a/rock_face",
+      "manifestUrl": "https://api.polyhaven.com/files/rock_face",
+      "license": "CC0-1.0",
+      "licenseUrl": "https://polyhaven.com/license",
+      "resolution": "4k",
+      "physicalScaleMeters": 2.4,
+      "files": [
+        {
+          "channel": "Diffuse",
+          "size": 11665139,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face/rock_face_diff_4k.jpg",
+          "md5": "bd14c0c0141ebee097ca38c607003181",
+          "path": "Assets/Source/rock_face/rock_face_diff_4k.jpg",
+          "sha256": "f22c19c46d8a03b199b92d779d1e28a00481098177fba41c4f84cf100c5e7164"
+        },
+        {
+          "channel": "nor_dx",
+          "size": 88452076,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/rock_face/rock_face_nor_dx_4k.png",
+          "md5": "8c221ac8cff8300c044e2c7d7ca093e5",
+          "path": "Assets/Source/rock_face/rock_face_nor_dx_4k.png",
+          "sha256": "b040d3eac91653f76126f08f5716af6e2ec816c2eb78929227759b6cd611d071"
+        },
+        {
+          "channel": "Rough",
+          "size": 4256170,
+          "url": "https://dl.polyhaven.org/file/ph-assets/Textures/jpg/4k/rock_face/rock_face_rough_4k.jpg",
+          "md5": "90fafe9e598523cf1a688c68279944b0",
+          "path": "Assets/Source/rock_face/rock_face_rough_4k.jpg",
+          "sha256": "8eb454fbb58ef3cb54101864e8c04c0efe6a4b12e54a954cad44c58aa056b504"
         }
       ]
     }

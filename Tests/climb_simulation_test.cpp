@@ -1,5 +1,6 @@
 #include "ClimbSimulation.h"
 #include "FerrataPandilloLayout.h"
+#include "FerrataSorrosalLayout.h"
 
 #include <cassert>
 #include <cmath>
@@ -848,5 +849,27 @@ int main() {
             assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
         }
     }
-    std::cout << "Climbing simulation: Camaleno, Pandillo, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
+    {
+        const auto profile = sorrosal::MakeProfile();
+        assert(sorrosal::IsLadder(sorrosal::LadderMiddle));
+        assert(sorrosal::IsTunnel(sorrosal::TunnelMiddle));
+        assert(sorrosal::IsBridge(sorrosal::BridgeMiddle));
+        assert(sorrosal::LadderLast < sorrosal::TunnelFirst && sorrosal::TunnelLast < sorrosal::BridgeFirst);
+        for (const auto condition : {AttemptCondition::Calm, AttemptCondition::Wind, AttemptCondition::Rockfall,
+                 AttemptCondition::Insects, AttemptCondition::Wet, AttemptCondition::Tremor}) {
+            ClimbSimulation climb;
+            assert(climb.SetCourse(profile));
+            climb.Restart(condition);
+            // Allow the climber to rest on a sound hold before a longer reach.
+            int transfers = 0;
+            for (int row = 1; row <= climb.FinishPoint(); ++row) {
+                if (condition == AttemptCondition::Wet && climb.IsLongReachAhead(1) && climb.State().stamina < 50)
+                    climb.Tick(3.0);
+                transfers += climbTo(climb, row);
+            }
+            assert(transfers == static_cast<int>(profile.anchors.size()) - 2);
+            assert(climb.State().phase == ClimbPhase::Complete && climb.State().falls == 0 && climb.AttachedCount() == 2);
+        }
+    }
+    std::cout << "Climbing simulation: Camaleno, Pandillo, Sorrosal, transfers, falls, terrain impacts, recovery, hazards, stamina and completion passed.\n";
 }

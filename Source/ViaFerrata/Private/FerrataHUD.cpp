@@ -2,6 +2,7 @@
 
 #include "FerrataPawn.h"
 #include "FerrataProgress.h"
+#include "FerrataSorrosalLayout.h"
 #include "CanvasItem.h"
 #include "Engine/Canvas.h"
 #include "Engine/Engine.h"
@@ -295,6 +296,13 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
             Box(1256, 132, 310, 42, Glass);
             Label(TEXT("LOOSE STAPLE AHEAD · Move quickly"), 1272, 144, 16, Amber);
         }
+        else if (Pawn.IsWalkingSection())
+        {
+            Box(1256, 132, 310, 42, Glass);
+            const TCHAR* Instruction = vf::sorrosal::IsBridge(State.row) ? TEXT("W · Step along the foot cable")
+                : vf::sorrosal::IsTunnel(State.row) ? TEXT("W · Walk through the tunnel") : TEXT("W · Follow the safety cable");
+            Label(Instruction, 1272, 144, 16, Cyan);
+        }
         else if (Forward.lateral != 0)
         {
             Box(1256, 132, 310, 62, Glass);
@@ -399,8 +407,9 @@ void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
         ArcadeLabel(TEXT("YOU EARNED THE VIEW"), 68, 658, 30, 574, White);
         Label(FString::Printf(TEXT("%s / SECTION COMPLETE"), FerrataCourses::Get(Pawn.GetActiveCourse()).Title), 70, 708, 15, Amber);
         Label(FString::Printf(TEXT("ASCENT %s   ·   %d FALLS"), *Clock(Pawn.ClimbSeconds), Pawn.Simulation().State().falls), 70, 748, 21, White);
-        if (Pawn.GetActiveCourse() == FerrataCourses::Camaleno && Progress.GetStatus(FerrataCourses::Pandillo) == EFerrataCourseStatus::Available)
-            Label(TEXT("PANDILLO AVAILABLE"), 70, 777, 15, Cyan);
+        const int32 Next = Pawn.GetActiveCourse() + 1;
+        if (Progress.GetStatus(Next) == EFerrataCourseStatus::Available)
+            Label(FString::Printf(TEXT("%s AVAILABLE"), FerrataCourses::Get(Next).Title), 70, 777, 15, Cyan);
         Label(TEXT("[ ENTER ] RETRY   ·   [ ESC ] COURSES"), 70, 801, 17, Muted);
         return;
     }
@@ -456,5 +465,8 @@ void AFerrataHUD::DrawHUD()
             Overlay(*Pawn, *Progress, Pawn->Screen == EFerrataScreen::Paused);
     }
     Box(0, 872, 1600, 28, FLinearColor(0.006f, 0.016f, 0.021f, 0.82f));
-    Label(TEXT("Obra derivada de PNOA2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es"), 800, 876, 12, White, true);
+    const TCHAR* GeographyCredit = Pawn->GetActiveCourse() == FerrataCourses::Sorrosal
+        ? TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es")
+        : TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
+    Label(GeographyCredit, 800, 876, 12, White, true);
 }

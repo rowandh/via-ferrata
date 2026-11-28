@@ -2,6 +2,10 @@
 #include "ClimbSimulation.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
+#include "FerrataProgress.h"
+#include "FerrataSorrosal.h"
+#include "FerrataSorrosalTerrain.h"
+#include "FerrataSorrosalWater.h"
 #include "FerrataScannedCliff.h"
 #include "TerrainCut.h"
 #include "Algo/BinarySearch.h"
@@ -277,10 +281,10 @@ namespace
     };
 
     // Sample the exact rendered NW-SE triangles, including after the section has been rotated.
-    class FPandilloSurvey
+    class FTerrainSurvey
     {
     public:
-        FPandilloSurvey(const FSurface& InTerrain, int32 Width, int32 Height, const FTransform& GeographyToSection)
+        FTerrainSurvey(const FSurface& InTerrain, int32 Width, int32 Height, const FTransform& GeographyToSection)
             : Terrain(InTerrain), SectionToGeography(GeographyToSection.Inverse())
         {
             East.Reserve(Width);
@@ -330,7 +334,7 @@ namespace
     constexpr double PandilloGroundMaxX = PandilloGroundMinX + (PandilloGroundDepth - 1) * PandilloGroundSpacing;
     constexpr double PandilloGroundMaxY = PandilloGroundMinY + (PandilloGroundAcross - 1) * PandilloGroundSpacing;
 
-    bool PandilloGroundSample(const FPandilloSurvey& Survey, double X, double Y, FSurveySample& Sample)
+    bool PandilloGroundSample(const FTerrainSurvey& Survey, double X, double Y, FSurveySample& Sample)
     {
         if (!Survey.AtSection(X, Y, Sample)) return false;
         // Stabilize the starting feet with a small contoured turnout that feathers into the DEM.
@@ -341,7 +345,7 @@ namespace
         return true;
     }
 
-    FSurface BuildPandilloGround(const FPandilloSurvey& Survey)
+    FSurface BuildPandilloGround(const FTerrainSurvey& Survey)
     {
         FSurface Ground;
         for (int32 Row = 0; Row < PandilloGroundAcross; ++Row)
@@ -368,7 +372,7 @@ namespace
         return Ground;
     }
 
-    FSurface BuildAgualtoWaterfall(const FPandilloSurvey& Survey)
+    FSurface BuildAgualtoWaterfall(const FTerrainSurvey& Survey)
     {
         FSurface Water;
         constexpr int32 Along = 80;
@@ -856,18 +860,28 @@ AFerrataEnvironment::AFerrataEnvironment()
     Grade->Settings.MotionBlurAmount = 0.0f;
 }
 
-void AFerrataEnvironment::ConfigurePandillo(const FTransform& SectionToGeography)
+void AFerrataEnvironment::ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography)
 {
     check(!HasActorBegunPlay());
-    bPandilloCourse = true;
+    check(CourseIndex == FerrataCourses::Pandillo || CourseIndex == FerrataCourses::Sorrosal);
+    SceneCourseIndex = CourseIndex;
     bTerrainPreviewOnly = false;
     RootComponent->SetMobility(EComponentMobility::Static);
-    GeographyFilename = TEXT("pandillo_terrain.json");
+    const bool bPandillo = SceneCourseIndex == FerrataCourses::Pandillo;
+    GeographyFilename = bPandillo ? TEXT("pandillo_terrain.json") : TEXT("sorrosal_terrain.json");
     GeographyToSection = SectionToGeography.Inverse();
-    TerrainMaterial = LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Pandillo/Materials/M_PandilloGeography.M_PandilloGeography"));
-    Sun->SetRelativeRotation(FRotator(-38, -22, 0));
-    Fog->FogInscatteringLuminance = FLinearColor(0.56f, 0.68f, 0.70f);
+    TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, bPandillo
+        ? TEXT("/Game/Pandillo/Materials/M_PandilloGeography.M_PandilloGeography")
+        : TEXT("/Game/Sorrosal/Materials/M_SorrosalGeography.M_SorrosalGeography"));
+    Sun->SetRelativeRotation(bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
+    Fog->FogInscatteringLuminance = bPandillo ? FLinearColor(0.56f, 0.68f, 0.70f) : FLinearColor(0.61f, 0.70f, 0.78f);
+}
+
+bool AFerrataEnvironment::SampleClimbingFaceX(double Y, double Z, float& X) const
+{
+    if (SceneCourseIndex == FerrataCourses::Pandillo) return FerrataPandillo::SampleFaceX(Y, Z, X);
+    if (SceneCourseIndex == FerrataCourses::Sorrosal) return FerrataSorrosal::SampleFaceX(Y, Z, X);
+    return ScannedCliff && ScannedCliff->SampleRockX(Y, Z, X);
 }
 
 void AFerrataEnvironment::BeginPlay()
@@ -883,7 +897,7 @@ void AFerrataEnvironment::BeginPlay()
         Rain->SetVisibility(false);
         return;
     }
-    if (!bPandilloCourse && FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection")))
+    if (SceneCourseIndex == FerrataCourses::Camaleno && FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection")))
     {
         // Authored trial on the real hillside, not a surveyed cable/anchor location.
         GeographyToSection = FTransform(FRotator(0, 17.4, 0), FVector(8500, -6500, 5370)).Inverse();
@@ -891,7 +905,7 @@ void AFerrataEnvironment::BeginPlay()
     }
     // Bootstrap creates these after the native class default object has loaded.
     if (!LimestoneMaterial) LimestoneMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Limestone.M_Limestone"));
-    if (!TerrainMaterial && !bPandilloCourse)
+    if (!TerrainMaterial && SceneCourseIndex == FerrataCourses::Camaleno)
         TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Terrain.M_Terrain"));
     if (!SteelMaterial) SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Steel.M_Steel"));
     if (!RustMaterial) RustMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rust.M_Rust"));
@@ -940,7 +954,7 @@ void AFerrataEnvironment::BuildEnvironment()
     if (bEnvironmentBuilt) return;
     bEnvironmentBuilt = true;
 
-    if (bPandilloCourse)
+    if (SceneCourseIndex == FerrataCourses::Pandillo)
     {
         BuildGeography();
         BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/pandillo_trees.json"));
@@ -949,7 +963,29 @@ void AFerrataEnvironment::BuildEnvironment()
         if (!FaceMaterial) FaceMaterial = LimestoneMaterial;
         UProceduralMeshComponent* Face = NewSurface(TEXT("PandilloRockFace"), FaceMaterial);
         FerrataPandillo::BuildFace(*Face);
-        bPandilloRockBuilt = Face->GetNumSections() == 1;
+        bFittedRockBuilt = Face->GetNumSections() == 1;
+        return;
+    }
+
+    if (SceneCourseIndex == FerrataCourses::Sorrosal)
+    {
+        BuildGeography();
+        BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/sorrosal_trees.json"));
+        UMaterialInterface* Flysch = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Sorrosal/Materials/M_SorrosalFlysch.M_SorrosalFlysch"));
+        if (!Flysch || !SteelMaterial)
+        {
+            UE_LOG(LogTemp, Error, TEXT("Sorrosal fitted rock or steel material missing"));
+            return;
+        }
+        UProceduralMeshComponent* Face = NewSurface(TEXT("SorrosalRockFace"), Flysch);
+        UProceduralMeshComponent* Tunnel = NewSurface(TEXT("SorrosalTunnel"), Flysch);
+        UProceduralMeshComponent* Steel = NewSurface(TEXT("SorrosalSteel"), SteelMaterial);
+        UProceduralMeshComponent* Bridge = NewSurface(TEXT("SorrosalBridge"), SteelMaterial);
+        FerrataSorrosal::BuildFace(*Face);
+        FerrataSorrosal::BuildStructures(*Tunnel, *Steel, *Bridge);
+        bFittedRockBuilt = Face->GetNumSections() > 0 && Tunnel->GetNumSections() > 0
+            && Steel->GetNumSections() > 0 && Bridge->GetNumSections() > 0;
         return;
     }
 
@@ -1165,12 +1201,23 @@ void AFerrataEnvironment::BuildGeography()
     }
     if (!bCamaleno)
     {
+        if (SceneCourseIndex == FerrataCourses::Sorrosal) FerrataSorrosalTerrain::Conform(Terrain.Vertices);
         UProceduralMeshComponent* Surface = NewSurface(TEXT("GeoreferencedTerrain"), TerrainMaterial);
         Terrain.Finish(Surface, true);
         UE_LOG(LogTemp, Display, TEXT("%s: %dx%d terrain vertices, datum %.2f m"), *GeographyFilename, Width, Height, BaseHeight);
-        if (bPandilloCourse)
+        if (SceneCourseIndex == FerrataCourses::Sorrosal)
         {
-            const FPandilloSurvey Survey(Terrain, Width, Height, GeographyToSection);
+            const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
+            bFittedTerrainBuilt = Surface->GetNumSections() > 0 && FerrataSorrosalWater::Build(*this,
+                FerrataSorrosalWater::MakeLayout(), [&Survey](double X, double Y)
+                {
+                    FSurveySample Sample;
+                    return Survey.AtSection(X, Y, Sample) ? Sample.Position.Z : -TNumericLimits<double>::Max();
+                });
+        }
+        if (SceneCourseIndex == FerrataCourses::Pandillo)
+        {
+            const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
             UMaterialInterface* GroundMaterial = LoadObject<UMaterialInterface>(nullptr,
                 TEXT("/Game/Pandillo/Materials/M_PandilloGround.M_PandilloGround"));
             if (!GroundMaterial)
@@ -1181,7 +1228,7 @@ void AFerrataEnvironment::BuildGeography()
                 UProceduralMeshComponent* Turnout = NewSurface(TEXT("PandilloTurnout"),
                     GroundMaterial ? GroundMaterial : TerrainMaterial.Get());
                 Ground.Finish(Turnout, true);
-                bPandilloTerrainBuilt = Surface->GetNumSections() == 1 && Turnout->GetNumSections() == 1;
+                bFittedTerrainBuilt = Surface->GetNumSections() == 1 && Turnout->GetNumSections() == 1;
                 TArray<FTransform> Grass[3];
                 FRandomStream Random(LandscapeSeed + 602);
                 for (int32 I = 0; I < 740; ++I)
@@ -1282,7 +1329,7 @@ void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
             GeographyToSection.TransformPosition(Position), FVector(Scale)));
     }
     // Local experiment only: one inspection tree first; eight requires an explicit second flag.
-    if (!bTerrainPreviewOnly && !bPandilloCourse && FParse::Param(FCommandLine::Get(), TEXT("VFBroadCanopy")))
+    if (!bTerrainPreviewOnly && SceneCourseIndex == FerrataCourses::Camaleno && FParse::Param(FCommandLine::Get(), TEXT("VFBroadCanopy")))
     {
         int32 TrialCount = 1;
         FParse::Value(FCommandLine::Get(), TEXT("VFBroadCanopyCount="), TrialCount);
@@ -1427,11 +1474,13 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
 {
     Hardware->ClearInstances();
     WireRope->ClearAllMeshSections();
+    for (UProceduralMeshComponent* SpanMesh : OtherWireSpans) SpanMesh->DestroyComponent();
+    OtherWireSpans.Reset();
     Staples->ClearAllMeshSections();
     LooseStaples->ClearAllMeshSections();
     CableSpans.Reset();
     FSurface Sound, Loose;
-    const double StapleRadiusCm = bPandilloCourse ? 0.80 : 0.90;
+    const double StapleRadiusCm = SceneCourseIndex == FerrataCourses::Camaleno ? 0.90 : 0.80;
     for (int32 I = 0; I < Holds.Num(); ++I)
     {
         const vf::HoldKind Kind = Kinds.IsValidIndex(I) ? static_cast<vf::HoldKind>(Kinds[I]) : vf::HoldKind::Safe;
@@ -1439,8 +1488,9 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         FSurface& Mesh = Kind == vf::HoldKind::Loose ? Loose : Sound;
         if (const auto* Staple = Placement ? Placement->Staples.Find(I) : nullptr)
         {
-            AddStaple(Mesh, Staple->GripCenter, Staple->YawDegrees, Staple->LeftDepthCm, Staple->RightDepthCm,
-                Staple->GripWidthCm, StapleRadiusCm);
+            if (Staple->bDrawStaple)
+                AddStaple(Mesh, Staple->GripCenter, Staple->YawDegrees, Staple->LeftDepthCm, Staple->RightDepthCm,
+                    Staple->GripWidthCm, StapleRadiusCm);
             continue;
         }
         const FVector P = Holds[I];
@@ -1457,7 +1507,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
 
     FVector Previous;
     bool bHasPrevious = false;
-    const double CableRadiusCm = bPandilloCourse ? 0.50 : FFerrataCableSpan::OuterRadiusCm;
+    const double CableRadiusCm = SceneCourseIndex == FerrataCourses::Pandillo ? 0.50 : FFerrataCableSpan::OuterRadiusCm;
     for (int32 Index : Anchors)
     {
         if (!Holds.IsValidIndex(Index)) continue;
@@ -1478,7 +1528,6 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         Previous = CablePoint;
         bHasPrevious = true;
     }
-    FSurface CableSurface;
     FRopeFrame RopeFrame;
     double CableLength = 0;
     for (int32 I = 0; I < CableSpans.Num(); ++I)
@@ -1487,9 +1536,25 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         FVector StartAxis = Span.Tangent(0.0), EndAxis = Span.Tangent(1.0);
         if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
         if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
+        FSurface CableSurface;
         CableLength += AddWireRope(CableSurface, Span, CableLength, StartAxis, EndAxis, RopeFrame);
+        if (CableSurface.Triangles.IsEmpty()) continue;
+
+        // Separate bounds let the renderer cull spans on the far side of the
+        // wall while keeping every wire at climbing distance.
+        UProceduralMeshComponent* SpanMesh = WireRope.Get();
+        if (I > 0)
+        {
+            SpanMesh = NewObject<UProceduralMeshComponent>(this, NAME_None, RF_Transient);
+            SpanMesh->SetupAttachment(RootComponent);
+            SpanMesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            SpanMesh->SetMaterial(0, WireRope->GetMaterial(0));
+            SpanMesh->RegisterComponent();
+            AddInstanceComponent(SpanMesh);
+            OtherWireSpans.Add(SpanMesh);
+        }
+        CableSurface.Finish(SpanMesh, false);
     }
-    if (!CableSurface.Triangles.IsEmpty()) CableSurface.Finish(WireRope, false);
 }
 
 void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
@@ -1497,8 +1562,9 @@ void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
     Storm = FMath::Clamp(StormAmount, 0.0f, 1.0f);
     if (ScannedCliff) ScannedCliff->SetWetness(Storm);
     Wind = FMath::Clamp(WindStrength, -1.0f, 1.0f);
-    Sun->SetIntensity(FMath::Lerp(bPandilloCourse ? 60000.0f : 65000.0f, 13000.0f, Storm));
-    const FLinearColor ClearLight = bPandilloCourse ? FLinearColor(0.96f,0.98f,1.0f) : FLinearColor(1.0f,0.92f,0.78f);
+    const bool bCamaleno = SceneCourseIndex == FerrataCourses::Camaleno;
+    Sun->SetIntensity(FMath::Lerp(bCamaleno ? 65000.0f : 60000.0f, 13000.0f, Storm));
+    const FLinearColor ClearLight = bCamaleno ? FLinearColor(1.0f,0.92f,0.78f) : FLinearColor(0.96f,0.98f,1.0f);
     Sun->SetLightColor(FMath::Lerp(ClearLight, FLinearColor(0.76f,0.84f,1.0f), Storm));
     Sun->SetLightSourceAngle(Storm>0.08f?6.5f:0.65f);
     Fog->SetFogDensity(FMath::Lerp(0.002f, 0.009f, Storm));

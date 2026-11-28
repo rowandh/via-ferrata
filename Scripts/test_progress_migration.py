@@ -4,7 +4,7 @@
 Uses the compiled Pawn's real BeginPlay and UE SaveGame serialization. Content and
 binaries are shared read-only by convention; all configuration and saves are local
 to each fresh fixture. One ordinary PIE ascent improves a record while preserving
-the saved completion and time on another course.
+the saved completions and times on the other playable courses.
 """
 import argparse
 import hashlib
@@ -18,7 +18,6 @@ import time
 
 
 CURRENT_SLOT = "ViaFerrataProgressV2"
-PANDILLO_COURSE = 1
 
 
 def hashes(folder):
@@ -38,24 +37,22 @@ def in_editor(unreal):
     save_class = unreal.load_class(None, "/Script/ViaFerrata.FerrataSave")
     pawn_class = unreal.load_class(None, "/Script/ViaFerrata.FerrataPawn")
     assert save_class and pawn_class, "Compiled classes missing"
-    expected_pandillo = config.get("pandillo_best_seconds")
-    expected_records = {PANDILLO_COURSE: expected_pandillo}
+    expected_records = {int(course): seconds for course, seconds in config.get("later_best_seconds", {}).items()}
     for slot, completed, seconds in config["seeds"]:
         save = unreal.GameplayStatics.create_save_game_object(save_class)
         save.set_editor_property("camaleno_completed", completed)
         save.set_editor_property("best_seconds", seconds)
-        if slot == CURRENT_SLOT and expected_pandillo is not None:
+        if slot == CURRENT_SLOT and expected_records:
             save.set_editor_property("later_course_best_seconds", expected_records)
         assert unreal.GameplayStatics.save_game_to_slot(save, slot, 0), "Fixture seed failed"
     before = hashes(saves)
     assert len(before) == len(config["seeds"]), "Unexpected save location"
-    pandillo_before = None
-    if expected_pandillo is not None:
+    seeded_records = {}
+    if expected_records:
         seeded_game = unreal.GameplayStatics.load_game_from_slot(CURRENT_SLOT, 0)
         assert seeded_game, "Seeded V2 progress did not load"
         seeded_records = dict(seeded_game.get_editor_property("later_course_best_seconds").items())
-        assert seeded_records == expected_records, "Pandillo record did not survive the seed save/load"
-        pandillo_before = seeded_records[PANDILLO_COURSE]
+        assert seeded_records == expected_records, "Later-course records did not survive the seed save/load"
     level = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
     assert level.load_level("/Game/Maps/Camaleno"), "Map load failed"
     unreal.EditorPythonScripting.set_keep_python_script_alive(True)
@@ -192,9 +189,9 @@ def in_editor(unreal):
             assert saved_game.get_editor_property("camaleno_completed"), "V2 completion not saved"
             assert saved_game.get_editor_property("best_seconds") == seconds, "V2 time differs from actual ascent"
             saved_records = dict(saved_game.get_editor_property("later_course_best_seconds").items())
-            assert saved_records == expected_records, "Camaleño summit changed the saved Pandillo record"
-            state["observed"].update(summit_seconds=seconds, pandillo_before_seconds=pandillo_before,
-                                     pandillo_after_seconds=saved_records[PANDILLO_COURSE])
+            assert saved_records == expected_records, "Camaleño summit changed the saved later-course records"
+            state["observed"].update(summit_seconds=seconds, later_before_seconds=seeded_records,
+                                     later_after_seconds=saved_records)
             finish(True)
         except Exception as error:
             finish(False, str(error))
@@ -217,11 +214,11 @@ def main():
     session = Path(tempfile.mkdtemp(prefix="progress-migration-", dir=tests))
     legacy = ["ViaFerrataProgress", True, 90.0]
     current = [CURRENT_SLOT, False, 120.0]
-    current_with_pandillo = [CURRENT_SLOT, True, 1800.0]
+    current_with_records = [CURRENT_SLOT, True, 1800.0]
     cases = [("legacy_only", [legacy], {"completed": True, "best_seconds": 0.0}, False, False),
              ("current_wins", [legacy, current], {"completed": False, "best_seconds": 120.0}, False, False),
              ("playtest_ignores_progress", [legacy, current], {"completed": False, "best_seconds": 0.0}, True, False),
-             ("ordinary_ascent_writes_v2", [legacy, current_with_pandillo],
+             ("ordinary_ascent_writes_v2", [legacy, current_with_records],
               {"completed": True, "best_seconds": 1800.0}, False, True)]
     if args.case:
         cases = [case for case in cases if case[0] == args.case]
@@ -237,7 +234,7 @@ def main():
         config = {"fixture": str(fixture), "case": name, "seeds": seeds,
                   "expected": expected, "playtest": playtest, "ascent": ascent}
         if ascent:
-            config["pandillo_best_seconds"] = 83.75
+            config["later_best_seconds"] = {1: 83.75, 2: 221.25}
         (fixture / "progress-fixture.json").write_text(json.dumps(config, indent=2))
     print(f"Prepared isolated fixtures: {session}", flush=True)
     if not args.run:

@@ -30,8 +30,12 @@ license with the game.
 - The [Pandillo manifest](pandillo-geography.json) gives public download queries
   for the second course's 5 m elevation and 4K imagery. The [terrain preview](pandillo-preview.md)
   includes commands to reproduce the native captures.
+- The [Sorrosal manifest](sorrosal-geography.json) gives the IGN MDT05 download and
+  2024 PNOA imagery queries for Broto. The `.venv-geography/bin/python Scripts/prepare_sorrosal.py`
+  command regenerates Sorrosal's attributed terrain and woodland from the local inputs.
+  The Poly Haven texture manifest includes the free rock scan used for close flysch.
 
 After staging the inputs, `python3 Scripts/project.py test` checks the originals
 and geography. `python3 Scripts/project.py prepare` imports the content and
-generates the Camaleño and Pandillo maps and Blueprint defaults. Archive or ship a cooked game
+generates the Camaleño, Pandillo and Sorrosal maps and Blueprint defaults. Archive or ship a cooked game
 according to the asset licenses and keep source downloads out of Git.

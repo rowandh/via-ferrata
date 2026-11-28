@@ -1,0 +1,95 @@
+{
+  "course": "Cascada del Sorrosal, Broto, Huesca",
+  "checked_date": "2026-11-29",
+  "imagery_and_elevation_license": {
+    "identifier": "CC BY 4.0",
+    "producer_terms": "https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf",
+    "official_attribution_table": "https://www.scne.es/tablaProductos.php",
+    "license_url": "https://creativecommons.org/licenses/by/4.0/",
+    "requirement": "Show the applicable producer credits with the terrain and retain them in source and derivative metadata. Prefix derived credits with 'Obra derivada de'."
+  },
+  "origin_crs84": {
+    "longitude": -0.1281759,
+    "latitude": 42.6049049,
+    "elevation_m": 958.535,
+    "source": "https://www.openstreetmap.org/way/379732349",
+    "precision_note": "Approximate lower-wall vicinity point used as a local datum. This is an authored playable section with approximate registration."
+  },
+  "section_to_geography": {
+    "yaw_degrees": 180,
+    "translation_cm": [0, 0, 150],
+    "axes": {"x": "west", "y": "north", "z": "up"},
+    "description": "Section zero is 1.5 m above the bilinearly sampled 958.535 m source datum. Blue-green pool centers and lip heights are approximate visual alignment points."
+  },
+  "runtime_grid": {
+    "regional_spacing_m": 6.5,
+    "gorge_tessellation_spacing_m": 0.75,
+    "gorge_bounds_section_m": [-35, -20, 125, 115],
+    "note": "Denser triangles across the close gorge permit local placement and surface blending. They are resampled from the same 5 m observations."
+  },
+  "route_references": {
+    "operator_route": "https://guiasdelpirineo.es/ferratas/ferrata-sorrosal/",
+    "public_tourism": "https://www.turismodearagon.com/ficha/broto/",
+    "public_geology": "https://www.geoparquepirineos.com/descargas/guia_alumno_iti_geo.pdf",
+    "plan_comparison": "https://www.openstreetmap.org/relation/8424502",
+    "plan_attribution": "© OpenStreetMap contributors",
+    "plan_license": "https://www.openstreetmap.org/copyright",
+    "mapped_water_reference": "https://www.openstreetmap.org/way/177076612",
+    "use": "Approximate placement references checked against IGN imagery and elevations. No trace or extracted map dataset is shipped."
+  },
+  "landmark_checks": {
+    "method": "The IGN near ortho shows both blue-green basins. Hand-inspected pool center pixels were mapped into local XY. Reported Z is the interpolated MDT05 height at that footprint, which can miss a water surface on steep or shadowed terrain.",
+    "intermediate_pool_local_m": [36.24, 64.04, -13.02],
+    "lower_pool_local_m": [10.16, 75.12, -53.12],
+    "upper_rock_lip_vicinity_local_m": [57.71, 41.21, 28.48]
+  },
+  "downloaded_sources": [
+    {
+      "path": "Assets/Geography/Sorrosal/MDT05_Sorrosal_5m.tif",
+      "product": "IGN MDT05 first coverage",
+      "url": "https://servicios.idee.es/wcs-inspire/mdt?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=Elevacion25830_5&SUBSET=x%28733780%2C738220%29&SUBSET=y%284718665%2C4723490%29&FORMAT=image%2Ftiff",
+      "service_record": "https://datos.gob.es/es/catalogo/e0dat0002-wcs-de-modelos-digitales-del-terreno-de-espana1",
+      "format": "GeoTIFF int16",
+      "horizontal_crs": "EPSG:25830",
+      "bounds_west_south_east_north_m": [733780, 4718665, 738220, 4723490],
+      "width": 888,
+      "height": 965,
+      "pixel_spacing_m": [5, 5],
+      "valid_samples": 856920,
+      "elevation_range_m": [858, 1833],
+      "size_bytes": 1716232,
+      "sha256": "bc1a39171578409502139ec82be8625f0ab34a85ce2a9bd140379e8f9867303f",
+      "attribution": "MDT05-cob1 2008-2015 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Sorrosal/PNOA_Sorrosal_valley.jpg",
+      "product": "PNOA Máxima Actualidad, Ara valley",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE&BBOX=-0.149%2C42.585%2C-0.097%2C42.627",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-0.149, 42.585, -0.097, 42.627],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 4022903,
+      "sha256": "ccca6161ce058aab2edd8d3f48f73b660d5c7db39e1f5487868d3a4ce416d7da",
+      "attribution": "PNOA 2024 CC-BY 4.0 scne.es"
+    },
+    {
+      "path": "Assets/Geography/Sorrosal/PNOA_Sorrosal_near.jpg",
+      "product": "PNOA Máxima Actualidad, Broto and Sorrosal gorge",
+      "url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetMap&LAYERS=OI.OrthoimageCoverage&STYLES=&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&TRANSPARENT=FALSE&BBOX=-0.1317%2C42.60175%2C-0.1235%2C42.6081",
+      "format": "JPEG RGB",
+      "bounds_crs84_west_south_east_north": [-0.1317, 42.60175, -0.1235, 42.6081],
+      "width": 4096,
+      "height": 4096,
+      "size_bytes": 2079781,
+      "sha256": "77e5a2744b3821fd6703436f97c356c82c72f54c91100bcd12068834cc7c0214",
+      "attribution": "PNOA 2024 CC-BY 4.0 scne.es"
+    }
+  ],
+  "imagery_vintage_verification": {
+    "example_feature_info_url": "https://www.ign.es/wms-inspire/pnoa-ma?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetFeatureInfo&LAYERS=OI.MosaicElement&QUERY_LAYERS=OI.MosaicElement&STYLES=&CRS=CRS%3A84&WIDTH=4096&HEIGHT=4096&FORMAT=image%2Fjpeg&INFO_FORMAT=application%2Fjson&FEATURE_COUNT=3&BBOX=-0.1317%2C42.60175%2C-0.1235%2C42.6081&I=2048&J=2048",
+    "sampled_pixels_ij_in_both_images": [[16, 16], [4079, 16], [2048, 2048], [16, 4079], [4079, 4079]],
+    "properties_returned_at_all_samples": {"Fecha": "2024-07", "Resolucion": "0.25"},
+    "note": "The near image is sampled at approximately 0.16–0.17 m per output pixel from native 0.25 m imagery. The broad image is about 1.05–1.14 m per output pixel. Bounds come from the saved requests."
+  }
+}

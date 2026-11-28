@@ -17,7 +17,7 @@ namespace
         {TEXT("PANDILLO"), TEXT("VEGA DE PAS / CANTABRIA"), TEXT("K2–K3"),
             TEXT("Climb two walls linked by an exposed traverse above the Aguasal waterfall."), TEXT("/Game/Maps/Pandillo")},
         {TEXT("SORROSAL"), TEXT("BROTO / HUESCA"), TEXT("K3"),
-            TEXT("Layered cliffs beside the Sorrosal waterfall. Ladders, a tunnel and a suspended bridge."), nullptr},
+            TEXT("Layered cliffs beside the Sorrosal waterfall. Ladders, a tunnel and a suspended bridge."), TEXT("/Game/Maps/Sorrosal")},
         {TEXT("VALDEÓN"), TEXT("CORDIÑANES / LEÓN"), TEXT("K4"),
             TEXT("A bridge over the Cares leads into tall alpine walls, overhangs and a final ridge."), nullptr},
         {TEXT("SOCUEVA"), TEXT("ARREDONDO / CANTABRIA"), TEXT("K5 HARD VARIANT"),

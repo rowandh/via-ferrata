@@ -6,9 +6,11 @@ The first course is an authored Camaleño section with about 15.5 m of ascent,
 About six metres up, a 2.18 m leftward traverse runs across bare rock before
 the route rises again.
 Completing Camaleño unlocks Pandillo, a 31.45 m game adaptation of the two walls,
-connecting shelf and descent at Vega de Pas. Both courses have separate best
-times. The Northern Spain selector lists six courses, four of them in development.
-[Playable Pandillo layout](research/pandillo-playable.md)
+connecting shelf and descent at Vega de Pas. Completing Pandillo unlocks Sorrosal,
+a 97 m adaptation of the flysch wall, waterfall ladders, irrigation tunnel and
+cable bridge near Broto. Each course records its own best time. The Northern
+Spain selector lists six courses, three of them in development.
+[Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md)
 
 The scene combines real elevation and PNOA aerial imagery with a licensed
 limestone scan, 6,940 trees, 1,180 nearby grass tufts and rigged climbing gloves.
@@ -18,23 +20,24 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review15/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review16/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review15`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review16`.
 
-Review 15 models the individual wires in the cable and the rolled ribs on the
-staples. The clips accelerate, slide, pivot and carry their momentum through a
-release. Press F to follow the active clip. Completing Camaleño opens Pandillo.
-[Hardware references](research/camaleno-hardware.md) · [Route spacing](research/route-layout.md)
+Review 16 adds the Sorrosal ladder banks, a headlamp-lit irrigation tunnel and a
+foot-cable bridge over the gorge. Use V on the ladder to face the animated falls.
+The individually modeled wires retain their scale as the renderer culls each
+span. Press F to follow the active clip.
+[Sorrosal sources](research/sorrosal-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 The local native and package check evidence is under `Saved/Playtests` and
-`Saved/PackagedPlaytests/Review15`. The scripted runs include both sides of the
-clip system, falls before and after gate closure, and the two-course campaign.
+`Saved/PackagedPlaytests/Review16`. The scripted runs include gate clearance,
+falls before and after gate closure, and the three-course unlock sequence.
 Physical-controller feel still needs manual testing.
 
 ## Setup on macOS
 
-The public repository includes source, import tools, the attributed Camaleño and Pandillo
+The public repository includes source, import tools, the three courses' attributed
 terrain and the arcade font. Run `python3 Scripts/project.py test-core` with
 Python and clang++ to check the climbing simulation without Unreal or the art.
 
@@ -61,8 +64,9 @@ the currently selected command-line compiler.
 `prepare` imports the geographic imagery, cliff, trees and rigged arms, creates
 materials and editable
 `BP_CamalenoEnvironment`, `BP_CamalenoClimber`, and `BP_CamalenoGameMode` subclasses,
-and saves `/Game/Maps/Camaleno` and `/Game/Maps/Pandillo`. Preparation imports
-only from local files. Both maps run without Python in the packaged game.
+and saves `/Game/Maps/Camaleno`, `/Game/Maps/Pandillo` and `/Game/Maps/Sorrosal`.
+Preparation imports from local files. All three maps run without Python in the
+packaged game.
 Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 
 ## Controls
@@ -70,7 +74,7 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | Input | Action |
 | --- | --- |
 | Enter | Choose region/course, resume, or retry after a result |
-| W / S | Move up or down where the route runs vertically. Browse courses in the menu. |
+| W / S | Climb or descend on the wall. Move forward or back in Sorrosal’s tunnel and bridge sections. Browse courses in the menu. |
 | A / D | Traverse left or right where the route crosses the wall. Elsewhere, shift weight for a reach or rockfall dodge. |
 | Mouse | Look around, including down and back toward the valley |
 | Q / E | Detach or reattach the left / right carabiner |
@@ -134,6 +138,7 @@ python3 Scripts/project.py playtest --scenario tremor
 python3 Scripts/project.py playtest --scenario wet
 python3 Scripts/project.py playtest --scenario hardware
 python3 Scripts/project.py playtest --scenario pandillo
+python3 Scripts/project.py playtest --scenario sorrosal
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run
@@ -142,8 +147,8 @@ python3 Scripts/test_progress_migration.py --run
 python3 Scripts/project.py package
 ```
 
-Progress uses `ViaFerrataProgressV2`, including the course completion that unlocks
-Pandillo and each course's best time. If no V2 save exists, the legacy Camaleño
+Progress uses `ViaFerrataProgressV2`, including each course's best time and the
+completions that unlock Pandillo and Sorrosal. If no V2 save exists, the legacy Camaleño
 completion carries forward. Times from the original, shorter climb are ineligible.
 Legacy fallback, V2 precedence, playback isolation, and normal summit saving have
 passed in isolated native editor sessions with clean exits. Evidence is retained

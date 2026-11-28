@@ -5,11 +5,15 @@
 #include "FerrataHarness.h"
 #include "FerrataPandillo.h"
 #include "FerrataScannedCliff.h"
+#include "FerrataSorrosal.h"
+#include "FerrataSorrosalLayout.h"
+#include "FerrataSorrosalWater.h"
 #include "FerrataProgress.h"
 #include "FerrataPlaytest.h"
 #include "Camera/CameraComponent.h"
 #include "Components/AudioComponent.h"
 #include "Components/InputComponent.h"
+#include "Components/SpotLightComponent.h"
 #include "ProceduralMeshComponent.h"
 #include "Materials/MaterialInterface.h"
 #include "Sound/SoundWaveProcedural.h"
@@ -31,7 +35,7 @@ constexpr double HarnessBelowHold = 50;
 constexpr double HarnessSide = 9;
 constexpr double HarnessClearance = 10;
 constexpr float BaseViewFov=78;
-vf::AttemptCondition ConditionForAttempt()
+vf::AttemptCondition ConditionForAttempt(int32 Course)
 {
     using Condition = vf::AttemptCondition;
     FString Scenario;
@@ -42,6 +46,7 @@ vf::AttemptCondition ConditionForAttempt()
         if (Scenario.Equals(TEXT("insects"), ESearchCase::IgnoreCase)) return Condition::Insects;
         if (Scenario.Equals(TEXT("wet"), ESearchCase::IgnoreCase)) return Condition::Wet;
         if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
+        if (Course == FerrataCourses::Sorrosal && Scenario.Equals(TEXT("sorrosal"), ESearchCase::IgnoreCase)) return Condition::Wind;
         return Condition::Calm;
     }
     return vf::ClimbSimulation::SelectCondition(static_cast<std::uint32_t>(FMath::Rand()));
@@ -143,6 +148,17 @@ AFerrataPawn::AFerrataPawn()
     Camera->SetupAttachment(RootComponent);
     Camera->SetFieldOfView(BaseViewFov);
     Camera->SetRelativeLocation(ClimbingEyeOffset);
+    TunnelLamp = CreateDefaultSubobject<USpotLightComponent>(TEXT("TunnelHeadlamp"));
+    TunnelLamp->SetupAttachment(Camera);
+    TunnelLamp->SetRelativeLocation(FVector(7, 0, 8));
+    TunnelLamp->SetMobility(EComponentMobility::Movable);
+    TunnelLamp->SetIntensityUnits(ELightUnits::Lumens);
+    TunnelLamp->SetIntensity(0);
+    TunnelLamp->SetAttenuationRadius(620);
+    TunnelLamp->SetInnerConeAngle(11);
+    TunnelLamp->SetOuterConeAngle(24);
+    TunnelLamp->SetLightColor(FLinearColor(1.0f, 0.985f, 0.945f));
+    TunnelLamp->SetVisibility(false);
     ClimberArms = CreateDefaultSubobject<UFerrataClimberArms>(TEXT("ClimberArms"));
     ClimberArms->SetupAttachment(RootComponent);
     Harness = CreateDefaultSubobject<UFerrataHarness>(TEXT("ClimberHarness"));
@@ -207,12 +223,13 @@ void AFerrataPawn::RefreshProgress()
 
 bool AFerrataPawn::BuildCourse()
 {
-    if (ActiveCourse == FerrataCourses::Pandillo)
+    if (ActiveCourse != FerrataCourses::Camaleno)
     {
-        FerrataPandillo::FCourse Course = FerrataPandillo::MakeCourse();
+        const bool bPandillo = ActiveCourse == FerrataCourses::Pandillo;
+        FFerrataFittedCourse Course = bPandillo ? FerrataPandillo::MakeCourse() : FerrataSorrosal::MakeCourse();
         if (!Climb.SetCourse(MoveTemp(Course.Profile)))
         {
-            UE_LOG(LogTemp, Error, TEXT("Pandillo course data failed route validation"));
+            UE_LOG(LogTemp, Error, TEXT("%s course failed route validation"), FerrataCourses::Get(ActiveCourse).Title);
             return false;
         }
         FittedHardware = MoveTemp(Course.Hardware);
@@ -221,7 +238,8 @@ bool AFerrataPawn::BuildCourse()
         Environment = GetWorld()->SpawnActorDeferred<AFerrataEnvironment>(EnvironmentClass, FTransform::Identity, this);
         if (Environment)
         {
-            Environment->ConfigurePandillo(FerrataPandillo::SectionToGeography());
+            Environment->ConfigureFittedCourse(ActiveCourse,
+                bPandillo ? FerrataPandillo::SectionToGeography() : FerrataSorrosal::SectionToGeography());
             Environment->FinishSpawning(FTransform::Identity);
         }
     }
@@ -231,9 +249,9 @@ bool AFerrataPawn::BuildCourse()
         Environment = GetWorld()->SpawnActor<AFerrataEnvironment>(EnvironmentClass);
     }
     if (!Environment) return false;
-    if (ActiveCourse == FerrataCourses::Pandillo && !Environment->IsPandilloSceneReady())
+    if (ActiveCourse != FerrataCourses::Camaleno && !Environment->IsFittedSceneReady())
     {
-        UE_LOG(LogTemp, Error, TEXT("Pandillo terrain or fitted rock geometry failed to load"));
+        UE_LOG(LogTemp, Error, TEXT("%s fitted scene failed to load"), FerrataCourses::Get(ActiveCourse).Title);
         return false;
     }
 
@@ -330,7 +348,11 @@ void AFerrataPawn::MoveUp()
         SelectedCourse = (SelectedCourse + FerrataCourses::Count - 1) % FerrataCourses::Count;
         MenuMessage.Reset();
     }
-    else Move(1,0);
+    else
+    {
+        const vf::MoveDirection Direction = IsWalkingSection() ? Climb.NextDirection(1) : vf::MoveDirection{1, 0};
+        Move(Direction.vertical, Direction.lateral);
+    }
 }
 void AFerrataPawn::MoveDown()
 {
@@ -339,7 +361,11 @@ void AFerrataPawn::MoveDown()
         SelectedCourse = (SelectedCourse + 1) % FerrataCourses::Count;
         MenuMessage.Reset();
     }
-    else Move(-1,0);
+    else
+    {
+        const vf::MoveDirection Direction = IsWalkingSection() ? Climb.NextDirection(-1) : vf::MoveDirection{-1, 0};
+        Move(Direction.vertical, Direction.lateral);
+    }
 }
 void AFerrataPawn::MoveLeft() { Move(0,-1); }
 void AFerrataPawn::MoveRight() { Move(0,1); }
@@ -420,7 +446,9 @@ void AFerrataPawn::Confirm()
     {
         const TCHAR* Map = FerrataCourses::Get(SelectedCourse).MapPath;
         if (!Map) MenuMessage = TEXT("This course is in development.");
-        else if (!Progress || !Progress->CanEnter(SelectedCourse)) MenuMessage = TEXT("Finish Camaleño to unlock Pandillo.");
+        else if (!Progress || !Progress->CanEnter(SelectedCourse))
+            MenuMessage = FString::Printf(TEXT("Finish %s to unlock %s."), FerrataCourses::Get(SelectedCourse - 1).Title,
+                FerrataCourses::Get(SelectedCourse).Title);
         else if (SelectedCourse == ActiveCourse) StartClimb();
         else if (FPackageName::DoesPackageExist(Map))
         {
@@ -441,7 +469,7 @@ void AFerrataPawn::Back()
 void AFerrataPawn::StartClimb()
 {
     if (!bCourseReady) { MenuMessage = TEXT("The climbing environment could not be loaded."); return; }
-    Climb.Restart(ConditionForAttempt());
+    Climb.Restart(ConditionForAttempt(ActiveCourse));
     Screen=EFerrataScreen::Climbing;
     ClimbSeconds=0;
     PendingStickLook=FVector2D::ZeroVector;
@@ -485,7 +513,7 @@ FVector AFerrataPawn::GripContactForHold(const vf::Hold& Hold,int32 Side,double 
 {
     if (Hold.kind==vf::HoldKind::Rock)
     {
-        if (ActiveCourse == FerrataCourses::Pandillo || (ScannedCliff && ScannedCliff->IsAvailable()))
+        if (ActiveCourse != FerrataCourses::Camaleno || (ScannedCliff && ScannedCliff->IsAvailable()))
             return RockGripContacts[Hold.row][Side];
         return Point(Hold.position)+FVector(38,Side==0?-11:11,0);
     }
@@ -551,8 +579,8 @@ FVector AFerrataPawn::KeepHarnessClear(FVector Eye) const
     for (const double Side : {-HarnessSide, HarnessSide})
     {
         float RockX = 0;
-        const bool bHit = ActiveCourse == FerrataCourses::Pandillo
-            ? FerrataPandillo::SampleFaceX(Eye.Y + Side, PinHeight, RockX)
+        const bool bHit = Environment
+            ? Environment->SampleClimbingFaceX(Eye.Y + Side, PinHeight, RockX)
             : ScannedCliff && ScannedCliff->SampleRockX(Eye.Y + Side, PinHeight, RockX);
         if (bHit)
             Eye.X = FMath::Min(Eye.X, RockX - HarnessForward - HarnessClearance);
@@ -566,9 +594,15 @@ float AFerrataPawn::GripYawForRow(int32 Row) const
     return Staple ? static_cast<float>(Staple->YawDegrees) : 0.0f;
 }
 
+bool AFerrataPawn::IsWalkingSection() const
+{
+    return ActiveCourse == FerrataCourses::Sorrosal && vf::sorrosal::IsWalking(Climb.State().row);
+}
+
 float AFerrataPawn::GetTraverseLean() const
 {
     const auto& State=Climb.State();
+    if (IsWalkingSection()) return 0;
     return State.phase==vf::ClimbPhase::Climbing && Climb.GetHold(State.row)->kind==vf::HoldKind::Rock
         && Climb.NextDirection(1).lateral!=0?26.f:0.f;
 }
@@ -576,6 +610,11 @@ float AFerrataPawn::GetTraverseLean() const
 FRotator AFerrataPawn::RouteView(float* RequiredFov) const
 {
     const auto& State=Climb.State();
+    if (IsWalkingSection())
+    {
+        if (RequiredFov) *RequiredFov = BaseViewFov;
+        return FRotator(-8, Point(vf::sorrosal::WalkForward(State.row)).Rotation().Yaw, 0);
+    }
     const vf::Hold& Hold=*Climb.GetHold(State.row);
     const FVector Eye=HoldStance(Hold)+ClimbingEyeOffset
         +FVector(GetTraverseLean(),State.lean*vf::ClimbSimulation::LeanOffset,0);
@@ -685,6 +724,15 @@ FRotator AFerrataPawn::VistaView() const
 {
     if (ActiveCourse == FerrataCourses::Pandillo)
         return Climb.GetHold(Climb.State().row)->position.z >= 850 ? FRotator(9, 82, 0) : FRotator(-8, -140, 0);
+    if (ActiveCourse == FerrataCourses::Sorrosal)
+    {
+        // The upper path faces out over Broto and the Ara valley to the east.
+        if (Climb.State().row >= Climb.FinishPoint() - 3) return FRotator(-8, -174, 0);
+        if (vf::sorrosal::IsTunnel(Climb.State().row)) return RouteView();
+        const FSorrosalWaterLayout Water = FerrataSorrosalWater::MakeLayout();
+        const FVector Curtain = Water.Upper.CenterAt(0.64);
+        return (Curtain - CameraPosition).Rotation();
+    }
     return FRotator(13, -110, 0);
 }
 void AFerrataPawn::LookVertical(float Value)
@@ -801,6 +849,14 @@ void AFerrataPawn::Tick(float Dt)
         const FRotator DesiredView=bMenu?FRotator(-7,155,0):FRotator(FMath::Clamp(LookPitch+Sway-12.f*FaceTuck,-80.f,80.f),LookYaw,Roll);
         const FRotator View=(bBlendLookPreset || bGearView) && !bMenu?FMath::RInterpTo(Camera->GetComponentRotation(),DesiredView,Dt,12):DesiredView;
         Camera->SetWorldRotation(View);
+        const bool bInsideTunnel = Screen == EFerrataScreen::Climbing && S.phase != vf::ClimbPhase::Dead
+            && ActiveCourse == FerrataCourses::Sorrosal && vf::sorrosal::IsTunnel(S.row);
+        if (bInsideTunnel || TunnelLampBlend > 0)
+        {
+            TunnelLampBlend = FMath::FInterpConstantTo(TunnelLampBlend, bInsideTunnel ? 1.f : 0.f, Dt, 4.f);
+            TunnelLamp->SetVisibility(TunnelLampBlend > 0);
+            TunnelLamp->SetIntensity(660.f * TunnelLampBlend);
+        }
         if(bBlendLookPreset && View.Equals(DesiredView,0.15f)) bBlendLookPreset=false;
         StepAnimation=FMath::Max(0.0f,StepAnimation-Dt*3);
         if(!bMenu) UpdateGear(Dt);
@@ -838,7 +894,7 @@ void AFerrataPawn::CreateGear()
 {
     auto* Steel=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Steel.M_Steel"));
     RopeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Rope.M_Rope"));
-    ClimberArms->InitializeArms(ScannedCliff.Get(), ActiveCourse == FerrataCourses::Pandillo);
+    ClimberArms->InitializeArms(Environment.Get());
     for(int32 I=0;I<2;++I)
     {
         MakeCarabiner(Gear[I]);

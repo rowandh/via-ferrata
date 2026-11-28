@@ -42,12 +42,22 @@ approximate mapped route vertex at 638.155 m. The game adds an authored cliff
 face and turnout near the route and an animated sheet at the nearby Agualto
 waterfall. The climbing features are visual and gameplay adaptations of the site.
 
+Sorrosal’s terrain was reprojected and resampled from the 5 m MDT05 to a
+locally denser grid around an approximate Broto wall datum at 958.535 m.
+Section zero is 1.5 m above that elevation. The close gorge, waterfalls and
+route structures are authored and fitted to the terrain using approximate
+landmark positions. OpenStreetMap was used for location reference. The
+underlying map trace is not distributed with the game.
+© OpenStreetMap contributors: https://www.openstreetmap.org/copyright
+
 PNOA AERIAL IMAGERY
 
 Obra derivada de PNOA 2023 CC-BY 4.0 scne.es
+Obra derivada de PNOA 2024 CC-BY 4.0 scne.es
 
 Instituto Geográfico Nacional / Centro Nacional de Información Geográfica /
-Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery.
+Sistema Cartográfico Nacional. PNOA Máxima Actualidad, 2023 aerial imagery
+for Camaleño and Pandillo and July 2024 aerial imagery for Sorrosal.
 https://scne.es/
 https://pnoa.ign.es/pnoa-imagen/visualizadores-y-servicios-web
 https://www.ign.es/resources/licencia/Condiciones_licenciaUso_IGN.pdf
@@ -73,6 +83,8 @@ Rock Boulder Dry by Dimitrios Savva and Rico Cilliers:
 https://polyhaven.com/a/rock_boulder_dry
 Forest Ground 01 by Rob Tuytel:
 https://polyhaven.com/a/forrest_ground_01
+Rock Face by Greg Zaal (photography), Dario Barresi (processing) for Sorrosal flysch:
+https://polyhaven.com/a/rock_face
 CC0-1.0: https://polyhaven.com/license
 Asset sourcing powered by Poly Haven API.
 

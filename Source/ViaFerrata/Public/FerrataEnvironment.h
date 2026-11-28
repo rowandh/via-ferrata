@@ -36,8 +36,9 @@ public:
     AFerrataEnvironment();
     virtual void Tick(float DeltaSeconds) override;
 
-    void ConfigurePandillo(const FTransform& SectionToGeography);
-    bool IsPandilloSceneReady() const { return bPandilloTerrainBuilt && bPandilloRockBuilt; }
+    void ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography);
+    bool IsFittedSceneReady() const { return bFittedTerrainBuilt && bFittedRockBuilt; }
+    bool SampleClimbingFaceX(double Y, double Z, float& X) const;
 
     UFUNCTION(BlueprintCallable, Category="Ferrata|Environment")
     void BuildRoute(const TArray<FVector>& HoldPositions, const TArray<int32>& HoldKinds,
@@ -97,6 +98,7 @@ private:
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Hardware;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> WireRope;
+    UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> OtherWireSpans;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Staples;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> LooseStaples;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rain;
@@ -115,6 +117,7 @@ private:
     TArray<FVector> RockVelocities;
     // Opt-in authored upper-wall trial; source geography retains the operator marker datum.
     FTransform GeographyToSection = FTransform::Identity;
+    int32 SceneCourseIndex = 0;
     float Storm = 0.0f;
     float Wind = 0.0f;
     float Elapsed = 0.0f;
@@ -125,7 +128,6 @@ private:
     bool bInsectsActive = false;
     bool bEnvironmentBuilt = false;
     bool bStartingGroundBuilt = false;
-    bool bPandilloCourse = false;
-    bool bPandilloTerrainBuilt = false;
-    bool bPandilloRockBuilt = false;
+    bool bFittedTerrainBuilt = false;
+    bool bFittedRockBuilt = false;
 };

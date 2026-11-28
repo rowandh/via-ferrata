@@ -58,6 +58,8 @@ private:
     bool bTraverseDetailCaptured = false;
     bool bPandilloDescentCaptured = false;
     double PandilloFreeHangDeadline = -1;
+    int32 EarlierGateChecks = 0;
+    bool bSorrosalCrosswindBraced = false;
     bool bHazardObserved = false;
     bool bFinished = false;
     bool bPassed = false;
@@ -174,9 +176,10 @@ private:
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
     void DriveClimb();
-    void DrivePandillo();
-    bool SavePandilloCheckpoint() const;
-    bool LoadPandilloCheckpoint();
+    void DriveCampaign();
+    void DriveSorrosal();
+    bool SaveCampaignCheckpoint(int32 NextCourse) const;
+    bool LoadCampaignCheckpoint();
     void Navigate();
     void RestorePlayerView();
     bool ReadHandBones(FVector (&Bones)[2]);

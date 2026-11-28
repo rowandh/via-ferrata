@@ -11,10 +11,10 @@ namespace
     }
 }
 
-FerrataPandillo::FCourse FerrataPandillo::MakeCourse()
+FFerrataFittedCourse FerrataPandillo::MakeCourse()
 {
     namespace Layout = vf::pandillo;
-    FCourse Course;
+    FFerrataFittedCourse Course;
     Course.Profile = Layout::MakeProfile();
     Course.Stances.Reserve(Layout::Holds.size());
     Course.RockContacts.SetNum(Layout::Holds.size());
