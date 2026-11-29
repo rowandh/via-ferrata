@@ -36,8 +36,12 @@ private:
     bool bCanopyBenchmarkRequested = false;
     bool bCanopyInspectRequested = false;
     bool bSceneryCompareRequested = false;
+    bool bExposureReviewRequested = false;
+    bool bValleyGlanceCaptured = false;
+    int32 CliffToneStep = 0;
     int32 ValleyToneStep = 0;
     int32 RoadDetailStep = 0;
+    int32 BankCoverStep = 0;
     int32 CanopyInspectStep = 0;
     int32 CanopyBenchmarkStage = 0; // 1: screenshot completion, 2: warm-up, 3: sampling, 4: complete.
     TArray<double> CanopyFrameIntervalsMs;
@@ -195,6 +199,8 @@ private:
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
+    bool CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
+                                  TFunctionRef<bool(bool)> SetCandidate);
     void DriveClimb();
     void DriveClipWeight();
     void DriveCampaign();

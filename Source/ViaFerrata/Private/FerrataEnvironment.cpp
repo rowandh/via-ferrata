@@ -1070,6 +1070,17 @@ void AFerrataEnvironment::UpdateBridgeLoad(int32 ActiveSpan, double Station, dou
 void AFerrataEnvironment::BeginPlay()
 {
     Super::BeginPlay();
+    if (SceneCourseIndex == FerrataCourses::Camaleno && !bTerrainPreviewOnly)
+    {
+        if (auto* Grade = FindComponentByClass<UPostProcessComponent>())
+        {
+            // Let the bright valley clear quickly after a turn from the sheltered wall.
+            Grade->Settings.bOverride_AutoExposureSpeedUp = true;
+            Grade->Settings.bOverride_AutoExposureSpeedDown = true;
+            Grade->Settings.AutoExposureSpeedUp = 9.0f;
+            Grade->Settings.AutoExposureSpeedDown = 2.8f;
+        }
+    }
     if (UMaterialInterface* CloudMaterial = LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")))
     {
@@ -1642,11 +1653,39 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
         {
             return StartingSurvey.HeightAtSection(X, Y, Z);
         };
+        TArray<FTransform> BankGrass;
         FerrataCamalenoDressing::Build(*Stones, TerrainHeight, StartingGroundHeight,
             [this](double Y, double Z, float& X)
             {
                 return ScannedCliff->SampleRockX(static_cast<float>(Y), static_cast<float>(Z), X);
-            }, *DressingGrass);
+            }, *DressingGrass, BankGrass);
+        const auto AddBankCover = [this](FName Name, UStaticMesh* Mesh, const TArray<FTransform>& Instances,
+            int32 FadeStart, int32 FadeEnd, bool bShadow)
+        {
+            if (!Mesh || Instances.IsEmpty()) return;
+            auto* Cover = NewObject<UHierarchicalInstancedStaticMeshComponent>(this, Name);
+            Cover->SetupAttachment(RootComponent);
+            Cover->SetMobility(EComponentMobility::Static);
+            Cover->SetStaticMesh(Mesh);
+            Cover->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+            Cover->SetCastShadow(bShadow);
+            Cover->SetCullDistances(FadeStart, FadeEnd);
+            Cover->RegisterComponent();
+            AddInstanceComponent(Cover);
+            Cover->AddInstances(Instances, false, false, false);
+        };
+        UStaticMesh* Tuft = LoadObject<UStaticMesh>(nullptr,
+            TEXT("/Game/Scans/Grass/SM_GrassMedium01_C.SM_GrassMedium01_C"));
+        AddBankCover(TEXT("CamalenoBankGrass"), Tuft, BankGrass, 3800, 5400, false);
+
+        TArray<FTransform> Scrub;
+        if (UStaticMesh* Shrub = LoadObject<UStaticMesh>(nullptr,
+            TEXT("/Game/Scans/Vegetation/SM_TreeSmall02.SM_TreeSmall02")))
+        {
+            FerrataCamalenoDressing::BuildBankScrub(TerrainHeight, StartingGroundHeight, Shrub->GetBoundingBox(), Scrub);
+            AddBankCover(TEXT("CamalenoBankScrub"), Shrub, Scrub, 4600, 6400, true);
+        }
+        UE_LOG(LogTemp, Display, TEXT("Camaleno bank: %d fitted ground-cover tufts and %d scrub crowns"), BankGrass.Num(), Scrub.Num());
     }
 }
 

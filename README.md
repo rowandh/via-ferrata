@@ -17,10 +17,11 @@ Peñarruscos, the K6 overhangs, split-foot traverse and saddle above La Hermida.
 [Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md) · [Peñarruscos layout](research/penarruscos-playable.md)
 
 The Camaleño scene combines real elevation and PNOA aerial imagery with a
-licensed limestone scan, 6,940 trees, more than 2,000 grass tufts and rigged
+licensed limestone scan, 6,940 trees, more than 4,000 grass tufts and rigged
 climbing gloves. Close to the wall, limestone scree and gravel follow the
 terrain. A separate 600 m aerial tile adds detail to the hillside across the valley.
 The foreground road follows the aerial survey's lane edges and markings.
+Low scrub grows in clusters between the road and the worn track.
 Flight Simulator 2020 is the visual reference. Close ground and kit have their
 own geometry and textures. The soft aerial terrain and authored foot poses
 remain limiting in long look-downs.
@@ -34,9 +35,13 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review22/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review23/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review22`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review23`.
+
+Review 23 uses photos of Camaleño to guide the gray and buff tones of the
+playable rock face. Exposure settles more quickly when you turn from the wall
+toward the valley. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
 
 The right hand grips its clip from the opposite face. The thumbs follow the
 gates, and the hand lets the clip settle on the wire once the gate latches.

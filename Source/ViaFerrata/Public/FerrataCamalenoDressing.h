@@ -12,5 +12,8 @@ namespace FerrataCamalenoDressing
 
     // Section centimetres. Each terrain query takes X/Y and the wall query takes Y/Z.
     bool Build(UProceduralMeshComponent& Stone, FHeightQuery TerrainHeight, FHeightQuery StartingGroundHeight,
-        FCliffQuery CliffFront, TArray<FTransform> (&Grass)[3]);
+        FCliffQuery CliffFront, TArray<FTransform> (&Grass)[3], TArray<FTransform>& BankGrass);
+
+    void BuildBankScrub(FHeightQuery TerrainHeight, FHeightQuery StartingGroundHeight,
+        const FBox& SourceBounds, TArray<FTransform>& Scrub);
 }

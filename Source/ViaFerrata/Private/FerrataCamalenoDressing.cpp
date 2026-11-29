@@ -231,10 +231,190 @@ namespace
         }
         return true;
     }
+
+    struct FBankCrossSection
+    {
+        double Y, PavedEdge, PathEdge;
+        double Cover[6];
+
+        double CoverAt(double X) const
+        {
+            const double T = FMath::Clamp(6.0 * (X - PavedEdge - 70.0) / (PathEdge - PavedEdge - 120.0) - 0.5,
+                0.0, 5.0);
+            const int32 Column = FMath::Min(FMath::FloorToInt(T), 4);
+            return FMath::Lerp(Cover[Column], Cover[Column + 1], T - Column);
+        }
+    };
+
+    // Ground-cover estimates from six equal bands across the pinned 2023 PNOA bank.
+    // Each number averages greenness and a small shade contribution in a 3.3 m north/south swath.
+    // Understory is illustrative where canopy obscures the ground. Edges follow the paved shoulder and worn path.
+    constexpr FBankCrossSection BankSections[] = {
+        {-4300, -2175,  925, {0.22, 0.64, 0.80, 0.72, 0.82, 0.66}},
+        {-3900, -2151,  740, {0.41, 0.62, 0.75, 0.74, 0.96, 0.74}},
+        {-3500, -2119,  575, {0.58, 0.90, 0.76, 0.95, 0.56, 0.51}},
+        {-3100, -2065,  475, {0.25, 0.80, 0.31, 0.69, 0.54, 0.44}},
+        {-2700, -1983,  305, {0.17, 0.50, 0.38, 0.86, 0.81, 0.70}},
+        {-2300, -1896,  166, {0.51, 0.27, 0.79, 0.84, 0.74, 0.43}},
+        {-1900, -1771,   50, {0.11, 0.20, 0.32, 0.68, 0.95, 0.46}},
+        {-1500, -1635,  -20, {0.09, 0.44, 0.28, 0.47, 0.80, 0.46}},
+        {-1100, -1477, -135, {0.07, 0.24, 0.81, 0.63, 0.54, 0.46}},
+        { -700, -1320, -255, {0.08, 0.27, 0.60, 0.58, 0.47, 0.24}},
+        { -300, -1166, -330, {0.07, 0.02, 0.03, 0.01, 0.01, 0.01}},
+    };
+
+    FBankCrossSection CamalenoBankAt(double Y)
+    {
+        int32 I = 1;
+        while (I < UE_ARRAY_COUNT(BankSections) - 1 && Y > BankSections[I].Y) ++I;
+        const FBankCrossSection& A = BankSections[I - 1];
+        const FBankCrossSection& B = BankSections[I];
+        const double T = FMath::Clamp((Y - A.Y) / (B.Y - A.Y), 0.0, 1.0);
+        FBankCrossSection Result{Y, FMath::Lerp(A.PavedEdge, B.PavedEdge, T), FMath::Lerp(A.PathEdge, B.PathEdge, T), {}};
+        for (int32 Column = 0; Column < UE_ARRAY_COUNT(Result.Cover); ++Column)
+            Result.Cover[Column] = FMath::Lerp(A.Cover[Column], B.Cover[Column], T);
+        return Result;
+    }
+
+    void BuildBankGrass(const TArray<FBlock>& Blocks, FHeightQuery Terrain, FHeightQuery Overlay,
+                        FCliffQuery CliffFront, TArray<FTransform>& Grass)
+    {
+        constexpr double Step = 31.0;
+        FRandomStream Random(59361);
+        for (double Y = -4280.0; Y < -520.0; Y += Step)
+        {
+            const FBankCrossSection Belt = CamalenoBankAt(Y);
+            for (double X = Belt.PavedEdge + 80.0; X < Belt.PathEdge - 45.0; X += Step)
+            {
+                const FVector2D P(X + Random.FRandRange(-13.0, 13.0), Y + Random.FRandRange(-13.0, 13.0));
+                const FBankCrossSection Site = CamalenoBankAt(P.Y);
+                const double Cover = Site.CoverAt(P.X);
+                const double Patch = FMath::PerlinNoise2D(P / 318.0 + FVector2D(13.8, 6.3));
+                const double Edge = FMath::PerlinNoise2D(P / 121.0 + FVector2D(5.7, -8.6));
+                const double Clump = 0.46 * Cover + 0.25 + 0.46 * Patch + 0.18 * Edge;
+                const double Meadow = 0.76 * FMath::SmoothStep(0.32, 0.65, Clump) * (0.62 + 0.38 * Cover);
+                const double Verge = (1.0 - FMath::SmoothStep(74.0, 235.0, P.X - Site.PavedEdge))
+                    * 0.36 * FMath::SmoothStep(-0.24, 0.4, Patch + Edge * 0.5);
+                const double Along = FMath::SmoothStep(-4300.0, -3370.0, P.Y)
+                    * (1.0 - FMath::SmoothStep(-870.0, -510.0, P.Y));
+                if (Random.FRand() >= Along * (Meadow + Verge)) continue;
+
+                const double Spread = Random.FRandRange(1.00, 1.94);
+                const double Height = FMath::Lerp(0.57, 1.30, FMath::Pow(static_cast<double>(Random.FRand()), 0.8))
+                    + Cover * 0.15;
+                // Radius includes the diagonal of the tall_a source mesh bounds at this instance scale.
+                const double Radius = 12.0 * Spread;
+                const FBankCrossSection North = CamalenoBankAt(P.Y - Radius), South = CamalenoBankAt(P.Y + Radius);
+                if (P.X - Radius < FMath::Max(North.PavedEdge, South.PavedEdge) + 59.0 ||
+                    P.X + Radius > FMath::Min(North.PathEdge, South.PathEdge) - 36.0 ||
+                    !AwayFromStone(Blocks, P, Radius, 0.66)) continue;
+
+                double Ground = 0, East = 0, NorthGround = 0;
+                if (!VisibleGround(Terrain, Overlay, P, Ground) ||
+                    !VisibleGround(Terrain, Overlay, P + FVector2D(16.0, 0.0), East) ||
+                    !VisibleGround(Terrain, Overlay, P + FVector2D(0.0, -16.0), NorthGround)) continue;
+                if (FMath::Square(East - Ground) + FMath::Square(NorthGround - Ground) > FMath::Square(15.0)) continue;
+                float Face = 0;
+                if (CliffFront(P.Y, Ground + 31.7 * Height, Face) && P.X + Radius > Face - 14.0) continue;
+                Grass.Emplace(FRotator(0, Random.FRandRange(0.0, 360.0), 0),
+                    FVector(P.X, P.Y, Ground - 1.25), FVector(Spread, Spread * 0.85, Height));
+            }
+        }
+    }
+
+    struct FScrubPocket
+    {
+        FVector2D Center, Extent;
+        double Bearing;
+        int32 Crowns;
+    };
+
+    // Vegetated pockets between the measured road and track in the same PNOA crop.
+    // Broadleaf crowns are illustrative understory, including within photographed tree shadows.
+    const FScrubPocket ScrubPockets[] = {
+        {{ -608, -1060}, {164, 159},  -18, 3},
+        {{-1044, -1390}, {169, 167},   13, 4},
+        {{ -425, -1745}, {170, 206},  -32, 4},
+        {{-1368, -1858}, {147, 181},   17, 4},
+        {{ -251, -2350}, {158, 181},   25, 4},
+        {{ -915, -2458}, {223, 202}, -119, 5},
+        {{-1585, -2530}, {129, 194},   78, 4},
+        {{-1795, -3104}, {115, 190}, -103, 3},
+        {{ -430, -3187}, {236, 206},   63, 4},
+        {{  287, -3620}, {159, 189},  131, 3},
+    };
+
+    struct FScrubCanopy
+    {
+        FVector2D Center;
+        double Radius;
+    };
+}
+
+void BuildBankScrub(FHeightQuery TerrainHeight, FHeightQuery StartingGroundHeight,
+    const FBox& SourceBounds, TArray<FTransform>& Scrub)
+{
+    const FVector Extent = SourceBounds.GetExtent(), Center = SourceBounds.GetCenter();
+    // The Tree Small 02 leaf mesh starts at +145.8 cm. Bury the bare stem below the fitted surface.
+    constexpr double FirstLeaves = 146.0;
+    if (SourceBounds.Max.Z < 440.0 || SourceBounds.Max.Z > 470.0 || Extent.X <= 0.0 || Extent.Y <= 0.0) return;
+
+    FRandomStream Random(624963);
+    TArray<FScrubCanopy> Planted;
+    for (const FScrubPocket& Pocket : ScrubPockets)
+    {
+        const double Bearing = FMath::DegreesToRadians(Pocket.Bearing);
+        const FVector2D Along(FMath::Cos(Bearing), FMath::Sin(Bearing)), Across(-Along.Y, Along.X);
+        for (int32 Placed = 0, Attempt = 0; Placed < Pocket.Crowns && Attempt < Pocket.Crowns * 12; ++Attempt)
+        {
+            const double Angle = UE_DOUBLE_TWO_PI * Random.FRand();
+            const double Distance = FMath::Sqrt(Random.FRand());
+            const FVector2D P = Pocket.Center + Along * (Distance * FMath::Cos(Angle) * Pocket.Extent.X)
+                + Across * (Distance * FMath::Sin(Angle) * Pocket.Extent.Y);
+            const double SX = Random.FRandRange(0.22, 0.49), SY = Random.FRandRange(0.18, 0.39);
+            const double Yaw = Random.FRandRange(0.0, 360.0), Radians = FMath::DegreesToRadians(Yaw);
+            const FVector2D East(FMath::Cos(Radians), FMath::Sin(Radians)), North(-East.Y, East.X);
+            const FVector2D HalfSize(Extent.X * SX, Extent.Y * SY);
+            const FVector2D Padding(FMath::Abs(East.X) * HalfSize.X + FMath::Abs(North.X) * HalfSize.Y,
+                FMath::Abs(East.Y) * HalfSize.X + FMath::Abs(North.Y) * HalfSize.Y);
+            const FBankCrossSection NorthEdge = CamalenoBankAt(P.Y - Padding.Y), SouthEdge = CamalenoBankAt(P.Y + Padding.Y);
+            if (P.Y + Padding.Y > -650.0 ||
+                P.X - Padding.X < FMath::Max(NorthEdge.PavedEdge, SouthEdge.PavedEdge) + 64.0 ||
+                P.X + Padding.X > FMath::Min(NorthEdge.PathEdge, SouthEdge.PathEdge) - 43.0) continue;
+
+            const double Radius = HalfSize.Size();
+            const auto Overlap = [&](const FScrubCanopy& Other)
+            {
+                return (P - Other.Center).SizeSquared() < FMath::Square(0.52 * (Radius + Other.Radius));
+            };
+            if (Planted.ContainsByPredicate(Overlap)) continue;
+
+            const FVector2D Stem = P - East * (Center.X * SX) - North * (Center.Y * SY);
+            double CanopyGround = 0.0, StemGround = 0.0;
+            if (!VisibleGround(TerrainHeight, StartingGroundHeight, P, CanopyGround) ||
+                !VisibleGround(TerrainHeight, StartingGroundHeight, Stem, StemGround)) continue;
+            const double Bed = FMath::Min(CanopyGround, StemGround);
+            double LowGround = Bed;
+            for (double U : {-1.0, -0.5, 0.0, 0.5, 1.0})
+                for (double V : {-1.0, -0.5, 0.0, 0.5, 1.0})
+                {
+                    const FVector2D XY = P + East * (U * HalfSize.X) + North * (V * HalfSize.Y);
+                    double Z = Bed;
+                    if (VisibleGround(TerrainHeight, StartingGroundHeight, XY, Z)) LowGround = FMath::Min(LowGround, Z);
+                }
+            const double Height = FMath::Min(Random.FRandRange(55.0, 121.0), 134.0 + LowGround - Bed);
+            if (Height < 48.0) continue;
+            const double SZ = (Height + 5.0) / (SourceBounds.Max.Z - FirstLeaves);
+            Scrub.Emplace(FRotator(0, Yaw, 0), FVector(Stem.X, Stem.Y, Bed - FirstLeaves * SZ - 5.0),
+                FVector(SX, SY, SZ));
+            Planted.Add({P, Radius});
+            ++Placed;
+        }
+    }
 }
 
 bool Build(UProceduralMeshComponent& Stone, FHeightQuery TerrainHeight, FHeightQuery StartingGroundHeight,
-    FCliffQuery CliffFront, TArray<FTransform> (&Grass)[3])
+    FCliffQuery CliffFront, TArray<FTransform> (&Grass)[3], TArray<FTransform>& BankGrass)
 {
     double Origin = 0;
     if (!VisibleGround(TerrainHeight, StartingGroundHeight, FVector2D::ZeroVector, Origin)) return false;
@@ -305,6 +485,7 @@ bool Build(UProceduralMeshComponent& Stone, FHeightQuery TerrainHeight, FHeightQ
         }
     }
     Talus.Finish(Stone);
+    BuildBankGrass(Blocks, TerrainHeight, StartingGroundHeight, CliffFront, BankGrass);
     UE_LOG(LogTemp, Display, TEXT("Camaleno dressing: %d rooted blocks (%d at the scanned footwall), %d fitted grass tufts"),
         Blocks.Num(), CliffRocks, Tufts);
     return true;

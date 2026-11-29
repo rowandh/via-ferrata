@@ -49,6 +49,15 @@ constexpr int32 EarlyVisibilityRow = ProtectedReleaseRow;
 constexpr double CanopyWarmupSeconds = 2.0;
 constexpr double CanopySamplingSeconds = 8.0;
 
+bool SetSceneryMaterialStrength(const UPrimitiveComponent* Surface, const FName Parameter, bool bCandidate)
+{
+    auto* Material = Surface ? Cast<UMaterialInstanceDynamic>(Surface->GetMaterial(0)) : nullptr;
+    float Strength;
+    if (!Material || !Material->GetScalarParameterValue(FMaterialParameterInfo(Parameter), Strength)) return false;
+    Material->SetScalarParameterValue(Parameter, bCandidate ? 1.0f : 0.0f);
+    return true;
+}
+
 bool ReadTubeCenters(UProceduralMeshComponent& Mesh, int32 Section, TArrayView<FVector> Centers)
 {
     const FProcMeshSection* Tube = Mesh.GetProcMeshSection(Section);
@@ -284,6 +293,7 @@ void AFerrataPlaytest::BeginPlay()
     bCanopyBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyBenchmark"));
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
     bSceneryCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFSceneryCompare"));
+    bExposureReviewRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFExposureReview"));
     bDetailedClipClearance = Scenario == TEXT("movement") && FParse::Param(FCommandLine::Get(), TEXT("VFClipClearanceDetail"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
@@ -444,6 +454,17 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
     NextActionAt = Now + 1.1;
 }
 
+bool AFerrataPlaytest::CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
+                                               TFunctionRef<bool(bool)> SetCandidate)
+{
+    if (!bSceneryCompareRequested || Step >= 3) return false;
+    if (Step == 1) Capture(Original);
+    else if (SetCandidate(Step == 2)) NextActionAt = Now + 2.5;
+    else Finish(false, Missing);
+    ++Step;
+    return true;
+}
+
 void AFerrataPlaytest::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -583,6 +604,12 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
             if (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFTransitionCheck"))
                 && !CheckTransitionGeometry())
             { Finish(false,TEXT("Imported transition collision or matching terrain cut failed the authored-point queries.")); return; }
+            if (CaptureSceneryComparison(CliffToneStep, TEXT("03_cliff_original_finish"),
+                    TEXT("Cliff comparison requires the prepared Camaleño stone material."), [this](bool bCandidate) {
+                    AActor* Cliff = UGameplayStatics::GetActorOfClass(this, AFerrataScannedCliff::StaticClass());
+                    const auto* Rock = Cliff ? FindObjectFast<UStaticMeshComponent>(Cliff, TEXT("ScannedLimestone")) : nullptr;
+                    return SetSceneryMaterialStrength(Rock, TEXT("CamalenoStoneFinish"), bCandidate);
+                })) return;
             if (Scenario == TEXT("ascent") && GEngine)
                 GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_QuarryCliffRaw"));
             Capture(TEXT("03_cliff_start"));
@@ -3853,7 +3880,8 @@ void AFerrataPlaytest::DriveClimb()
         Capture(TEXT("04_mid_cliff"));
         return;
     }
-    if (Scenario == TEXT("ascent") && State.row >= vf::ClimbSimulation::LastRow / 2 && VistaCaptureStep < 5)
+    const int32 VistaReviewEnd = bExposureReviewRequested ? 6 : 5;
+    if (Scenario == TEXT("ascent") && State.row >= vf::ClimbSimulation::LastRow / 2 && VistaCaptureStep < VistaReviewEnd)
     {
         if (VistaCaptureStep == 0)
         {
@@ -3862,27 +3890,18 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (VistaCaptureStep == 1)
         {
-            if (bSceneryCompareRequested && ValleyToneStep < 3)
+            if (bExposureReviewRequested && !bValleyGlanceCaptured)
             {
-                const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
-                auto* Material = Terrain ? Cast<UMaterialInstanceDynamic>(Terrain->GetMaterial(0)) : nullptr;
-                const FName Strength(TEXT("VistaPhotometricStrength"));
-                float Value;
-                if (!Material || !Material->GetScalarParameterValue(FMaterialParameterInfo(Strength), Value))
-                {
-                    Finish(false, TEXT("Valley comparison requires the generated terrain material."));
-                    return;
-                }
-                if (ValleyToneStep == 1)
-                    Capture(TEXT("04_valley_original_photo_tone"));
-                else
-                {
-                    Material->SetScalarParameterValue(Strength, ValleyToneStep == 0 ? 0.0f : 1.0f);
-                    NextActionAt = Now + 2.5;
-                }
-                ++ValleyToneStep;
+                Capture(TEXT("04_valley_first_glance"));
+                bValleyGlanceCaptured = true;
+                NextActionAt = Now + 3.0;
                 return;
             }
+            if (CaptureSceneryComparison(ValleyToneStep, TEXT("04_valley_original_photo_tone"),
+                    TEXT("Valley comparison requires the generated terrain material."), [this](bool bCandidate) {
+                    const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+                    return SetSceneryMaterialStrength(Terrain, TEXT("VistaPhotometricStrength"), bCandidate);
+                })) return;
             Capture(TEXT("04_valley_panorama"));
             VistaCaptureStep = 2;
         }
@@ -3920,24 +3939,22 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (VistaCaptureStep == 3)
         {
-            if (bSceneryCompareRequested && RoadDetailStep < 3)
-            {
-                auto* Road = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoRoadSurface"));
-                if (!Road || Road->GetNumSections() == 0)
-                {
-                    Finish(false, TEXT("Road comparison requires the generated road surface."));
-                    return;
-                }
-                if (RoadDetailStep == 1)
-                    Capture(TEXT("04_meadow_aerial_road"));
-                else
-                {
-                    Road->SetVisibility(RoadDetailStep == 2);
-                    NextActionAt = Now + 2.5;
-                }
-                ++RoadDetailStep;
-                return;
-            }
+            if (CaptureSceneryComparison(RoadDetailStep, TEXT("04_meadow_aerial_road"),
+                    TEXT("Road comparison requires the generated road surface."), [this](bool bCandidate) {
+                    auto* Road = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoRoadSurface"));
+                    if (!Road || Road->GetNumSections() == 0) return false;
+                    Road->SetVisibility(bCandidate);
+                    return true;
+                })) return;
+            if (CaptureSceneryComparison(BankCoverStep, TEXT("04_meadow_original_bank"),
+                    TEXT("Meadow comparison requires the instanced bank vegetation."), [this](bool bCandidate) {
+                    auto* Bank = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoBankGrass"));
+                    auto* Scrub = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoBankScrub"));
+                    if (!Bank || Bank->GetInstanceCount() == 0 || !Scrub || Scrub->GetInstanceCount() == 0) return false;
+                    Bank->SetVisibility(bCandidate);
+                    Scrub->SetVisibility(bCandidate);
+                    return true;
+                })) return;
             if (GEngine)
             {
                 GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_CamalenoPNOA_Near"));
@@ -3947,7 +3964,7 @@ void AFerrataPlaytest::DriveClimb()
             if (bCanopyBenchmarkRequested) CanopyBenchmarkStage = 1;
             VistaCaptureStep = 4;
         }
-        else
+        else if (VistaCaptureStep == 4)
         {
             if (bCanopyInspectRequested && CanopyInspectStep == 0)
             {
@@ -3992,6 +4009,11 @@ void AFerrataPlaytest::DriveClimb()
             Record(TEXT("restore_player_view_after_visual_review"));
             Input(TEXT("return_to_cliff"), &AFerrataPawn::ViewVista);
             VistaCaptureStep = 5;
+        }
+        else
+        {
+            Capture(TEXT("04_back_at_the_wall"));
+            VistaCaptureStep = 6;
         }
         return;
     }
