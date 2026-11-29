@@ -35,6 +35,7 @@ private:
     TArray<double> FrameIntervalsMs;
     bool bCanopyBenchmarkRequested = false;
     bool bRidgeBenchmarkRequested = false;
+    bool bPastureCompareRequested = false;
     bool bCanopyInspectRequested = false;
     bool bSceneryCompareRequested = false;
     bool bExposureReviewRequested = false;
@@ -47,6 +48,8 @@ private:
     int32 ValleyHazeStep = 0;
     int32 SlopeReliefStep = 0;
     int32 ValleyCanopyStep = 0;
+    int32 PastureFinishStep = 0;
+    int32 PastureCrownsStep = 0;
     float ValleyHazeDensity = 0.0f;
     int32 RoadDetailStep = 0;
     int32 RoadFinishStep = 0;
@@ -213,7 +216,7 @@ private:
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
     bool CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
-                                  TFunctionRef<bool(bool)> SetCandidate);
+                                  TFunctionRef<bool(bool)> SetCandidate, bool bForce = false);
     void DriveClimb();
     void DriveClipWeight();
     void DriveCampaign();

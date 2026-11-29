@@ -28,6 +28,9 @@ to resolve the rock faces and peaks. The patch meets the regional terrain at
 the existing grid edges. [Ridge source and mesh](research/camaleno-ridge.md)
 The foreground road follows the aerial survey's lane edges and markings, with
 weathered asphalt, exposed aggregate, and worn paint.
+The uphill pasture has dry grass and soil detail, with a fitted tree and five
+low shrubs where the aerial image and elevation survey show vegetation.
+[Pasture placement and native comparison](research/camaleno-pasture-dressing.md)
 Low scrub and seven broadleaf trees fitted to the PNOA aerial grow between the
 road and the worn track.
 A low field boundary follows a line visible in the aerial survey. The heights

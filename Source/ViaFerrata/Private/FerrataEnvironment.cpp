@@ -4,6 +4,7 @@
 #include "FerrataCamalenoCliffToe.h"
 #include "FerrataCamalenoDressing.h"
 #include "FerrataCamalenoFieldBoundary.h"
+#include "FerrataCamalenoPastureDressing.h"
 #include "FerrataCamalenoRidge.h"
 #include "FerrataCamalenoRoad.h"
 #include "FerrataCamalenoValleyCanopy.h"
@@ -1735,6 +1736,8 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
             AddBankCover(TEXT("CamalenoBankScrub"), Shrub, Scrub, 4600, 6400, true);
             const int32 CanopyCount = FerrataCamalenoCanopy::Build(*this, *RootComponent, *Shrub, TerrainHeight);
             UE_LOG(LogTemp, Display, TEXT("Camaleno approach: %d PNOA-fitted broadleaf crowns"), CanopyCount);
+            const int32 PastureCount = FerrataCamalenoPastureDressing::Build(*this, *RootComponent, *Shrub, TerrainHeight);
+            UE_LOG(LogTemp, Display, TEXT("Camaleno pasture: %d fitted roadside crowns"), PastureCount);
         }
         UE_LOG(LogTemp, Display, TEXT("Camaleno bank: %d fitted ground-cover tufts and %d scrub crowns"), BankGrass.Num(), Scrub.Num());
     }

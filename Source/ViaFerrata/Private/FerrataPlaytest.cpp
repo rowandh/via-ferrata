@@ -312,7 +312,9 @@ void AFerrataPlaytest::BeginPlay()
         return;
     }
     Scenario = Scenario.ToLower();
-    bRidgeBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFRidgeBenchmark"));
+    bPastureCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFPastureCompare"));
+    bRidgeBenchmarkRequested = bPastureCompareRequested
+        || (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFRidgeBenchmark")));
     bCanopyBenchmarkRequested = bRidgeBenchmarkRequested
         || (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFCanopyBenchmark")));
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
@@ -490,12 +492,14 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
     Screenshots.Add(File);
     FScreenshotRequest::RequestScreenshot(File, true, false);
     Record(FString(TEXT("screenshot_requested: ")) + Shot);
-    const bool bFixedRidge = bRidgeBenchmarkRequested && VisualReviewCamera && Shot == TEXT("04_ridge_fixed_view");
+    const bool bRidgeShot = Shot == TEXT("04_ridge_fixed_view");
+    const bool bFixedVista = bRidgeBenchmarkRequested && VisualReviewCamera
+        && (bRidgeShot || (bPastureCompareRequested && Shot.StartsWith(TEXT("04_pasture_"))));
     const bool bSceneryComparison = bSceneryCompareRequested
         && (Shot.StartsWith(TEXT("04_gear_")) || Shot.StartsWith(TEXT("04_valley_")));
-    if (Pawn && (bFixedRidge || bSceneryComparison))
+    if (Pawn && (bFixedVista || bSceneryComparison))
     {
-        const UCameraComponent* Camera = bFixedRidge ? VisualReviewCamera->GetCameraComponent() : Pawn->Camera.Get();
+        const UCameraComponent* Camera = bFixedVista ? VisualReviewCamera->GetCameraComponent() : Pawn->Camera.Get();
         const FVector Eye = Camera->GetComponentLocation();
         const FRotator Aim = Camera->GetComponentRotation();
         const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
@@ -519,10 +523,19 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
                 && Terrain->GetMaterial(0)->GetScalarParameterValue(FMaterialParameterInfo(TEXT("CamalenoSlopeRelief")), SlopeRelief))
                 Entry->SetNumberField(TEXT("slopeReliefStrength"), SlopeRelief);
         }
-        if (bFixedRidge && Pawn->Environment)
+        if (bFixedVista && Pawn->Environment)
         {
             auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
-            if (Terrain)
+            if (bPastureCompareRequested)
+            {
+                float PastureFinish;
+                if (Terrain && Terrain->GetMaterial(0)
+                    && Terrain->GetMaterial(0)->GetScalarParameterValue(FMaterialParameterInfo(TEXT("CamalenoPastureFinish")), PastureFinish))
+                    Entry->SetNumberField(TEXT("pastureFinishStrength"), PastureFinish);
+                if (const auto* Crowns = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoPastureDressing")))
+                    Entry->SetNumberField(TEXT("visiblePastureCrowns"), Crowns->IsVisible() ? Crowns->GetInstanceCount() : 0);
+            }
+            if (bRidgeShot && Terrain)
             {
                 const FProcMeshSection* Detail = Terrain->GetProcMeshSection(1);
                 Entry->SetNumberField(TEXT("ridgeTriangles"), Detail ? Detail->ProcIndexBuffer.Num() / 3 : 0);
@@ -544,9 +557,9 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
 }
 
 bool AFerrataPlaytest::CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
-                                               TFunctionRef<bool(bool)> SetCandidate)
+                                               TFunctionRef<bool(bool)> SetCandidate, bool bForce)
 {
-    if (!bSceneryCompareRequested || Step >= 3) return false;
+    if ((!bSceneryCompareRequested && !bForce) || Step >= 3) return false;
     if (Step == 1) Capture(Original);
     else if (SetCandidate(Step == 2)) NextActionAt = Now + 2.5;
     else Finish(false, Missing);
@@ -4245,6 +4258,18 @@ void AFerrataPlaytest::DriveClimb()
         {
             if (bRidgeBenchmarkRequested)
             {
+                if (bPastureCompareRequested && CaptureSceneryComparison(PastureFinishStep, TEXT("04_pasture_previous_finish"),
+                        TEXT("Pasture comparison requires the prepared Camaleño ground material."), [this](bool bCandidate) {
+                            const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+                            return SetSceneryMaterialStrength(Terrain, TEXT("CamalenoPastureFinish"), bCandidate);
+                        }, true)) return;
+                if (bPastureCompareRequested && CaptureSceneryComparison(PastureCrownsStep, TEXT("04_pasture_previous_crowns"),
+                        TEXT("Pasture comparison requires the fitted roadside crowns."), [this](bool bCandidate) {
+                            auto* Crowns = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoPastureDressing"));
+                            if (!Crowns || Crowns->GetInstanceCount() == 0) return false;
+                            Crowns->SetVisibility(bCandidate);
+                            return true;
+                        }, true)) return;
                 Capture(TEXT("04_ridge_fixed_view"));
                 CanopyBenchmarkStage = 1;
                 VistaCaptureStep = 4;

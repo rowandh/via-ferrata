@@ -25,7 +25,7 @@ finish = HELPERS["finish"]
 color = HELPERS["color"]
 
 FOREGROUND_MATERIAL = "M_CamalenoForeground"
-FOREGROUND_VERSION = "5"
+FOREGROUND_VERSION = "6"
 FOREGROUND_TAG = "VF.CamalenoForegroundVersion"
 FOREGROUND_SOURCE_TAG = "VF.NearImageSHA256"
 
@@ -723,9 +723,54 @@ return lerp(PreviousColor,saturate(rebuilt),weight);
       ("ForestRoughness", forest_roughness, "R"), ("StoneRoughness", stone_roughness, "R")],
         types.CMOT_FLOAT3, 0, 6000,
         extra_outputs=(("ToeNormal", types.CMOT_FLOAT3), ("ToeRoughness", types.CMOT_FLOAT1)))
-    output(toe, properties.MP_BASE_COLOR)
-    output(toe, properties.MP_NORMAL, "ToeNormal")
-    output(toe, properties.MP_ROUGHNESS, "ToeRoughness")
+    pasture_strength = node(mat, unreal.MaterialExpressionScalarParameter, -490, 8620,
+                            parameter_name="CamalenoPastureFinish", default_value=1.0)
+    pasture = custom_expression(mat, "Dry pasture west of the Camaleño highway", """
+PastureNormal = PreviousNormal;
+PastureRoughness = PreviousRoughness;
+float2 dx = ddx(Site), dy = ddy(Site);
+float footprint = sqrt(max(dot(dx,dx),dot(dy,dy)));
+[branch] if (Strength <= 0.0 || Site.x <= -85.0 || Site.x >= -44.0 || Site.y <= -133.0 || Site.y >= -38.0)
+    return PreviousColor;
+
+// Traces on the pinned PNOA crop, inset from the field boundary and highway shoulder.
+float x = Site.x, y = Site.y;
+float fieldSide = -55.0 - .34*(y+133.0) - .33*max(y+91.0,0.0)
+                + .415*max(y+78.0,0.0) + .255*max(y+58.0,0.0);
+float roadSide = -44.0 - .16*max(y+114.0,0.0) - .012*max(y+93.0,0.0)
+               + .21*max(y+65.0,0.0) + .065*max(y+49.0,0.0);
+float boundary = smoothstep(0.0,3.4,min(x-fieldSide,roadSide-x));
+float ends = smoothstep(-133.0,-120.0,y)*(1.0-smoothstep(-48.0,-38.0,y));
+float resolvable = 1.0-smoothstep(.23,.60,footprint);
+
+float3 luma = float3(.2126,.7152,.0722);
+float sourceLight = dot(Photo,luma);
+float localLight = dot(Macro,luma);
+float green = (Photo.g-Photo.r)/(sourceLight+.06);
+float shade = smoothstep(.087,.206,sourceLight)*smoothstep(.57,.90,(sourceLight+.020)/(localLight+.020));
+float dryCover = 1.0-smoothstep(.018,.137,green);
+float weight = boundary*ends*resolvable*shade*dryCover*saturate(Strength);
+[branch] if (weight <= 0.0) return PreviousColor;
+
+// Use the existing 1.5 m and 3.45 m scan repeats at their filtered screen footprints.
+float grain = clamp(2.7*(dot(Forest,luma)-.251),-.22,.22);
+float clumps = clamp(2.7*(dot(Broad,luma)-.251),-.24,.24);
+float density = dot(Variation-.5,float2(.25,.15));
+float contrast = clamp(.62*grain+.91*clumps+density,-.24,.24);
+float2 normal = ForestNormal.xy;
+float2 relief = normal*min(.56,.21/max(length(normal),.001));
+PastureNormal = normalize(float3(PreviousNormal.xy+weight*relief,PreviousNormal.z));
+PastureRoughness = lerp(PreviousRoughness,.86+.127*ForestRoughness,weight*.78);
+return saturate(PreviousColor*(1.0+weight*contrast));
+""", [("PreviousColor", toe, ""), ("PreviousNormal", toe, "ToeNormal"),
+      ("PreviousRoughness", toe, "ToeRoughness"), ("Site", site, ""), ("Photo", *base[0]),
+      ("Macro", macro_photo, "RGB"), ("Forest", litter, "RGB"), ("Broad", broad, "RGB"),
+      ("ForestNormal", forest_normal, "RGB"), ("ForestRoughness", forest_roughness, "R"),
+      ("Variation", variation, ""), ("Strength", pasture_strength, "")], types.CMOT_FLOAT3, 330, 6700,
+        extra_outputs=(("PastureNormal", types.CMOT_FLOAT3), ("PastureRoughness", types.CMOT_FLOAT1)))
+    output(pasture, properties.MP_BASE_COLOR)
+    output(pasture, properties.MP_NORMAL, "PastureNormal")
+    output(pasture, properties.MP_ROUGHNESS, "PastureRoughness")
 
 
 def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest="none"):
@@ -738,11 +783,11 @@ def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest=
         if not isinstance(mat, unreal.Material):
             raise RuntimeError("Expected generated Camaleño foreground material at " + path)
         revision = library.get_metadata_tag(mat, FOREGROUND_TAG)
-        if revision not in ("building", "1", "2", "3", "4", FOREGROUND_VERSION):
+        if revision not in ("building", "1", "2", "3", "4", "5", FOREGROUND_VERSION):
             raise RuntimeError("Existing Camaleño foreground has an unrecognized generator version")
         parameters = {str(p) for p in edit.get_scalar_parameter_names(mat)}
         expected_parameters = {"ForegroundStrength", "StartingGroundCoverage", "VistaPhotometricStrength",
-                               "CamalenoToeFinish", "CamalenoSlopeRelief"}
+                               "CamalenoToeFinish", "CamalenoSlopeRelief", "CamalenoPastureFinish"}
         if midfield is not None:
             expected_parameters.add("MidfieldStrength")
         if (revision == FOREGROUND_VERSION and
