@@ -17,6 +17,7 @@
 #include "Algo/AnyOf.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
+#include "Components/ExponentialHeightFogComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
@@ -498,8 +499,21 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
         Entry->SetNumberField(TEXT("cameraZcm"), Eye.Z);
         Entry->SetNumberField(TEXT("yawDegrees"), Aim.Yaw);
         Entry->SetNumberField(TEXT("pitchDegrees"), Aim.Pitch);
+        Entry->SetNumberField(TEXT("rollDegrees"), Aim.Roll);
         Entry->SetNumberField(TEXT("fieldOfViewDegrees"), Pawn->Camera->FieldOfView);
         Entry->SetBoolField(TEXT("playerVistaActive"), Pawn->bViewVista);
+        if (Shot.StartsWith(TEXT("04_valley_")) && Pawn->Environment)
+        {
+            if (const auto* Fog = Pawn->Environment->FindComponentByClass<UExponentialHeightFogComponent>())
+                Entry->SetNumberField(TEXT("secondaryFogDensity"), Fog->SecondFogData.FogDensity);
+            if (const auto* Canopy = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoValleyCanopy")))
+                Entry->SetNumberField(TEXT("visibleValleyCanopyInstances"), Canopy->IsVisible() ? Canopy->GetInstanceCount() : 0);
+            const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+            float SlopeRelief;
+            if (Terrain && Terrain->GetMaterial(0)
+                && Terrain->GetMaterial(0)->GetScalarParameterValue(FMaterialParameterInfo(TEXT("CamalenoSlopeRelief")), SlopeRelief))
+                Entry->SetNumberField(TEXT("slopeReliefStrength"), SlopeRelief);
+        }
     }
     NextActionAt = Now + 1.1;
 }
@@ -4142,6 +4156,26 @@ void AFerrataPlaytest::DriveClimb()
                     auto* Boundary = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoFieldBoundary"));
                     if (!Boundary || Boundary->GetNumSections() == 0) return false;
                     Boundary->SetVisibility(bCandidate);
+                    return true;
+                })) return;
+            if (CaptureSceneryComparison(ValleyHazeStep, TEXT("04_valley_previous_air"),
+                    TEXT("Valley comparison requires Camaleño's height fog."), [this](bool bCandidate) {
+                    auto* Fog = Pawn->Environment->FindComponentByClass<UExponentialHeightFogComponent>();
+                    if (!Fog) return false;
+                    if (!bCandidate) ValleyHazeDensity = Fog->SecondFogData.FogDensity;
+                    Fog->SetSecondFogDensity(bCandidate ? ValleyHazeDensity : 0.0015f);
+                    return true;
+                })) return;
+            if (CaptureSceneryComparison(SlopeReliefStep, TEXT("04_valley_previous_slope"),
+                    TEXT("Valley comparison requires the prepared slope relief material."), [this](bool bCandidate) {
+                    const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+                    return SetSceneryMaterialStrength(Terrain, TEXT("CamalenoSlopeRelief"), bCandidate);
+                })) return;
+            if (CaptureSceneryComparison(ValleyCanopyStep, TEXT("04_valley_previous_canopy"),
+                    TEXT("Valley comparison requires the fitted distant crowns."), [this](bool bCandidate) {
+                    auto* Canopy = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoValleyCanopy"));
+                    if (!Canopy || Canopy->GetInstanceCount() == 0) return false;
+                    Canopy->SetVisibility(bCandidate);
                     return true;
                 })) return;
             Capture(TEXT("04_valley_panorama"));

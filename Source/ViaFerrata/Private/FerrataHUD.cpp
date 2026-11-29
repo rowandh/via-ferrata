@@ -489,7 +489,9 @@ void AFerrataHUD::DrawHUD()
     }
     Box(0, 872, 1600, 28, FLinearColor(0.006f, 0.016f, 0.021f, 0.82f));
     const TCHAR* GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
-    if (Pawn->GetActiveCourse() == FerrataCourses::Sorrosal)
+    if (Pawn->GetActiveCourse() == FerrataCourses::Camaleno)
+        GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es   |   Obra derivada de MDSNV 2008-2015 CC-BY 4.0 scne.es");
+    else if (Pawn->GetActiveCourse() == FerrataCourses::Sorrosal)
         GeographyCredit = TEXT("Obra derivada de PNOA 2024 y MDT05-cob1 2008-2015 · CC BY 4.0 · scne.es");
     else if (Pawn->GetActiveCourse() == FerrataCourses::Valdeon || Pawn->GetActiveCourse() == FerrataCourses::Socueva)
         GeographyCredit = TEXT("Obra derivada de PNOA 2023 y MDT05-cob1 / MDT25-cob1 2008-2015 · CC BY 4.0 · scne.es");

@@ -43,6 +43,10 @@ private:
     int32 ToeReliefStep = 0;
     int32 ValleyToneStep = 0;
     int32 FieldBoundaryStep = 0;
+    int32 ValleyHazeStep = 0;
+    int32 SlopeReliefStep = 0;
+    int32 ValleyCanopyStep = 0;
+    float ValleyHazeDensity = 0.0f;
     int32 RoadDetailStep = 0;
     int32 RoadFinishStep = 0;
     int32 BankCoverStep = 0;

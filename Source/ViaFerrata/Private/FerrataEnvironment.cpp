@@ -5,6 +5,7 @@
 #include "FerrataCamalenoDressing.h"
 #include "FerrataCamalenoFieldBoundary.h"
 #include "FerrataCamalenoRoad.h"
+#include "FerrataCamalenoValleyCanopy.h"
 #include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
@@ -1807,6 +1808,11 @@ void AFerrataEnvironment::BuildWoodland(const FString& PlacementPath)
         Instances.Append(MoveTemp(ValdeonBankTrees));
     }
     Woodland->AddInstances(Instances, false, false, false);
+    if (SceneCourseIndex == FerrataCourses::Camaleno && !bTerrainPreviewOnly)
+    {
+        const int32 DistantCrowns = FerrataCamalenoValleyCanopy::Build(*this, *RootComponent, *Tree, GeographyToSection);
+        UE_LOG(LogTemp, Display, TEXT("Camaleno valley: %d surveyed woodland crowns"), DistantCrowns);
+    }
     UE_LOG(LogTemp, Display, TEXT("PNOA woodland: %d authored tree instances"), Instances.Num());
 }
 
@@ -2043,6 +2049,11 @@ void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
     Fog->SetRelativeLocation(FVector(0, 0, FMath::Lerp(-21000.0f, -12500.0f, Storm)));
     // Secondary height is relative to the moving fog component; retain local Z=0.
     Fog->SetSecondFogHeightOffset(-Fog->GetRelativeLocation().Z);
+    if (bCamaleno && Storm != PreviousStorm)
+    {
+        // Build aerial perspective through the distant ridges while keeping the wall clear.
+        Fog->SetSecondFogDensity(FMath::Lerp(0.00235f, 0.00365f, Storm));
+    }
     Rain->SetVisibility(Storm > 0.08f);
     for (UMaterialInstanceDynamic* Material : WetMaterials) Material->SetScalarParameterValue(TEXT("Wetness"), Storm);
 }

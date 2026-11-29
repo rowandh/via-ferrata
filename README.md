@@ -17,9 +17,12 @@ Peñarruscos, the K6 overhangs, split-foot traverse and saddle above La Hermida.
 [Pandillo layout](research/pandillo-playable.md) · [Sorrosal layout](research/sorrosal-playable.md) · [Valdeón layout](research/valdeon-playable.md) · [Socueva layout](research/socueva-playable.md) · [Peñarruscos layout](research/penarruscos-playable.md)
 
 The Camaleño scene combines real elevation and PNOA aerial imagery with a
-licensed limestone scan, 6,940 trees, more than 4,000 grass tufts and rigged
+licensed limestone scan, more than 7,000 trees, over 4,000 grass tufts and rigged
 climbing gloves. Close to the wall, limestone scree and gravel follow the
 terrain. A separate 600 m aerial tile adds detail to the hillside across the valley.
+On the western slope, 200 fitted crowns follow IGN vegetation heights and the
+2023 aerial imagery. Steep exposed limestone catches scene lighting, and haze
+separates the far ridges. [Canopy sources and placement](research/camaleno-valley-canopy.md)
 The foreground road follows the aerial survey's lane edges and markings, with
 weathered asphalt, exposed aggregate, and worn paint.
 Low scrub and seven broadleaf trees fitted to the PNOA aerial grow between the
@@ -39,9 +42,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review28/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review29/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review28`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review29`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -51,9 +54,10 @@ Each thumb curls back under the staple when its hand plants. During a transfer,
 the hand cups the carabiner spine and the thumb follows the gate. The hand moves
 clear before reaching back for the staple. When the gate latches, the clip
 settles against the steel under its weight.
-The reaching hand curves around the clip and checks the cliff face for space.
-The game uses the skinned glove surface to check clearance from the wire,
-clips and lanyards. Some overlap remains during pickup and release.
+The reaching hand curves around the lanyard, checks the cliff face for space, and
+settles onto the spine before the fingers finish closing. The game checks the
+skinned glove against the wire, clips and lanyards. A small amount of contact
+overlap remains at the clip frame.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
 impact. Rain lowers clouds over the ridgeline and darkens the rock.
 Peñarruscos completes the six-course circuit with 230 moves past

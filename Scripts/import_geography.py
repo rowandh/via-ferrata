@@ -25,7 +25,7 @@ finish = HELPERS["finish"]
 color = HELPERS["color"]
 
 FOREGROUND_MATERIAL = "M_CamalenoForeground"
-FOREGROUND_VERSION = "4"
+FOREGROUND_VERSION = "5"
 FOREGROUND_TAG = "VF.CamalenoForegroundVersion"
 FOREGROUND_SOURCE_TAG = "VF.NearImageSHA256"
 
@@ -526,13 +526,44 @@ return turned/345.0 + float2(.37,.71) + .26*(Variation.yx-.5);
 float2 turned = float2(dot(P.xy,float2(.936,.352)),dot(P.xy,float2(-.352,.936)));
 return turned/78.0 + float2(.63,.21) + .31*(Variation-.5);
 """, [("P", world, ""), ("Variation", variation, "")], types.CMOT_FLOAT2, -1770, 7620)
+    slope_strength = node(mat, unreal.MaterialExpressionScalarParameter, -1770, 7900,
+                          parameter_name="CamalenoSlopeRelief", default_value=1.0)
+    slope_uv = custom_expression(mat, "Opposite hillside and upper limestone scales", """
+float reach = length(Site);
+// The original foreground blend ends well inside this switch. The two slope scales
+// meet in the interval where the slope mask falls to zero.
+if (reach <= 210.0) return NearUV;
+float repeat = reach < 1850.0 ? 24.0 : 96.0;
+float2 turned = float2(dot(Site,float2(.936,.352)),dot(Site,float2(-.352,.936)));
+float2 tiles = turned/repeat;
+float altitude = P.z*.01;
+return tiles + .14 * sin(tiles.yx*.209 + altitude*float2(.014,-.017));
+""", [("Site", site, ""), ("P", world, ""), ("NearUV", stone_uv, "")],
+        types.CMOT_FLOAT2, -1650, 7890)
+    slope = custom_expression(mat, "PNOA-exposed steep terrain mask", """
+float reach = length(Site);
+float footprint = max(length(ddx(Site)),length(ddy(Site)));
+if (reach <= 220.0 || P.z <= 4000.0 || Strength <= 0.0) return 0.0;
+float luma = dot(Photo,float3(.2126,.7152,.0722));
+float span = max(max(Photo.r,Photo.g),Photo.b)-min(min(Photo.r,Photo.g),Photo.b);
+float green = (Photo.g-Photo.r)/(luma+.06);
+float exposed = smoothstep(.12,.28,luma)*(1.0-smoothstep(.14,.33,span/(luma+.06)))
+                *(1.0-smoothstep(.025,.13,green));
+float steepness = 1.0-smoothstep(.64,.915,abs(normalize(N).z));
+float hillside = smoothstep(40.0,85.0,P.z*.01)*smoothstep(220.0,430.0,reach);
+float band = 1.0-smoothstep(1300.0,1750.0,reach)+smoothstep(1950.0,2500.0,reach);
+float resolvable = 1.0-(reach < 1850.0 ? smoothstep(1.8,4.0,footprint)
+                                       : smoothstep(5.8,12.0,footprint));
+return saturate(Strength)*exposed*steepness*hillside*band*resolvable;
+""", [("Site", site, ""), ("P", world, ""), ("N", normal, ""), ("Photo", *base[0]),
+      ("Strength", slope_strength, "")], types.CMOT_FLOAT1, -1040, 7800)
     layers = []
     for row, (texture, sampler, uv) in enumerate((
             (forest_color, samplers.SAMPLERTYPE_COLOR, forest_uv),
             (forest_color, samplers.SAMPLERTYPE_COLOR, litter_uv),
             (rock[0], samplers.SAMPLERTYPE_COLOR, stone_uv),
-            (rock[1], samplers.SAMPLERTYPE_NORMAL, stone_uv),
-            (rock[2], samplers.SAMPLERTYPE_MASKS, stone_uv))):
+            (rock[1], samplers.SAMPLERTYPE_NORMAL, slope_uv),
+            (rock[2], samplers.SAMPLERTYPE_MASKS, slope_uv))):
         sample = node(mat, unreal.MaterialExpressionTextureSample, -1450, 7050 + 285*row,
                       texture=texture, sampler_type=sampler)
         connect(uv, sample, "")
@@ -567,15 +598,18 @@ return saturate(lerp(Photo,rebuilt,Kind.x*.94));
 float2 gravel = float2(.936*Stone.x-.352*Stone.y,.352*Stone.x+.936*Stone.y);
 float rock = max(.75*Kind.z,Kind.w);
 float2 bump = lerp(Forest.xy*.76,gravel*.61,rock);
-return normalize(lerp(Previous,normalize(float3(bump,1.0)),Kind.x*.97));
+float3 original = normalize(lerp(Previous,normalize(float3(bump,1.0)),Kind.x*.97));
+if (Slope <= 0.0) return original;
+float2 facets = gravel * min(1.48,.28/max(length(gravel),.001));
+return normalize(float3(original.xy + Slope*facets,original.z));
 """, [("Previous", *base[1]), ("Forest", forest_normal, "RGB"), ("Stone", stone_normal, "RGB"),
-      ("Kind", surface, "")], types.CMOT_FLOAT3, -730, 6200)
+      ("Kind", surface, ""), ("Slope", slope, "")], types.CMOT_FLOAT3, -730, 6200)
     roughness = custom_expression(mat, "Matte soil and weathered limestone roughness", """
 float rock = max(.67*Kind.z,Kind.w);
 float rough = lerp(.875+.116*Forest,.786+.157*Stone,rock);
-return lerp(Previous,rough,Kind.x);
+return lerp(lerp(Previous,rough,Kind.x),.82+.15*Stone,Slope*.51);
 """, [("Previous", *base[2]), ("Forest", forest_roughness, "R"), ("Stone", stone_roughness, "R"),
-      ("Kind", surface, "")], types.CMOT_FLOAT1, -730, 6540)
+      ("Kind", surface, ""), ("Slope", slope, "")], types.CMOT_FLOAT1, -730, 6540)
     toe_strength = node(mat, unreal.MaterialExpressionScalarParameter, -600, 7180,
                         parameter_name="CamalenoToeFinish", default_value=1.0)
     toe = custom_expression(mat, "Compacted earth and embedded limestone fragments", """
@@ -704,11 +738,11 @@ def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest=
         if not isinstance(mat, unreal.Material):
             raise RuntimeError("Expected generated Camaleño foreground material at " + path)
         revision = library.get_metadata_tag(mat, FOREGROUND_TAG)
-        if revision not in ("building", "1", "2", "3", FOREGROUND_VERSION):
+        if revision not in ("building", "1", "2", "3", "4", FOREGROUND_VERSION):
             raise RuntimeError("Existing Camaleño foreground has an unrecognized generator version")
         parameters = {str(p) for p in edit.get_scalar_parameter_names(mat)}
         expected_parameters = {"ForegroundStrength", "StartingGroundCoverage", "VistaPhotometricStrength",
-                               "CamalenoToeFinish"}
+                               "CamalenoToeFinish", "CamalenoSlopeRelief"}
         if midfield is not None:
             expected_parameters.add("MidfieldStrength")
         if (revision == FOREGROUND_VERSION and
