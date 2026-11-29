@@ -33,7 +33,8 @@ void AFerrataScannedCliff::BeginPlay()
         TEXT("/Game/Scans/QuarryCliff/SM_QuarryCliffRaw.SM_QuarryCliffRaw"));
     if (!Mesh) Mesh = High;
     if (!Mesh || !High) return;
-    UStaticMesh* TransitionMesh = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"))
+    const bool bUpperSection = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
+    UStaticMesh* TransitionMesh = bUpperSection
         ? LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Scans/QuarryCliff/SM_QuarryCliffTransition.SM_QuarryCliffTransition")) : nullptr;
 #if WITH_EDITOR
     // Runtime loading in -game can still trigger editor mesh compilation. Components
@@ -52,9 +53,14 @@ void AFerrataScannedCliff::BeginPlay()
     Rock->SetMobility(EComponentMobility::Static);
     CollisionRock->SetMobility(EComponentMobility::Static);
     CollisionRock->RecreatePhysicsState();
-    if (UMaterialInterface* Material = Mesh->GetMaterial(0))
+    UMaterialInterface* RenderMaterial = Mesh->GetMaterial(0);
+    if (Mesh != High && !bUpperSection)
+        if (UMaterialInterface* Stone = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Materials/M_CamalenoClimbingStone.M_CamalenoClimbingStone")))
+            RenderMaterial = Stone;
+    if (RenderMaterial)
     {
-        RockMaterial = UMaterialInstanceDynamic::Create(Material, this);
+        RockMaterial = UMaterialInstanceDynamic::Create(RenderMaterial, this);
         Rock->SetMaterial(0, RockMaterial);
     }
     if (TransitionMesh)

@@ -12,6 +12,9 @@ ROOT = Path(unreal.Paths.project_dir()).resolve()
 SOURCE = ROOT / "Assets/Source/quarry_cliff"
 DESTINATION = "/Game/Scans/QuarryCliff"
 LIBRARY = unreal.EditorAssetLibrary
+CAMALENO_STONE = "/Game/Materials/M_CamalenoClimbingStone"
+STONE_FINISH = "CamalenoStoneFinish"
+STONE_ROUGHNESS_OUTPUT = "StoneRoughness"
 
 
 def add_micro_surface(mat, helpers):
@@ -224,6 +227,76 @@ def add_micro_color(mat, helpers):
     unreal.log("Cliff micro-color added: shared micro UV, mip0-minus-mip3 luminance, multiplier0.85–1.15, 100–250cm fade. Strength0 restores authored color.")
 
 
+def prepare_camaleno_stone(helpers):
+    """Derive the playable wall finish from the prepared Raw material graph."""
+    edit = unreal.MaterialEditingLibrary
+    mat = (unreal.load_asset(CAMALENO_STONE) if LIBRARY.does_asset_exist(CAMALENO_STONE)
+           else LIBRARY.duplicate_asset("/Game/Materials/M_QuarryCliffRaw", CAMALENO_STONE))
+    if not isinstance(mat, unreal.Material):
+        raise RuntimeError("Could not load or derive the Camaleño climbing stone material")
+
+    color_property = unreal.MaterialProperty.MP_BASE_COLOR
+    rough_property = unreal.MaterialProperty.MP_ROUGHNESS
+    base = edit.get_material_property_input_node(mat, color_property)
+    rough = edit.get_material_property_input_node(mat, rough_property)
+    base_pin = edit.get_material_property_input_node_output_name(mat, color_property)
+    rough_pin = edit.get_material_property_input_node_output_name(mat, rough_property)
+    if STONE_FINISH in {str(name) for name in edit.get_scalar_parameter_names(mat)}:
+        if (isinstance(base, unreal.MaterialExpressionCustom) and base == rough
+                and rough_pin == STONE_ROUGHNESS_OUTPUT):
+            return
+        raise RuntimeError("Camaleño climbing stone graph is incomplete")
+
+    # The Raw graph multiplies its weathered scan color by the existing distance-faded grain.
+    inputs = edit.get_inputs_for_material_expression(mat, base) if base else []
+    if (not isinstance(base, unreal.MaterialExpressionMultiply) or len(inputs) != 2
+            or not isinstance(inputs[1], unreal.MaterialExpressionAdd) or not rough):
+        raise RuntimeError("Camaleño climbing stone requires the prepared Raw micro-grain graph")
+    wetness = next((expression for expression in edit.get_material_expressions(mat)
+                    if isinstance(expression, unreal.MaterialExpressionScalarParameter)
+                    and str(expression.get_editor_property("parameter_name")) == "Wetness"), None)
+    if not wetness:
+        raise RuntimeError("Camaleño climbing stone requires the Raw Wetness parameter")
+
+    node, connect, output = (helpers[name] for name in ("node", "connect", "output"))
+    strength = node(mat, unreal.MaterialExpressionScalarParameter, 260, 3590,
+                    parameter_name=STONE_FINISH, default_value=1.0)
+    sources = (("ScanColor", base, base_pin), ("ScanRoughness", rough, rough_pin),
+               ("Grain", inputs[1], ""), ("Wet", wetness, ""), ("Finish", strength, ""))
+    ports = []
+    for name, _, _ in sources:
+        port = unreal.CustomInput()
+        port.set_editor_property("input_name", name)
+        ports.append(port)
+    types = unreal.CustomMaterialOutputType
+    stone_roughness = unreal.CustomOutput()
+    stone_roughness.set_editor_property("output_name", STONE_ROUGHNESS_OUTPUT)
+    stone_roughness.set_editor_property("output_type", types.CMOT_FLOAT1)
+    # The operator photos show neutral limestone with warmer buff patches. Preserve scan
+    # luminance across that palette, then bring out the existing close-up mineral grain.
+    stone = node(mat, unreal.MaterialExpressionCustom, 700, 2900,
+                 description="Weathered limestone and buff mineral patches", code="""
+float y = dot(ScanColor,float3(.2126,.7152,.0722));
+float warmth = (ScanColor.r-ScanColor.b)/max(y,.001);
+float buff = smoothstep(.72,1.10,warmth);
+float correction = smoothstep(.12,.36,warmth)*lerp(.54,.29,buff);
+float3 mineral = lerp(ScanColor,y*float3(.985,1.0,1.044),correction);
+float grain = Grain-1.0;
+mineral *= 1.0+lerp(.42,.26,buff)*grain;
+
+float strength = saturate(Finish);
+float dryDelta = lerp(-.088,-.040,buff)-.23*grain;
+float rough = saturate(ScanRoughness+(1.0-saturate(Wet))*dryDelta);
+StoneRoughness = lerp(ScanRoughness,rough,strength);
+return lerp(ScanColor,saturate(mineral),strength);
+""", inputs=ports, output_type=types.CMOT_FLOAT3, additional_outputs=[stone_roughness])
+    for name, source, pin in sources:
+        connect(source, stone, name, pin)
+    output(stone, color_property)
+    output(stone, rough_property, STONE_ROUGHNESS_OUTPUT)
+    helpers["finish"](mat)
+
+
 def prepare():
     high = SOURCE / "Quarry_Cliff_ubhvccfda_High.fbx"
     if not high.is_file():
@@ -250,6 +323,7 @@ def prepare():
         unreal.MaterialEditingLibrary.set_base_material_usage(material, unreal.MaterialUsage.MATUSAGE_NANITE, True)
         unreal.MaterialEditingLibrary.recompile_material(material)
         LIBRARY.save_loaded_asset(material)
+        prepare_camaleno_stone(helpers)
         mesh = import_mesh(raw_files[0], "SM_QuarryCliffRaw", raw=True)
     result = {"mesh": mesh.get_path_name(), "source": str(SOURCE),
               "placement": {"translation_cm": [650, 350, -112], "uniform_scale": 1.4,
