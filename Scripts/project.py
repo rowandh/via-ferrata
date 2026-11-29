@@ -335,7 +335,8 @@ def play(engine, scenario=None):
             png.replace(previous / png.name)
         command += ["-VFAutoPlay=" + scenario, "-unattended", "-ExecCmds=r.SetRes 1920x1080w"]
         full_route = scenario in {"valdeon-section", "socueva-unlock", "socueva-section", "socueva-wet"}
-        run(command, timeout=1800 if scenario == "penarruscos-unlock" else 1350 if full_route else 600)
+        timeout = 4500 if scenario == "campaign" else 1800 if scenario == "penarruscos-unlock" else 1350 if full_route else 600
+        run(command, timeout=timeout)
         if not result.is_file():
             raise RuntimeError(f"No native playtest report: {result}")
         report = json.loads(result.read_bytes())
@@ -362,7 +363,7 @@ def main():
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
                                                "insects", "movement", "wet", "hardware", "clip-weight", "transfer", "tremor", "pandillo",
-                                               "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview",
+                                               "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview", "campaign",
                                                "valdeon-falls", "valdeon-section", "socueva-unlock", "socueva-preview",
                                                "socueva-wet", "socueva-section", "penarruscos-unlock", "penarruscos-preview",
                                                "penarruscos-section", "penarruscos-wet"], default="ascent")

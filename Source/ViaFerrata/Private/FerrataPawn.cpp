@@ -146,7 +146,8 @@ vf::AttemptCondition ConditionForAttempt(int32 Course)
         if (Scenario.Equals(TEXT("wet"), ESearchCase::IgnoreCase)) return Condition::Wet;
         if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
         if (Course == FerrataCourses::Sorrosal && (Scenario.Equals(TEXT("sorrosal"), ESearchCase::IgnoreCase)
-            || Scenario.Equals(TEXT("valdeon"), ESearchCase::IgnoreCase))) return Condition::Wind;
+            || Scenario.Equals(TEXT("valdeon"), ESearchCase::IgnoreCase)
+            || Scenario.Equals(TEXT("campaign"), ESearchCase::IgnoreCase))) return Condition::Wind;
         if ((Course == FerrataCourses::Valdeon && Scenario.Equals(TEXT("valdeon-falls"), ESearchCase::IgnoreCase))
             || (Course == FerrataCourses::Socueva && Scenario.Equals(TEXT("socueva-wet"), ESearchCase::IgnoreCase))
             || (Course == FerrataCourses::Penarruscos && Scenario.Equals(TEXT("penarruscos-wet"), ESearchCase::IgnoreCase)))

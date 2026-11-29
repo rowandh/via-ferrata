@@ -33,6 +33,7 @@ private:
     TArray<TSharedPtr<FJsonValue>> Actions;
     TArray<FString> Screenshots;
     TArray<double> FrameIntervalsMs;
+    bool bWholeCampaign = false;
     bool bCanopyBenchmarkRequested = false;
     bool bRidgeBenchmarkRequested = false;
     bool bPastureCompareRequested = false;

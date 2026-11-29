@@ -313,6 +313,7 @@ void AFerrataPlaytest::BeginPlay()
         return;
     }
     Scenario = Scenario.ToLower();
+    bWholeCampaign = Scenario == TEXT("campaign");
     bPastureCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFPastureCompare"));
     bRidgeBenchmarkRequested = bPastureCompareRequested
         || (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFRidgeBenchmark")));
@@ -324,7 +325,8 @@ void AFerrataPlaytest::BeginPlay()
     bDetailedClipClearance = Scenario == TEXT("movement") && FParse::Param(FCommandLine::Get(), TEXT("VFClipClearanceDetail"));
     bRecordTransferFrames = Scenario == TEXT("transfer") && FParse::Param(FCommandLine::Get(), TEXT("VFTransferFrames"));
     bPandilloRightClipCheck = Scenario == TEXT("pandillo") && FParse::Param(FCommandLine::Get(), TEXT("VFPandilloRightClip"));
-    const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
+    const bool bKnown = bWholeCampaign || Scenario == TEXT("ascent") || Scenario == TEXT("protected")
+        || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
         || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware") || Scenario == TEXT("clip-weight")
         || Scenario == TEXT("transfer") || Scenario == TEXT("tremor") || Scenario == TEXT("pandillo")
@@ -383,7 +385,7 @@ void AFerrataPlaytest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
 {
-    if (Pawn->GetActiveCourse() >= FerrataCourses::Socueva || Scenario == TEXT("clip-weight"))
+    if (bWholeCampaign || Pawn->GetActiveCourse() >= FerrataCourses::Socueva || Scenario == TEXT("clip-weight"))
     {
         const FKey Key = SendReplayInput(Command);
         if (!Key.IsValid()) { Finish(false, TEXT("Could not send a configured player input.")); return; }
@@ -423,6 +425,7 @@ FKey AFerrataPlaytest::SendReplayInput(void (AFerrataPawn::*Command)())
         {&AFerrataPawn::InspectGear, EKeys::F, EKeys::Gamepad_FaceButton_Top},
         {&AFerrataPawn::ToggleLeftClip, EKeys::Q, EKeys::Gamepad_LeftShoulder},
         {&AFerrataPawn::ToggleRightClip, EKeys::E, EKeys::Gamepad_RightShoulder},
+        {&AFerrataPawn::Brace, EKeys::SpaceBar, EKeys::Gamepad_FaceButton_Bottom},
         {&AFerrataPawn::Recover, EKeys::R, EKeys::Gamepad_FaceButton_Left},
     };
     const TArray<UInputComponent*> Stack = {Pawn->InputComponent};
@@ -630,7 +633,7 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
     const bool bSorrosalMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Sorrosal;
     const bool bValdeonMap = Pawn && Pawn->GetActiveCourse() == FerrataCourses::Valdeon;
     const bool bLateCourse = Pawn && Pawn->GetActiveCourse() >= FerrataCourses::Socueva;
-    const bool bFullValdeon = bValdeonMap && (Scenario == TEXT("valdeon-section") || Scenario == TEXT("socueva-unlock"));
+    const bool bFullValdeon = bValdeonMap && (bWholeCampaign || Scenario == TEXT("valdeon-section") || Scenario == TEXT("socueva-unlock"));
     if (Now > (bFullValdeon || bLateCourse ? 1240 : bSorrosalMap ? 300 : 180))
     {
         Finish(false, TEXT("Timed out before the expected gameplay state was reached."));
@@ -698,7 +701,7 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         if (!bFinished) DriveTransferReplay();
         return;
     }
-    if (Pawn && (Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
+    if (Pawn && (bWholeCampaign || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
         || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva")) || Scenario.StartsWith(TEXT("penarruscos"))))
     {
         if (bTrackTransfers && Pawn->Simulation().State().phase == vf::ClimbPhase::Climbing) SamplePhysicalTransfer();
@@ -2477,7 +2480,7 @@ void AFerrataPlaytest::DriveCampaign()
         DriveSorrosal();
         return;
     }
-    const bool bFullCampaign = Scenario == TEXT("sorrosal") || Scenario == TEXT("valdeon");
+    const bool bFullCampaign = bWholeCampaign || Scenario == TEXT("sorrosal") || Scenario == TEXT("valdeon");
 
     if (Pawn->GetActiveCourse() == FerrataCourses::Camaleno)
     {
@@ -2487,6 +2490,14 @@ void AFerrataPlaytest::DriveCampaign()
             IFileManager::Get().Delete(*FPaths::Combine(OutputDirectory, TEXT("unlock.json")));
             if (Pawn->Screen != EFerrataScreen::Region || Progress->CanEnter(FerrataCourses::Pandillo))
             { Finish(false, TEXT("A fresh game must begin in the region selector with Pandillo locked.")); return; }
+            if (bWholeCampaign)
+            {
+                if (Progress->GetStatus(FerrataCourses::Camaleno) != EFerrataCourseStatus::Available)
+                { Finish(false, TEXT("Camaleño must be available to a fresh climber.")); return; }
+                for (int32 Course = FerrataCourses::Pandillo; Course < FerrataCourses::Count; ++Course)
+                    if (Progress->GetStatus(Course) != EFerrataCourseStatus::Locked)
+                    { Finish(false, TEXT("Only Camaleño may be available in the fresh campaign.")); return; }
+            }
             Capture(TEXT("01_northern_spain"));
             break;
         case 1: Input(TEXT("confirm_region"), &AFerrataPawn::Confirm); break;
@@ -2696,6 +2707,7 @@ void AFerrataPlaytest::DriveSorrosal()
     const auto& State = Sim.State();
     UFerrataProgress* Progress = Pawn->Progress;
     const bool bLocalReview = Scenario == TEXT("sorrosal-section");
+    const bool bUnlocksValdeon = bWholeCampaign || Scenario == TEXT("valdeon");
     if (Stage == 0)
     {
         if (bLocalReview && Pawn->Screen == EFerrataScreen::Region)
@@ -2725,7 +2737,7 @@ void AFerrataPlaytest::DriveSorrosal()
     }
 
     if (State.phase == vf::ClimbPhase::Complete && (Pawn->Screen == EFerrataScreen::Result
-        || (Scenario == TEXT("valdeon") && ScenarioStep >= 7)))
+        || (bUnlocksValdeon && ScenarioStep >= 7)))
     {
         const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
         if (State.falls != 0 || ScenarioStep < 6 || PhysicalTransferChecks.Num() - EarlierGateChecks != Expected
@@ -2740,7 +2752,7 @@ void AFerrataPlaytest::DriveSorrosal()
             NextActionAt = Now + 0.8;
             return;
         }
-        if (Scenario == TEXT("valdeon"))
+        if (bUnlocksValdeon)
         {
             switch (ScenarioStep++)
             {
@@ -3007,8 +3019,8 @@ void AFerrataPlaytest::DriveValdeon()
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
     UFerrataProgress* Progress = Pawn->Progress;
-    const bool bCampaign = Scenario == TEXT("valdeon");
-    const bool bUnlocksSocueva = Scenario == TEXT("socueva-unlock");
+    const bool bCampaign = bWholeCampaign || Scenario == TEXT("valdeon");
+    const bool bUnlocksSocueva = bWholeCampaign || Scenario == TEXT("socueva-unlock");
     const bool bFull = Scenario == TEXT("valdeon-section") || bUnlocksSocueva;
     if (Stage == 0)
     {
@@ -3050,7 +3062,8 @@ void AFerrataPlaytest::DriveValdeon()
             && Progress->GetBestSeconds(FerrataCourses::Valdeon) > 0;
         if (bUnlocksSocueva)
         {
-            if (!bCompleted || !Progress->CanEnter(FerrataCourses::Socueva) || Progress->IsCompleted(FerrataCourses::Socueva))
+            if (!bCompleted || !Progress->CanEnter(FerrataCourses::Socueva) || Progress->IsCompleted(FerrataCourses::Socueva)
+                || (bWholeCampaign && Progress->CanEnter(FerrataCourses::Penarruscos)))
             { Finish(false, TEXT("Valdeón's finish did not open Socueva in order.")); return; }
             switch (ScenarioStep++)
             {
@@ -3076,7 +3089,7 @@ void AFerrataPlaytest::DriveValdeon()
 
     if (bValdeonWalkHeld)
     {
-        Pawn->EndForwardInput();
+        Input(TEXT("valdeon_release_walk_input"), &AFerrataPawn::EndForwardInput);
         bValdeonWalkHeld = false;
         if (State.row < ValdeonWalkStart + 2 || Route::BridgeIndex(State.row) != 0 || Sim.AttachedCount() != 2)
         { Finish(false, TEXT("Holding the walk input did not advance multiple treads with both clips seated.")); return; }
@@ -3227,8 +3240,8 @@ void AFerrataPlaytest::DriveSocueva()
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
     UFerrataProgress* Progress = Pawn->Progress;
-    const bool bCampaign = Scenario == TEXT("socueva-unlock");
-    const bool bUnlocksPenarruscos = Scenario == TEXT("penarruscos-unlock");
+    const bool bCampaign = bWholeCampaign || Scenario == TEXT("socueva-unlock");
+    const bool bUnlocksPenarruscos = bWholeCampaign || Scenario == TEXT("penarruscos-unlock");
     const bool bFull = Scenario == TEXT("socueva-section") || bUnlocksPenarruscos;
     if (Stage == 0)
     {
@@ -3274,6 +3287,12 @@ void AFerrataPlaytest::DriveSocueva()
             || !Progress->CanEnter(FerrataCourses::Socueva) || Progress->IsCompleted(FerrataCourses::Socueva)
             || !Pawn->Environment || !Pawn->Environment->IsFittedSceneReady())
         { Finish(false, TEXT("Socueva did not load the fitted course with the expected progression.")); return; }
+        if (bWholeCampaign)
+        {
+            bPenarruscosLockVerified = Progress->GetStatus(FerrataCourses::Penarruscos) == EFerrataCourseStatus::Locked;
+            if (!bPenarruscosLockVerified)
+            { Finish(false, TEXT("Peñarruscos must remain locked while entering Socueva.")); return; }
+        }
         for (int32 Side = 0; Side < 2; ++Side) TransferCommittedSegments[Side] = State.clips[Side];
         bTrackTransfers = true;
         Capture(TEXT("30_socueva_approach"));
@@ -3360,7 +3379,7 @@ void AFerrataPlaytest::DriveSocueva()
         }
         return;
     }
-    if (bCampaign && PhysicalTransferChecks.Num() - EarlierGateChecks >= 4 && State.row > 10)
+    if (bCampaign && !bFull && PhysicalTransferChecks.Num() - EarlierGateChecks >= 4 && State.row > 10)
     {
         Finish(true, TEXT("Finishing Valdeón unlocked Socueva in the course menu. Mapped inputs climbed the first Socueva pitch and transferred both clips."));
         return;
@@ -3461,7 +3480,7 @@ void AFerrataPlaytest::DrivePenarruscos()
     const auto& Sim = Pawn->Simulation();
     const auto& State = Sim.State();
     UFerrataProgress* Progress = Pawn->Progress;
-    const bool bCampaign = Scenario == TEXT("penarruscos-unlock");
+    const bool bCampaign = bWholeCampaign || Scenario == TEXT("penarruscos-unlock");
     const bool bPreview = Scenario == TEXT("penarruscos-preview");
     if (Stage == 0)
     {
@@ -3516,8 +3535,10 @@ void AFerrataPlaytest::DrivePenarruscos()
         const int32 Expected = 4 * (static_cast<int32>(Sim.Anchors().size()) - 2);
         const bool bComplete = !bPreview && bAllFinished && State.falls == 0 && ScenarioStep == UE_ARRAY_COUNT(Visits)
             && PhysicalTransferChecks.Num() - EarlierGateChecks == Expected;
-        Finish(bComplete, bComplete
-            ? TEXT("Peñarruscos completed both overhangs, the split-foot traverse, dihedral and saddle with measured clip transfers.")
+        const TCHAR* Success = bWholeCampaign
+            ? TEXT("Completed all six Northern Spain courses in order from a fresh profile, with measured clip transfers on every route.")
+            : TEXT("Peñarruscos completed both overhangs, the split-foot traverse, dihedral and saddle with measured clip transfers.");
+        Finish(bComplete, bComplete ? Success
             : TEXT("Peñarruscos finished with missing route, progression or clip-transfer evidence."));
         return;
     }
@@ -4627,7 +4648,9 @@ void AFerrataPlaytest::WriteResultAndExit()
     Report->SetBoolField(TEXT("passed"), bPassed);
     Report->SetStringField(TEXT("status"), bPassed ? TEXT("passed") : TEXT("failed"));
     Report->SetStringField(TEXT("summary"), ResultMessage);
-    const TCHAR* Method = Scenario == TEXT("valdeon-preview") && FParse::Param(FCommandLine::Get(), TEXT("VFValdeonCrestProbe"))
+    const TCHAR* Method = bWholeCampaign
+        ? TEXT("Native rendered campaign through the region and course menus, configured keyboard bindings and all six fitted routes in one isolated game instance.")
+        : Scenario == TEXT("valdeon-preview") && FParse::Param(FCommandLine::Get(), TEXT("VFValdeonCrestProbe"))
         ? TEXT("Native rendered bridge replay with a fixed visual comparison camera at the modeled crest.")
         : Scenario.StartsWith(TEXT("socueva"))
         ? TEXT("Native rendered Socueva replay dispatches configured keyboard or gamepad buttons through isolated UPlayerInput. The separate chapel review camera, when enabled, is a documentary view.")
@@ -4638,6 +4661,19 @@ void AFerrataPlaytest::WriteResultAndExit()
     Report->SetNumberField(TEXT("elapsedSeconds"), Now);
     Report->SetArrayField(TEXT("actions"), Actions);
     Report->SetArrayField(TEXT("rungViewportChecks"), RungViewportChecks);
+    if (bWholeCampaign && Pawn && Pawn->Progress)
+    {
+        TArray<TSharedPtr<FJsonValue>> Results;
+        for (int32 Course = 0; Course < FerrataCourses::Count; ++Course)
+        {
+            TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+            Entry->SetStringField(TEXT("name"), FerrataCourses::Get(Course).Title);
+            Entry->SetBoolField(TEXT("completed"), Pawn->Progress->IsCompleted(Course));
+            Entry->SetNumberField(TEXT("bestSeconds"), Pawn->Progress->GetBestSeconds(Course));
+            Results.Add(MakeShared<FJsonValueObject>(Entry));
+        }
+        Report->SetArrayField(TEXT("courseResults"), Results);
+    }
     TSharedRef<FJsonObject> Lanyard=MakeShared<FJsonObject>();
     Lanyard->SetNumberField(TEXT("attachedPoseSamples"),LanyardSamples.Attached);
     Lanyard->SetNumberField(TEXT("freePoseSamples"),LanyardSamples.Free);
@@ -4685,7 +4721,7 @@ void AFerrataPlaytest::WriteResultAndExit()
         Report->SetStringField(TEXT("movementVisualCameraPolicy"), TEXT("Neutral ascent/descent use ordinary gameplay framing after restart, without test camera overrides. The later gear-inspection descent follows the Pawn's normal transition back to gameplay framing when a move is accepted."));
     }
     else if (!MovementChecks.IsEmpty()) Report->SetArrayField(TEXT("movementChecks"),MovementChecks);
-    if (Scenario == TEXT("transfer") || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
+    if (bWholeCampaign || Scenario == TEXT("transfer") || Scenario == TEXT("pandillo") || Scenario == TEXT("sorrosal") || Scenario == TEXT("sorrosal-section")
         || Scenario.StartsWith(TEXT("valdeon")) || Scenario.StartsWith(TEXT("socueva")) || Scenario.StartsWith(TEXT("penarruscos")))
     {
         Report->SetArrayField(TEXT("physicalTransferChecks"),PhysicalTransferChecks);
