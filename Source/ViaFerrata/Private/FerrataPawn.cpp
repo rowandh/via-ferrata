@@ -1736,7 +1736,11 @@ void AFerrataPawn::UpdateGear(float Dt)
         using EKind = FFerrataHandObstacle::EKind;
         Transition.Side = ReachingHand;
         Transition.DeltaSeconds = PoseDt;
-        Transition.bPickingUpFreeClip = ClipVisualPhase[ReachingHand] == 1 && ClipTransfer.bAttaching;
+        if (ClipVisualPhase[ReachingHand] == 1)
+        {
+            Transition.bPickingUpFreeClip = ClipTransfer.bAttaching;
+            Transition.ClipSpine = GetClipWorldPose(ReachingHand).TransformPosition(FerrataCarabiner::SpinePoint());
+        }
         const auto Append = [&](const FVector& A, const FVector& B, double Radius, EKind Kind) {
             if (FMath::PointDistToSegmentSquared(Targets[ReachingHand], A, B) <= FMath::Square(24.0))
                 Transition.Obstacles.Add({A, B, Radius, Kind});

@@ -863,6 +863,12 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
         return true;
     };
     Try(Previous);
+    const double SeatWeight = FMath::SmoothStep(0.86, 0.95, Transfer);
+    if (Transition.ClipSpine.IsSet() && SeatWeight > UE_DOUBLE_KINDA_SMALL_NUMBER)
+    {
+        // Score the seated grip station before the local axis search.
+        Try(ToLocal.RotateVector(Transition.ClipSpine.GetValue() - Target) * SeatWeight);
+    }
     FVector Axes[] = {FVector::ForwardVector, FVector::RightVector, FVector::UpVector, FVector::ZeroVector};
     int32 AxisCount = UE_ARRAY_COUNT(Axes) - 1;
     if (PickupWeight > UE_DOUBLE_KINDA_SMALL_NUMBER)
@@ -1053,7 +1059,7 @@ FVector UFerrataClimberArms::ClipGripKnuckleOffset(int32 Side)
 }
 
 void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
-                                const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw)
+                                const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw, bool bPickingUpFreeClip)
 {
     const int32 Upper = ArmBones[Side][0], Elbow = ArmBones[Side][1], Wrist = ArmBones[Side][2];
     const double Sign = Side == 0 ? -1.0 : 1.0;
@@ -1264,7 +1270,9 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
         }
         RebuildPose();
     }
-    PoseClipThumb(Side, ThumbJoints, ClipBlend, CurlAxis, SurfaceNormal, Gate, HeldBlend);
+    // Oppose the thumb early enough to pass the hanging tether on the way to a free clip.
+    const double ThumbBlend = bPickingUpFreeClip ? ClipBlend + 0.30 * ClipBlend * (1.0 - ClipBlend) : ClipBlend;
+    PoseClipThumb(Side, ThumbJoints, ThumbBlend, CurlAxis, SurfaceNormal, Gate, HeldBlend);
 }
 
 void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,
@@ -1306,7 +1314,8 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
     for (int32 Side = 0; Side < 2; ++Side)
     {
         const auto PoseHand = [&](const FVector& Target) {
-            PoseArm(Side, Target, Transfers[Side], bHanging, Release[Side], Rotations[Side], Gates[Side], Rock[Side], Yaw[Side]);
+            PoseArm(Side, Target, Transfers[Side], bHanging, Release[Side], Rotations[Side], Gates[Side], Rock[Side],
+                Yaw[Side], Side == SideInTransition && Transition.bPickingUpFreeClip);
         };
         if (Side != SideInTransition)
         {

@@ -29,6 +29,7 @@ struct FFerrataHandTransition
     int32 Side = INDEX_NONE;
     double DeltaSeconds = 0;
     bool bPickingUpFreeClip = false;
+    TOptional<FVector> ClipSpine;
     TArray<FFerrataHandObstacle> Obstacles;
 };
 
@@ -141,7 +142,7 @@ private:
     void SetComponentBone(int32 Index, const FTransform& Transform);
     void AimBone(int32 Index, int32 Child, const FVector& Direction);
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
-                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw);
+                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw, bool bPickingUpFreeClip);
     void CacheHandSurfaces();
     bool SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose, TArray<FVector>* WorldVertices = nullptr);
     FVector ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
