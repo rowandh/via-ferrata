@@ -14,6 +14,7 @@ DESTINATION = "/Game/Scans/QuarryCliff"
 LIBRARY = unreal.EditorAssetLibrary
 CAMALENO_STONE = "/Game/Materials/M_CamalenoClimbingStone"
 STONE_FINISH = "CamalenoStoneFinish"
+STONE_RELIEF_STRENGTH = "CliffReliefStrength"
 STONE_ROUGHNESS_OUTPUT = "StoneRoughness"
 
 
@@ -227,6 +228,97 @@ def add_micro_color(mat, helpers):
     unreal.log("Cliff micro-color added: shared micro UV, mip0-minus-mip3 luminance, multiplier0.85–1.15, 100–250cm fade. Strength0 restores authored color.")
 
 
+def normal_expression(material, helpers, name, code, inputs, result, x, y):
+    ports = []
+    for label, _, _ in inputs:
+        port = unreal.CustomInput()
+        port.set_editor_property("input_name", label)
+        ports.append(port)
+    expression = helpers["node"](material, unreal.MaterialExpressionCustom, x, y,
+                                  description=name, code=code, inputs=ports, output_type=result)
+    for label, source, pin in inputs:
+        helpers["connect"](source, expression, label, pin)
+    return expression
+
+
+def add_camaleno_relief(material, helpers):
+    """Layer the shared Rock Face normal over the fitted cliff at its physical scale."""
+    edit = unreal.MaterialEditingLibrary
+    texture = unreal.load_asset("/Game/Sorrosal/Textures/T_SorrosalRock_Normal")
+    normal_blend = unreal.load_asset(
+        "/Engine/Functions/Engine_MaterialFunctions02/Utility/BlendAngleCorrectedNormals")
+    if not texture or not normal_blend:
+        raise RuntimeError("Camaleño stone relief requires the prepared Rock Face normal map")
+    if (not material.get_editor_property("tangent_space_normal") or texture.get_editor_property("srgb")
+            or texture.get_editor_property("flip_green_channel")
+            or texture.get_editor_property("compression_settings") != unreal.TextureCompressionSettings.TC_NORMALMAP):
+        raise RuntimeError("Camaleño stone relief requires the linear Rock Face DX normal map")
+    properties = unreal.MaterialProperty
+    base = edit.get_material_property_input_node(material, properties.MP_BASE_COLOR)
+    roughness = edit.get_material_property_input_node(material, properties.MP_ROUGHNESS)
+    primary = edit.get_material_property_input_node(material, properties.MP_NORMAL)
+    primary_pin = edit.get_material_property_input_node_output_name(material, properties.MP_NORMAL)
+    parameters = {str(name) for name in edit.get_scalar_parameter_names(material)}
+    if not base or not roughness or not primary:
+        raise RuntimeError("Camaleño stone relief requires the prepared climbing surface")
+
+    names = unreal.CustomMaterialOutputType
+    if STONE_RELIEF_STRENGTH in parameters:
+        if (isinstance(primary, unreal.MaterialExpressionLinearInterpolate)
+                and any(isinstance(expression, unreal.MaterialExpressionScalarParameter)
+                        and str(expression.get_editor_property("parameter_name")) == STONE_RELIEF_STRENGTH
+                        for expression in edit.get_inputs_for_material_expression(material, primary))):
+            return
+        raise RuntimeError("The Camaleño stone relief graph is incomplete")
+
+    node, connect = (helpers[key] for key in ("node", "connect"))
+    world = node(material, unreal.MaterialExpressionWorldPosition, -1500, 4850)
+    geometric = node(material, unreal.MaterialExpressionVertexNormalWS, -1500, 5060)
+    eye = node(material, unreal.MaterialExpressionCameraPositionWS, -1500, 5240)
+    uv = normal_expression(material, helpers, "Rock Face native 240 cm repeat",
+                           "return float2(Position.y, -Position.z) / 240.0;",
+                           [("Position", world, "")], names.CMOT_FLOAT2, -1260, 4850)
+    sample = node(material, unreal.MaterialExpressionTextureSample, -1040, 4850,
+                  texture=texture, sampler_type=unreal.MaterialSamplerType.SAMPLERTYPE_NORMAL)
+    connect(uv, sample, "")
+    normal = normal_expression(material, helpers, "Close limestone relief along the exposed wall", """
+float3 n = normalize(GeometryNormal);
+float2 slope = RockNormal.xy / max(RockNormal.z, 0.55);
+slope *= min(1.0, 0.82 * rsqrt(max(dot(slope, slope), 0.0001)));
+float3 tangentSlope = float3(0.0, slope.x, -slope.y);
+tangentSlope -= n * dot(n, tangentSlope);
+float facing = smoothstep(0.35, 0.82, -n.x);
+float near = 1.0 - smoothstep(100.0, 250.0, distance(Position, Eye));
+return normalize(n + tangentSlope * (0.38 * facing * near));
+""", [("GeometryNormal", geometric, ""), ("Position", world, ""), ("Eye", eye, ""),
+       ("RockNormal", sample, "RGB")], names.CMOT_FLOAT3, -810, 4850)
+    tangent = node(material, unreal.MaterialExpressionTransform, -540, 4850,
+                   transform_source_type=unreal.MaterialVectorCoordTransformSource.TRANSFORMSOURCE_WORLD,
+                   transform_type=unreal.MaterialVectorCoordTransform.TRANSFORM_TANGENT)
+    connect(normal, tangent, "")
+    blended = node(material, unreal.MaterialExpressionMaterialFunctionCall, -320, 4850)
+    if not blended.set_material_function(normal_blend):
+        raise RuntimeError("Could not initialize the existing engine normal blend function")
+    connect(primary, blended, "BaseNormal", primary_pin)
+    connect(tangent, blended, "AdditionalNormal")
+    candidate = node(material, unreal.MaterialExpressionNormalize, -100, 4850)
+    connect(blended, candidate, "")
+    amount = node(material, unreal.MaterialExpressionScalarParameter, -320, 5210,
+                  parameter_name=STONE_RELIEF_STRENGTH, default_value=1.0)
+    result = node(material, unreal.MaterialExpressionLinearInterpolate, 130, 4850)
+    connect(primary, result, "A", primary_pin)
+    connect(candidate, result, "B")
+    # Zero allows a matched-camera comparison with the underlying scan.
+    connect(amount, result, "Alpha")
+    helpers["output"](result, properties.MP_NORMAL)
+    if (base != edit.get_material_property_input_node(material, properties.MP_BASE_COLOR)
+            or roughness != edit.get_material_property_input_node(material, properties.MP_ROUGHNESS)):
+        raise RuntimeError("The trial may only replace the normal output")
+    helpers["finish"](material)
+    unreal.log("Cliff relief added from the shared Rock Face normal at a 240 cm repeat.")
+
+
+
 def prepare_camaleno_stone(helpers):
     """Derive the playable wall finish from the prepared Raw material graph."""
     edit = unreal.MaterialEditingLibrary
@@ -244,7 +336,7 @@ def prepare_camaleno_stone(helpers):
     if STONE_FINISH in {str(name) for name in edit.get_scalar_parameter_names(mat)}:
         if (isinstance(base, unreal.MaterialExpressionCustom) and base == rough
                 and rough_pin == STONE_ROUGHNESS_OUTPUT):
-            return
+            return mat
         raise RuntimeError("Camaleño climbing stone graph is incomplete")
 
     # The Raw graph multiplies its weathered scan color by the existing distance-faded grain.
@@ -295,6 +387,7 @@ return lerp(ScanColor,saturate(mineral),strength);
     output(stone, color_property)
     output(stone, rough_property, STONE_ROUGHNESS_OUTPUT)
     helpers["finish"](mat)
+    return mat
 
 
 def prepare():
@@ -323,7 +416,7 @@ def prepare():
         unreal.MaterialEditingLibrary.set_base_material_usage(material, unreal.MaterialUsage.MATUSAGE_NANITE, True)
         unreal.MaterialEditingLibrary.recompile_material(material)
         LIBRARY.save_loaded_asset(material)
-        prepare_camaleno_stone(helpers)
+        add_camaleno_relief(prepare_camaleno_stone(helpers), helpers)
         mesh = import_mesh(raw_files[0], "SM_QuarryCliffRaw", raw=True)
     result = {"mesh": mesh.get_path_name(), "source": str(SOURCE),
               "placement": {"translation_cm": [650, 350, -112], "uniform_scale": 1.4,

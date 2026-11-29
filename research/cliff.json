@@ -243,5 +243,16 @@
       "Native material compile and fixed-camera A/B image comparison remain pending root execution."
     ],
     "updated": "2026-11-07"
+  },
+  "camaleno_relief": {
+    "asset_id": "rock_face",
+    "license": "CC0-1.0",
+    "material": "/Game/Materials/M_CamalenoClimbingStone",
+    "strength_parameter": "CliffReliefStrength",
+    "default_strength": 1.0,
+    "repeat_cm": 240,
+    "distance_fade_cm": [100, 250],
+    "surface": "World-space Rock Face normal projected onto the outward wall, then blended into the limestone scan's tangent-space normal.",
+    "comparison": "Native player-camera pairs at the dry toe, leftward traverse and wet long reach. These source normals add physical-scale surface detail to the authored wall."
   }
 }
