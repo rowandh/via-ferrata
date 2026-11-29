@@ -146,6 +146,30 @@ FTransform CarryToGate(const FTransform& From, const FTransform& To, const FVect
     return FTransform(FQuat::Slerp(From.GetRotation(), To.GetRotation(), Blend).GetNormalized(), Origin);
 }
 
+FVector ClipHandArc(const FTransform& Clip, int32 Side, double SpineClearance)
+{
+    // The hands approach from opposite faces and curve around the spine above the tether.
+    return Clip.TransformVectorNoScale(FVector(Side == 0 ? -15.0 : 15.0, -SpineClearance, 7.0));
+}
+
+FVector FollowClipHandArc(const FVector& From, const FVector& To, const FVector& Arc, double Blend,
+                          const FVector& IntoWall, const AFerrataEnvironment* Environment)
+{
+    const double ArcWeight = FMath::Sin(UE_DOUBLE_PI * Blend);
+    const FVector Offset = Arc * ArcWeight;
+    const FVector Target = FMath::Lerp(From, To, Blend) + Offset;
+    const double WallwardOffset = FVector::DotProduct(Offset, IntoWall);
+    if (WallwardOffset <= UE_DOUBLE_KINDA_SMALL_NUMBER) return Target;
+
+    // Preserve room for the glove and the small clearance adjustments around the hardware.
+    constexpr double PalmClearance = 8.0;
+    double FaceDistance;
+    const double AvailableOffset = Environment && Environment->SampleClimbingSurface(Target, IntoWall, FaceDistance)
+        ? FMath::Max(0.0, WallwardOffset + FaceDistance - PalmClearance)
+        : 5.0 * ArcWeight;
+    return Target - IntoWall * FMath::Max(0.0, WallwardOffset - AvailableOffset);
+}
+
 
 }
 
@@ -1294,7 +1318,8 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReachSeconds, Action.Time);
         ClipVisualPhase[Hand] = 1;
         ClipGripBlend[Hand] = Blend;
-        HandTarget = FMath::Lerp(Action.HandStart, Spine(Pose), Blend);
+        HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0), Blend,
+            BodyFacing.GetForwardVector(), Environment);
         if (Action.Time >= ReachSeconds)
         {
             // Pick one point on the wire when the glove takes control. The
@@ -1328,7 +1353,8 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReturnSeconds, Action.Time);
         ClipVisualPhase[Hand] = Action.Time < ReturnSeconds ? 3 : 0;
         ClipGripBlend[Hand] = 1.f - Blend;
-        HandTarget = FMath::Lerp(Action.ReleaseContact, HandContacts[Hand], Blend);
+        HandTarget = FollowClipHandArc(Action.ReleaseContact, HandContacts[Hand], Action.ReleaseArc, Blend,
+            BodyFacing.GetForwardVector(), Environment);
         if (Action.Time >= ReturnSeconds) ClipTransfer = {};
         return Pose;
     }
@@ -1396,6 +1422,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         else Lanyards[Hand].ReleaseHook(Pose, Pin, Action.EyeVelocity,
             Environment->GetCableSpan(Action.Span - 1), Environment->GetCableSpan(Action.Span + 1));
         Action.ReleaseContact = Spine(Pose);
+        Action.ReleaseArc = ClipHandArc(Pose, Hand, 20.0);
         Action.Phase = EClipPhase::Return;
         Action.Time = 0;
     }

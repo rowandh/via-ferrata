@@ -1,6 +1,7 @@
 #include "FerrataClimberArms.h"
 #include "FerrataCarabiner.h"
 #include "FerrataEnvironment.h"
+#include "Distance/DistSegment3Triangle3.h"
 #include "Engine/SkeletalMesh.h"
 #include "Engine/StaticMesh.h"
 #include "GameFramework/Actor.h"
@@ -704,82 +705,125 @@ bool UFerrataClimberArms::ReadGloveBindMesh(int32 Side, FFerrataGloveBindMesh& M
 FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
                                                         double Transfer, const FFerrataHandTransition& Transition)
 {
-    // A reaching hand can yield a little while both actual grip contacts stay planted.
+    using namespace UE::Geometry;
+
+    // Leave the planted and fully seated poses fixed.
     const double MaximumOffset = 2.0 * FMath::SmoothStep(0.025, 0.45, Transfer)
         * (1.0 - FMath::SmoothStep(0.97, 1.0, Transfer));
     constexpr double AirGap = 0.16;
-    TArray<FVector> Triangles;
-    if (MaximumOffset <= KINDA_SMALL_NUMBER || !SkinGloveSurface(Side, Triangles, true))
+    constexpr double MaxCorrectionSpeed = 100.0;
+    TArray<FVector> Skin;
+    if (MaximumOffset <= KINDA_SMALL_NUMBER || !SkinGloveSurface(Side, Skin, true))
         return FVector::ZeroVector;
 
-    TArray<FVector> Samples;
-    Samples.Reserve(Triangles.Num() * 7 / 3);
+    struct FGloveTriangle
+    {
+        FTriangle3d Shape;
+        FBox Bounds;
+    };
     const FQuat ToLocal = ClipRotation.Inverse();
-    for (int32 I = 0; I < Triangles.Num(); I += 3)
+    TArray<FGloveTriangle> Triangles;
+    Triangles.Reserve(Skin.Num() / 3);
+    FBox GloveBounds(ForceInit);
+    for (int32 Index = 0; Index < Skin.Num(); Index += 3)
     {
-        const FVector A = ToLocal.RotateVector(Triangles[I] - Target);
-        const FVector B = ToLocal.RotateVector(Triangles[I+1] - Target);
-        const FVector C = ToLocal.RotateVector(Triangles[I+2] - Target);
-        Samples.Append({A, B, C, (A+B)*0.5, (B+C)*0.5, (C+A)*0.5, (A+B+C)/3.0});
+        const FVector A = ToLocal.RotateVector(Skin[Index] - Target);
+        const FVector B = ToLocal.RotateVector(Skin[Index+1] - Target);
+        const FVector C = ToLocal.RotateVector(Skin[Index+2] - Target);
+        if (FVector::CrossProduct(B - A, C - A).SizeSquared() <= UE_DOUBLE_SMALL_NUMBER) continue;
+
+        const FBox Bounds(A.ComponentMin(B).ComponentMin(C), A.ComponentMax(B).ComponentMax(C));
+        Triangles.Add({FTriangle3d(A, B, C), Bounds});
+        GloveBounds += Bounds;
     }
-    struct FTubeSamples
+
+    struct FContactTube
     {
-        TArray<FVector> RelativePoints;
-        FVector Axis;
-        double InverseLengthSquared;
+        FSegment3d Axis;
+        FBox Bounds;
         double Radius;
         int32 Kind;
+        TArray<int32, TInlineAllocator<32>> TriangleIndices;
     };
-    TArray<FTubeSamples> Nearby;
+    TArray<FContactTube> Nearby;
+    Nearby.Reserve(Transition.Obstacles.Num());
     for (const FFerrataHandObstacle& Obstacle : Transition.Obstacles)
     {
         const FVector Start = ToLocal.RotateVector(Obstacle.Start - Target);
         const FVector End = ToLocal.RotateVector(Obstacle.End - Target);
-        const FVector Axis = End - Start;
-        if (Axis.SizeSquared() <= UE_SMALL_NUMBER) continue;
         const double Radius = Obstacle.Radius + AirGap;
-        const double SearchRadius = Radius + MaximumOffset;
-        const FBox Bounds(Start.ComponentMin(End) - FVector(SearchRadius), Start.ComponentMax(End) + FVector(SearchRadius));
-        FTubeSamples Tube{{}, Axis, 1.0 / Axis.SizeSquared(), Radius, static_cast<int32>(Obstacle.Kind)};
-        for (const FVector& Sample : Samples)
+        const FBox Bounds(Start.ComponentMin(End) - FVector(Radius), Start.ComponentMax(End) + FVector(Radius));
+        const FBox ReachableBounds = Bounds.ExpandBy(MaximumOffset);
+        if (!ReachableBounds.Intersect(GloveBounds)) continue;
+
+        FContactTube Tube{FSegment3d(Start, End), Bounds, Radius, static_cast<int32>(Obstacle.Kind), {}};
+        for (int32 Index = 0; Index < Triangles.Num(); ++Index)
         {
-            if (Bounds.IsInsideOrOn(Sample)
-                && FMath::PointDistToSegmentSquared(Sample, Start, End) <= FMath::Square(SearchRadius))
-                Tube.RelativePoints.Add(Sample - Start);
+            if (ReachableBounds.Intersect(Triangles[Index].Bounds)) Tube.TriangleIndices.Add(Index);
         }
-        if (!Tube.RelativePoints.IsEmpty()) Nearby.Add(MoveTemp(Tube));
+        if (!Tube.TriangleIndices.IsEmpty()) Nearby.Add(MoveTemp(Tube));
     }
 
+    constexpr double Weights[] = {0.6, 1.0, 1.7, 1.15, 1.5};
+    constexpr int32 KindCount = static_cast<int32>(FFerrataHandObstacle::EKind::Count);
+    static_assert(UE_ARRAY_COUNT(Weights) == KindCount);
+    TArray<double> TriangleDepths;
+    TriangleDepths.SetNumUninitialized(Triangles.Num() * KindCount);
     const auto Score = [&](const FVector& Offset) {
-        constexpr double Weight[] = {0.6, 1.0, 1.7, 1.15, 1.5};
-        double Depth[UE_ARRAY_COUNT(Weight)] = {};
-        for (const FTubeSamples& Tube : Nearby)
+        double Depth[KindCount] = {};
+        double Overlap[KindCount] = {};
+        if (!TriangleDepths.IsEmpty())
+            FMemory::Memzero(TriangleDepths.GetData(), TriangleDepths.Num() * sizeof(double));
+        for (const FContactTube& Tube : Nearby)
         {
-            double ClosestSquared = TNumericLimits<double>::Max();
-            for (const FVector& Point : Tube.RelativePoints)
+            // Work against the unshifted skin and translate each tube only once.
+            FSegment3d Axis = Tube.Axis;
+            Axis.Center -= Offset;
+            const FBox Bounds = Tube.Bounds.ShiftBy(-Offset);
+            for (int32 Index : Tube.TriangleIndices)
             {
-                const FVector Shifted = Point + Offset;
-                const double Along = FMath::Clamp(FVector::DotProduct(Shifted, Tube.Axis) * Tube.InverseLengthSquared, 0.0, 1.0);
-                ClosestSquared = FMath::Min(ClosestSquared, (Shifted - Tube.Axis * Along).SizeSquared());
+                const FGloveTriangle& Triangle = Triangles[Index];
+                if (!Bounds.Intersect(Triangle.Bounds)) continue;
+
+                const double DistanceSquared = Axis.Extent <= UE_DOUBLE_SMALL_NUMBER
+                    ? FDistPoint3Triangle3d(Axis.Center, Triangle.Shape).GetSquared()
+                    : FDistSegment3Triangle3d(Axis, Triangle.Shape).GetSquared();
+                const double Penetration = Tube.Radius - FMath::Sqrt(FMath::Max(0.0, DistanceSquared));
+                double& TriangleDepth = TriangleDepths[Index * KindCount + Tube.Kind];
+                if (Penetration <= TriangleDepth) continue;
+
+                // Crossing the centerline can leave peak depth unchanged across several offsets.
+                // Prefer the offset with fewer overlapping faces and count each face once per kind.
+                Overlap[Tube.Kind] += FMath::Square(Penetration) - FMath::Square(TriangleDepth);
+                TriangleDepth = Penetration;
+                Depth[Tube.Kind] = FMath::Max(Depth[Tube.Kind], Penetration);
             }
-            Depth[Tube.Kind] = FMath::Max(Depth[Tube.Kind], Tube.Radius - FMath::Sqrt(ClosestSquared));
         }
         double Cost = 0.035 * Offset.SizeSquared() + 0.04 * FVector::DistSquared(Offset, TransitionCorrection);
-        for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Weight); ++Kind) Cost += Weight[Kind] * FMath::Square(Depth[Kind]);
+        for (int32 Kind = 0; Kind < KindCount; ++Kind)
+            Cost += Weights[Kind] * (FMath::Square(Depth[Kind]) + 0.02 * Overlap[Kind]);
         return Cost;
     };
 
-    FVector Correction = FVector::ZeroVector;
+    const FVector Previous = TransitionCorrection.GetClampedToMaxSize(MaximumOffset);
+    const double MaximumStep = MaxCorrectionSpeed * Transition.DeltaSeconds;
+    const auto Reachable = [&](const FVector& Offset) {
+        const FVector Bounded = Offset.GetClampedToMaxSize(MaximumOffset);
+        return Previous + (Bounded - Previous).GetClampedToMaxSize(MaximumStep);
+    };
+    // Score the offset we can really apply this frame, including through thin hardware.
+    FVector Correction = Reachable(FVector::ZeroVector);
     double BestScore = Score(Correction);
     const auto Try = [&](const FVector& Offset) {
-        const FVector Candidate = Offset.GetClampedToMaxSize(MaximumOffset);
+        const FVector Candidate = Reachable(Offset);
+        if (Candidate.Equals(Correction, UE_KINDA_SMALL_NUMBER)) return false;
         const double Loss = Score(Candidate);
         if (Loss >= BestScore) return false;
         Correction = Candidate;
         BestScore = Loss;
         return true;
     };
-    Try(TransitionCorrection);
+    Try(Previous);
     for (double Step : {1.25, 0.625, 0.3125})
     {
         for (int32 Pass = 0; Pass < 2; ++Pass)
@@ -794,9 +838,7 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
             if (!bImproved) break;
         }
     }
-    constexpr double MaxCorrectionSpeed = 72.0;
-    const FVector Change = (Correction - TransitionCorrection).GetClampedToMaxSize(MaxCorrectionSpeed * Transition.DeltaSeconds);
-    return (TransitionCorrection + Change).GetClampedToMaxSize(MaximumOffset);
+    return Correction;
 }
 
 bool UFerrataClimberArms::GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic)

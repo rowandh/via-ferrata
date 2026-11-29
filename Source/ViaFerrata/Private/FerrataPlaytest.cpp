@@ -1406,6 +1406,11 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
         Sample->SetNumberField(TEXT("handRockBlend"), Pawn->HandRockBlend[ClipProbeIndex]);
         Sample->SetNumberField(TEXT("handReachRelease"), Pawn->HandRelease[ClipProbeIndex]);
         Sample->SetNumberField(TEXT("gateAngleDegrees"), Pawn->GetClipGateAngle(ClipProbeIndex));
+        float FaceX;
+        if (Pawn->ScannedCliff && Pawn->ScannedCliff->SampleRockX(HandTarget.Y, HandTarget.Z, FaceX))
+            Sample->SetNumberField(TEXT("handTargetClearanceFromCliffCm"), FaceX - HandTarget.X);
+        if (Pawn->ScannedCliff && Pawn->ScannedCliff->SampleRockX(Knuckle.Y, Knuckle.Z, FaceX))
+            Sample->SetNumberField(TEXT("middleKnuckleClearanceFromCliffCm"), FaceX - Knuckle.X);
         Sample->SetArrayField(TEXT("nearbyWireInClipSpace"), NearbyClipSpaceTubes(Wire, Clip));
         Sample->SetArrayField(TEXT("nearbyLanyardsInClipSpace"), NearbyClipSpaceTubes(Lanyards, Clip));
         Sample->SetArrayField(TEXT("nearbyOtherClipBodyInClipSpace"), NearbyClipSpaceTubes(ClipBodies[1 - ClipProbeIndex], Clip));
