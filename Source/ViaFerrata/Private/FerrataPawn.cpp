@@ -31,6 +31,8 @@
 #include "Misc/CommandLine.h"
 #include "Misc/PackageName.h"
 #include "Misc/Parse.h"
+#include "ProfilingDebugging/CpuProfilerTrace.h"
+#include "Rendering/SkeletalMeshRenderData.h"
 
 namespace
 {
@@ -41,6 +43,97 @@ constexpr double HarnessBelowHold = 50;
 constexpr double HarnessSide = 9;
 constexpr double HarnessClearance = 10;
 constexpr float BaseViewFov=78;
+constexpr float GearViewFov = 68;
+
+bool GearRayHitsTriangle(const FVector& From, const FVector& To, const FBox& Range,
+    const FVector& A, const FVector& B, const FVector& C, bool bTwoSided = true)
+{
+    for (int32 Axis = 0; Axis < 3; ++Axis)
+    {
+        if (FMath::Max3(A[Axis], B[Axis], C[Axis]) < Range.Min[Axis]
+            || FMath::Min3(A[Axis], B[Axis], C[Axis]) > Range.Max[Axis]) return false;
+    }
+    FVector Hit, Normal;
+    return FMath::SegmentTriangleIntersection(From, To, A, B, C, Hit, Normal)
+        && (bTwoSided || FVector::DotProduct(Normal, To - From) < 0);
+}
+
+bool GearRayHitsClothes(UProceduralMeshComponent* Mesh, const FVector& Start, const FVector& End)
+{
+    if (!Mesh || !Mesh->IsVisible()) return false;
+    const FTransform& Frame = Mesh->GetComponentTransform();
+    const FVector From = Frame.InverseTransformPosition(Start);
+    const FVector To = Frame.InverseTransformPosition(End);
+    const FBox Range = FBox(From, From) + To;
+    for (int32 SectionIndex = 0; SectionIndex < Mesh->GetNumSections(); ++SectionIndex)
+    {
+        const FProcMeshSection* Section = Mesh->GetProcMeshSection(SectionIndex);
+        if (!Section || !Section->bSectionVisible
+            || !FMath::LineBoxIntersection(Section->SectionLocalBox, From, To, To - From)) continue;
+        const auto& Vertices = Section->ProcVertexBuffer;
+        const auto& Indices = Section->ProcIndexBuffer;
+        for (int32 I = 0; I < Indices.Num(); I += 3)
+        {
+            if (GearRayHitsTriangle(From, To, Range, Vertices[Indices[I]].Position,
+                Vertices[Indices[I+1]].Position, Vertices[Indices[I+2]].Position)) return true;
+        }
+    }
+    return false;
+}
+
+struct FGearArmSurface
+{
+    bool Read(UFerrataClimberArms& Arms)
+    {
+        const FSkeletalMeshRenderData* Data = Arms.GetSkeletalMeshRenderData();
+        FSkinWeightVertexBuffer* Weights = Arms.GetSkinWeightBuffer(0);
+        if (!Arms.IsVisible() || Arms.IsFirstPersonRelevant() || !Data || Data->LODRenderData.Num() != 1
+            || !Weights || !Weights->GetNeedsCPUAccess() || !Weights->GetDataVertexBuffer()->GetWeightData()
+            || (Weights->GetVariableBonesPerVertex() && !Weights->GetLookupVertexBuffer()->GetLookupData())) return false;
+        const FSkeletalMeshLODRenderData& LOD = Data->LODRenderData[0];
+        Indices = LOD.MultiSizeIndexContainer.GetIndexBuffer();
+        if (!Indices || !Indices->GetNeedsCPUAccess() || Indices->GetResourceDataSize() == 0
+            || !LOD.StaticVertexBuffers.PositionVertexBuffer.GetVertexData()
+            || Weights->GetNumVertices() != LOD.GetNumVertices()) return false;
+        for (const FSkelMeshRenderSection& Section : LOD.RenderSections)
+        {
+            if (Section.bDisabled || !Arms.IsMaterialSectionShown(Section.MaterialIndex, 0)) continue;
+            const UMaterialInterface* Material = Arms.GetMaterial(Section.MaterialIndex);
+            if (!Material || Material->GetBlendMode() != BLEND_Opaque || Section.ClothingData.IsValid()) return false;
+            Sections.Add({Section.BaseIndex, Section.BaseIndex + 3 * Section.NumTriangles, Material->IsTwoSided()});
+        }
+        Frame = Arms.GetComponentTransform();
+        TArray<FMatrix44f> Matrices;
+        // The live sleeve can occlude the clip independently of the procedural clothes.
+        Arms.GetCurrentRefToLocalMatrices(Matrices, 0);
+        USkinnedMeshComponent::ComputeSkinnedPositions(&Arms, Vertices, Matrices, LOD, *Weights);
+        return !Sections.IsEmpty() && !Vertices.IsEmpty();
+    }
+
+    bool Blocks(const FVector& Start, const FVector& End) const
+    {
+        const FVector From = Frame.InverseTransformPosition(Start);
+        const FVector To = Frame.InverseTransformPosition(End);
+        const FBox Range = FBox(From, From) + To;
+        for (const FSection& Section : Sections)
+        {
+            for (uint32 I = Section.First; I < Section.End; I += 3)
+            {
+                if (GearRayHitsTriangle(From, To, Range, FVector(Vertices[Indices->Get(I)]),
+                    FVector(Vertices[Indices->Get(I+1)]), FVector(Vertices[Indices->Get(I+2)]), Section.bTwoSided)) return true;
+            }
+        }
+        return false;
+    }
+
+private:
+    struct FSection { uint32 First, End; bool bTwoSided; };
+    const FRawStaticIndexBuffer16or32Interface* Indices = nullptr;
+    TArray<FSection, TInlineAllocator<4>> Sections;
+    TArray<FVector3f> Vertices;
+    FTransform Frame;
+};
+
 vf::AttemptCondition ConditionForAttempt(int32 Course)
 {
     using Condition = vf::AttemptCondition;
@@ -811,12 +904,13 @@ void AFerrataPawn::InspectGear()
     else FocusRoute();
 }
 
-FVector AFerrataPawn::GearFocus() const
+FVector AFerrataPawn::GearFocus(int32 LooseSide) const
 {
     const FVector Left = Gear[0]->GetComponentLocation();
     const FVector Right = Gear[1]->GetComponentLocation();
     const FVector Midpoint = (Left + Right) * 0.5;
-    // Keep both clips in view at rest and center the gate the glove is using.
+    if (LooseSide != INDEX_NONE)
+        return FMath::Lerp(Gear[1 - LooseSide]->GetComponentLocation(), Gear[LooseSide]->GetComponentLocation(), 0.83);
     return ClipTransfer.Hand == INDEX_NONE ? Midpoint
         : FMath::Lerp(Midpoint, Gear[ClipTransfer.Hand]->GetComponentLocation(), 0.75);
 }
@@ -856,6 +950,61 @@ FVector AFerrataPawn::GearHeadPeek(const FVector& Eye, const FVector& Focus) con
             BestScore = Score;
             Best = Peek;
         }
+    }
+    return Best;
+}
+
+FVector AFerrataPawn::LooseGearHeadPeek(const FVector& Eye, const FVector& Focus, int32 Side) const
+{
+    TRACE_CPUPROFILER_EVENT_SCOPE(Ferrata_LooseGearSightlines);
+    const FVector LocalFocus = BodyFacing.UnrotateVector(Focus - Eye);
+    const FVector Default(25, FMath::Clamp(LocalFocus.Y * 0.55, -18.0, 18.0), 0);
+    FGearArmSurface ArmSurface;
+    if (!ArmSurface.Read(*ClimberArms)) return Default;
+
+    const FTransform Clip = GetClipWorldPose(Side);
+    const FVector Eyelet = Clip.TransformPosition(FFerrataLanyard::HookEye());
+    const FVector Targets[] = {Clip.GetLocation(), Clip.GetLocation() + Clip.GetUnitAxis(EAxis::Z) * 4.5,
+        Eyelet + (GetHarnessPin(Side) - Eyelet).GetSafeNormal() * 12.0};
+    const double Outboard = Side == 0 ? -34.0 : 34.0;
+    const FVector Choices[] = {LooseGearPeekLocal, Default, FVector(34, 0, 0), FVector(44, 0, 0),
+        FVector(44, Outboard, 0), FVector(44, -Outboard, 0), FVector(44, Outboard, 8), FVector(44, -Outboard, 8)};
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataLooseGearPeek), true, this);
+    const FCollisionShape Head = FCollisionShape::MakeSphere(10);
+    const double Horizontal = FMath::Tan(FMath::DegreesToRadians(GearViewFov * 0.5));
+    double Aspect = Camera->AspectRatio;
+    if (const auto* Controller = Cast<APlayerController>(GetController()))
+    {
+        int32 Width = 0, Height = 0;
+        Controller->GetViewportSize(Width, Height);
+        if (!Camera->bConstrainAspectRatio && Width > 0 && Height > 0) Aspect = static_cast<double>(Width) / Height;
+    }
+    const double Vertical = Horizontal / FMath::Max(Aspect, 0.1);
+    FVector Best = Default;
+    int32 BestVisible = -1;
+    for (const FVector& Local : Choices)
+    {
+        if (Local.IsNearlyZero()) continue;
+        const FVector Candidate = Eye + BodyFacing.RotateVector(Local);
+        if (GetWorld()->SweepTestByChannel(Eye, Candidate, FQuat::Identity, ECC_Visibility, Head, Query)) continue;
+        FRotator View = (Focus - Candidate).Rotation();
+        View.Pitch = FMath::Clamp(View.Pitch, -80.0, 80.0);
+        int32 Visible = 0;
+        for (const FVector& Target : Targets)
+        {
+            const FVector LocalTarget = View.UnrotateVector(Target - Candidate);
+            if (LocalTarget.X <= GNearClippingPlane || FMath::Abs(LocalTarget.Y) > LocalTarget.X * Horizontal
+                || FMath::Abs(LocalTarget.Z) > LocalTarget.X * Vertical) continue;
+            const FVector Near = FMath::Lerp(Candidate, Target, GNearClippingPlane / LocalTarget.X);
+            if (GetWorld()->LineTraceTestByChannel(Candidate, Target, ECC_Visibility, Query)
+                || GearRayHitsClothes(ClimberArms->GetClothesMesh(), Candidate, Target)
+                || GearRayHitsClothes(Harness, Candidate, Target) || ArmSurface.Blocks(Near, Target)) continue;
+            ++Visible;
+        }
+        if (Visible <= BestVisible) continue;
+        Best = Local;
+        BestVisible = Visible;
+        if (Visible == UE_ARRAY_COUNT(Targets)) break;
     }
     return Best;
 }
@@ -1032,8 +1181,32 @@ void AFerrataPawn::Tick(float Dt)
         const bool bGearView = Screen == EFerrataScreen::Climbing && bInspectGear
             && (S.phase == vf::ClimbPhase::Climbing || S.phase == vf::ClimbPhase::Arrested);
         FVector Eye = CameraPosition + BodyFacing.GetForwardVector() * TraverseLean;
-        const FVector GearTarget = bGearView ? GearFocus() : Eye;
-        FVector TargetPeek = bGearView ? GearHeadPeek(Eye, GearTarget) : FVector::ZeroVector;
+        const int32 LooseSide = bGearView && S.phase == vf::ClimbPhase::Climbing && ClipTransfer.Hand == INDEX_NONE
+            && ClipVisualPhase[0] == 0 && ClipVisualPhase[1] == 0 && Climb.AttachedCount() == 1
+            ? (S.clips[0] < 0 ? 0 : 1) : INDEX_NONE;
+        if (LooseSide != LooseGearSide)
+        {
+            LooseGearSide = LooseSide;
+            LooseGearSampleDelay = 0;
+            LooseGearPeekLocal = FVector::ZeroVector;
+        }
+        const FVector GearTarget = bGearView ? GearFocus(LooseSide) : Eye;
+        FVector TargetPeek = FVector::ZeroVector;
+        if (LooseSide != INDEX_NONE)
+        {
+            LooseGearSampleDelay -= Dt;
+            if (LooseGearSampleDelay <= 0)
+            {
+                // Keep a clear view while the clip swings. The head sweep below still runs each frame.
+                LooseGearPeekLocal = LooseGearHeadPeek(Eye, GearTarget, LooseSide);
+                LooseGearSampleDelay = 0.10f;
+            }
+            TargetPeek = BodyFacing.RotateVector(LooseGearPeekLocal);
+        }
+        else if (bGearView)
+        {
+            TargetPeek = GearHeadPeek(Eye, GearTarget);
+        }
         if (bViewVista && Bridge >= 0 && S.phase == vf::ClimbPhase::Climbing)
             TargetPeek = FRotator(0, LookYaw, 0).Vector() * 43.0 + BodyFacing.GetForwardVector() * 12.0;
         else if (bViewVista && ActiveCourse == FerrataCourses::Socueva && S.row == vf::socueva::ForkRow())
@@ -1055,7 +1228,7 @@ void AFerrataPawn::Tick(float Dt)
             LookPitch = Focus.Pitch;
         }
         float TargetFov = BaseViewFov;
-        if (bGearView) TargetFov = 68.f;
+        if (bGearView) TargetFov = GearViewFov;
         else if (!bMenu && bFollowRouteView && S.phase == vf::ClimbPhase::Climbing) TargetFov = RouteFov;
         Camera->SetFieldOfView(FMath::FInterpTo(Camera->FieldOfView,TargetFov,Dt,9.f));
         const FRotator DesiredView=bMenu?FRotator(-7,155,0):FRotator(FMath::Clamp(LookPitch+Sway-12.f*FaceTuck,-80.f,80.f),LookYaw,Roll);

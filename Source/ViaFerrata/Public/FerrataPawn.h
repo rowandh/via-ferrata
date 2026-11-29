@@ -105,6 +105,9 @@ private:
     float RouteFov = 78;
     float TraverseLean = 0;
     FVector HeadPeek = FVector::ZeroVector;
+    FVector LooseGearPeekLocal = FVector::ZeroVector;
+    float LooseGearSampleDelay = 0;
+    int32 LooseGearSide = INDEX_NONE;
     FQuat BodyFacing = FQuat::Identity;
     int32 HeldWalkDirection = 0;
     float WalkRepeatSeconds = 0;
@@ -189,8 +192,9 @@ private:
     void LookStickVertical(float Value);
     void SetLookPreset(float Yaw, float Pitch);
     FRotator RouteView(float* RequiredFov = nullptr) const;
-    FVector GearFocus() const;
+    FVector GearFocus(int32 LooseSide) const;
     FVector GearHeadPeek(const FVector& Eye, const FVector& Focus) const;
+    FVector LooseGearHeadPeek(const FVector& Eye, const FVector& Focus, int32 Side) const;
     FRotator VistaView() const;
     float GetTraverseLean() const;
     void FocusRoute(bool bBlend = true);
