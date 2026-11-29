@@ -15,6 +15,8 @@
 #include "FerrataSorrosalLayout.h"
 #include "FerrataValdeonLayout.h"
 #include "Algo/AnyOf.h"
+#include "AudioMixerBlueprintLibrary.h"
+#include "Components/AudioComponent.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
@@ -29,6 +31,7 @@
 #include "GameFramework/PlayerInput.h"
 #include "Components/InputComponent.h"
 #include "InputKeyEventArgs.h"
+#include "Sound/SoundBase.h"
 #include "ProceduralMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
@@ -314,6 +317,8 @@ void AFerrataPlaytest::BeginPlay()
     }
     Scenario = Scenario.ToLower();
     bWholeCampaign = Scenario == TEXT("campaign");
+    bRecordAmbience = (Scenario == TEXT("ascent") || Scenario == TEXT("sorrosal-section"))
+        && FParse::Param(FCommandLine::Get(), TEXT("VFRecordAmbience"));
     bPastureCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFPastureCompare"));
     bRidgeBenchmarkRequested = bPastureCompareRequested
         || (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFRidgeBenchmark")));
@@ -591,6 +596,60 @@ bool AFerrataPlaytest::CaptureSceneryComparison(int32& Step, const TCHAR* Origin
     return true;
 }
 
+bool AFerrataPlaytest::RecordAmbienceAtCheckpoint()
+{
+    if (!Pawn || Pawn->Screen != EFerrataScreen::Climbing || HasPendingClipTransfers()) return false;
+    const bool bSorrosal = Scenario == TEXT("sorrosal-section");
+    const int32 Index = AmbienceCaptures.Num();
+    if (Index >= (bSorrosal ? 2 : 1)) return false;
+    const int32 Row = !bSorrosal ? 0 : Index == 0 ? vf::sorrosal::LadderMiddle : vf::sorrosal::TunnelMiddle;
+    if (Pawn->Simulation().State().row != Row) return false;
+
+    const FString Name = !bSorrosal ? TEXT("camaleno_mountain_air")
+        : Index == 0 ? TEXT("sorrosal_ladder_waterfall") : TEXT("sorrosal_tunnel");
+    const FString File = FPaths::Combine(OutputDirectory, Name + TEXT(".wav"));
+    constexpr float Seconds = 4.0f;
+    if (AmbienceCaptureStartedAt < 0.0)
+    {
+        IFileManager::Get().Delete(*File);
+        UAudioMixerBlueprintLibrary::StartRecordingOutput(this, Seconds);
+        AmbienceCaptureStartedAt = Now;
+        Record(TEXT("ambience_capture_started: ") + Name);
+        return true;
+    }
+    if (Now - AmbienceCaptureStartedAt < Seconds) return true;
+    UAudioMixerBlueprintLibrary::StopRecordingOutput(this, EAudioRecordingExportType::WavFile, Name, OutputDirectory);
+    AmbienceCaptures.Add(File);
+    Record(TEXT("ambience_capture_saved: ") + Name);
+    AmbienceCaptureStartedAt = -1.0;
+    TArray<UAudioComponent*> Components;
+    Pawn->GetComponents(Components);
+    TArray<TSharedPtr<FJsonValue>> Sources;
+    bool bPlayingBed = false;
+    bool bPlayingWater = false;
+    for (UAudioComponent* Source : Components)
+    {
+        if (!Source->ComponentHasTag(TEXT("Ambient")) || !Source->GetSound()) continue;
+        const bool bPlaying = Source->IsPlaying() && Source->VolumeMultiplier > KINDA_SMALL_NUMBER;
+        bPlayingBed |= bPlaying && Source->ComponentHasTag(TEXT("AmbientBed"));
+        bPlayingWater |= bPlaying && Source->bAllowSpatialization && Source->ComponentHasTag(TEXT("AmbientWater"));
+        TSharedRef<FJsonObject> Entry = MakeShared<FJsonObject>();
+        Entry->SetStringField(TEXT("component"), Source->GetName());
+        Entry->SetStringField(TEXT("sound"), Source->GetSound()->GetPathName());
+        Entry->SetBoolField(TEXT("playing"), bPlaying);
+        Entry->SetBoolField(TEXT("spatial"), Source->bAllowSpatialization);
+        Entry->SetNumberField(TEXT("volume"), Source->VolumeMultiplier);
+        Sources.Add(MakeShared<FJsonValueObject>(Entry));
+    }
+    Actions.Last()->AsObject()->SetArrayField(TEXT("ambientSources"), Sources);
+    if (bSorrosal ? !bPlayingWater : !bPlayingBed)
+    {
+        Finish(false, TEXT("The expected recorded ambience source was not playing at the capture point."));
+        return true;
+    }
+    return false;
+}
+
 void AFerrataPlaytest::Tick(float DeltaSeconds)
 {
     Super::Tick(DeltaSeconds);
@@ -599,11 +658,16 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
     {
         bool bAllWritten = true;
         for (const FString& File : Screenshots) bAllWritten &= IFileManager::Get().FileSize(*File) > 0;
+        if (bRecordAmbience && bPassed)
+        {
+            bAllWritten &= AmbienceCaptures.Num() == (Scenario == TEXT("sorrosal-section") ? 2 : 1);
+            for (const FString& File : AmbienceCaptures) bAllWritten &= IFileManager::Get().FileSize(*File) > 44;
+        }
         if (Now - FinishedAt >= 1 && bAllWritten) WriteResultAndExit();
         else if (Now - FinishedAt > 10)
         {
             bPassed = false;
-            ResultMessage += TEXT(" Native screenshot output missing after ten seconds.");
+            ResultMessage += TEXT(" Expected native screenshot or audio output missing after ten seconds.");
             WriteResultAndExit();
         }
         return;
@@ -619,6 +683,7 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         if (!bRockfallCaptured && (Scenario == TEXT("rockfall") || Scenario == TEXT("tremor")))
             CaptureRockfallFlight();
     }
+    if (bRecordAmbience && RecordAmbienceAtCheckpoint()) return;
     if (Pawn && Pawn->Screen == EFerrataScreen::Climbing)
     {
         if (GameplayStartedAt < 0) GameplayStartedAt = Now;
@@ -4661,6 +4726,13 @@ void AFerrataPlaytest::WriteResultAndExit()
     Report->SetNumberField(TEXT("elapsedSeconds"), Now);
     Report->SetArrayField(TEXT("actions"), Actions);
     Report->SetArrayField(TEXT("rungViewportChecks"), RungViewportChecks);
+    if (bRecordAmbience)
+    {
+        TArray<TSharedPtr<FJsonValue>> AudioFiles;
+        for (const FString& File : AmbienceCaptures)
+            AudioFiles.Add(MakeShared<FJsonValueString>(File));
+        Report->SetArrayField(TEXT("ambienceCaptures"), AudioFiles);
+    }
     if (bWholeCampaign && Pawn && Pawn->Progress)
     {
         TArray<TSharedPtr<FJsonValue>> Results;

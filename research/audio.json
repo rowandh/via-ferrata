@@ -1,0 +1,172 @@
+{
+  "schemaVersion": 1,
+  "acquiredUtc": "2026-11-29T07:17:48.056398+00:00",
+  "sounds": [
+    {
+      "name": "MountainAir",
+      "path": "Assets/Audio/SW_MountainAir.wav",
+      "assetPath": "/Game/Audio/Ambient/SW_MountainAir",
+      "channels": 2,
+      "source": {
+        "name": "MountainAir",
+        "title": "Wind",
+        "author": "Mark DiAngelo",
+        "pageUrl": "https://soundbible.com/1810-Wind.html",
+        "downloadUrl": "https://soundbible.com/grab.php?id=1810&type=wav",
+        "resolvedDownloadUrl": "https://soundbible.com/grab.php?id=1810&type=wav",
+        "license": "CC-BY-3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+        "path": "Assets/Audio/Source/MountainAir-original.wav",
+        "bytes": 21691442,
+        "sha256": "6a4401815ca6b297109d8c48d0517b1c73d8a4c82990e4a074933bda03bc0008",
+        "sourcePagePath": "Assets/Audio/Source/MountainAir-source.html",
+        "sourcePageSha256": "94889148db9b5875931f3b96b2cdfbbbe64ddc7c59bea9b9a8bda9cbe3c6fd74",
+        "format": {
+          "channels": 2,
+          "sampleRate": 44100,
+          "sampleWidthBytes": 2,
+          "frames": 5422814,
+          "durationSeconds": 122.96630385487528
+        }
+      },
+      "preparation": {
+        "startSeconds": 8,
+        "durationSeconds": 60,
+        "crossfadeSeconds": 2,
+        "targetRmsDbfs": -30
+      },
+      "derivedSha256": "141484ae9f4dd97fcb78dfe5683fe301bad89278510c44d2f81668fb6431cf3f",
+      "verification": {
+        "name": "MountainAir",
+        "path": "Assets/Audio/SW_MountainAir.wav",
+        "sha256": "141484ae9f4dd97fcb78dfe5683fe301bad89278510c44d2f81668fb6431cf3f",
+        "bytes": 11520044,
+        "sampleRate": 48000,
+        "bitDepth": 16,
+        "channels": 2,
+        "durationSeconds": 60.0,
+        "rmsDbfs": -30.226851135049664,
+        "peakDbfs": -6.000000000000001,
+        "gainDb": -2.0382478229559995,
+        "seamJumpDbfs": -56.86704154048001,
+        "seamJumpOverAdjacentDifferenceRms": 0.5037955058273984,
+        "clippedSamples": 0
+      }
+    },
+    {
+      "name": "Waterfall",
+      "path": "Assets/Audio/SW_Waterfall.wav",
+      "assetPath": "/Game/Audio/Ambient/SW_Waterfall",
+      "channels": 1,
+      "source": {
+        "name": "Waterfall",
+        "title": "Large Waterfall",
+        "author": "Daniel Simion",
+        "pageUrl": "https://soundbible.com/2201-Large-Waterfall.html",
+        "downloadUrl": "https://soundbible.com/grab.php?id=2201&type=wav",
+        "resolvedDownloadUrl": "https://soundbible.com/grab.php?id=2201&type=wav",
+        "license": "CC-BY-3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+        "path": "Assets/Audio/Source/Waterfall-original.wav",
+        "bytes": 7791020,
+        "sha256": "7c232b88cfcc4e30ee8fed184769e81585ed5988c8c3f7124289f2d1d19dafeb",
+        "sourcePagePath": "Assets/Audio/Source/Waterfall-source.html",
+        "sourcePageSha256": "e80840a831af728e94d06d70c24ca82fb8f0e7eff456ccea0e2f30447875f0b5",
+        "format": {
+          "channels": 2,
+          "sampleRate": 44100,
+          "sampleWidthBytes": 2,
+          "frames": 1947349,
+          "durationSeconds": 44.15757369614512
+        }
+      },
+      "preparation": {
+        "startSeconds": 2,
+        "durationSeconds": 36,
+        "crossfadeSeconds": 2,
+        "targetRmsDbfs": -20
+      },
+      "derivedSha256": "eb4349596f39e08946a3dfef6d1333367859bd83e119717afafd356496adc33d",
+      "verification": {
+        "name": "Waterfall",
+        "path": "Assets/Audio/SW_Waterfall.wav",
+        "sha256": "eb4349596f39e08946a3dfef6d1333367859bd83e119717afafd356496adc33d",
+        "bytes": 3456044,
+        "sampleRate": 48000,
+        "bitDepth": 16,
+        "channels": 1,
+        "durationSeconds": 36.0,
+        "rmsDbfs": -20.0,
+        "peakDbfs": -7.271918699050905,
+        "gainDb": -5.338051445613306,
+        "seamJumpDbfs": -69.48114499602985,
+        "seamJumpOverAdjacentDifferenceRms": 0.022446496626536652,
+        "clippedSamples": 0
+      }
+    },
+    {
+      "name": "River",
+      "path": "Assets/Audio/SW_River.wav",
+      "assetPath": "/Game/Audio/Ambient/SW_River",
+      "channels": 1,
+      "source": {
+        "name": "River",
+        "title": "River Noise",
+        "author": "Caroline Ford",
+        "pageUrl": "https://soundbible.com/1429-River-Noise.html",
+        "downloadUrl": "https://soundbible.com/grab.php?id=1429&type=wav",
+        "resolvedDownloadUrl": "https://soundbible.com/grab.php?id=1429&type=wav",
+        "license": "CC-BY-3.0",
+        "licenseUrl": "https://creativecommons.org/licenses/by/3.0/",
+        "path": "Assets/Audio/Source/River-original.wav",
+        "bytes": 4875312,
+        "sha256": "ade3046e9c26527dd51033cad486f4668ca5589a577cad972d5058c75290bcf9",
+        "sourcePagePath": "Assets/Audio/Source/River-source.html",
+        "sourcePageSha256": "6e7e35d329d4dea0eae43520a3b61d80b2af3204816ac1c1a392a51772f6f23e",
+        "format": {
+          "channels": 2,
+          "sampleRate": 44100,
+          "sampleWidthBytes": 2,
+          "frames": 1218817,
+          "durationSeconds": 27.637573696145125
+        }
+      },
+      "preparation": {
+        "startSeconds": 1,
+        "durationSeconds": 22,
+        "crossfadeSeconds": 2,
+        "targetRmsDbfs": -23
+      },
+      "derivedSha256": "92186c3936e89ee7af00da2d7cdc1400a71edd3c8b7dfdad58fd2019bbbfd509",
+      "verification": {
+        "name": "River",
+        "path": "Assets/Audio/SW_River.wav",
+        "sha256": "92186c3936e89ee7af00da2d7cdc1400a71edd3c8b7dfdad58fd2019bbbfd509",
+        "bytes": 2112044,
+        "sampleRate": 48000,
+        "bitDepth": 16,
+        "channels": 1,
+        "durationSeconds": 22.0,
+        "rmsDbfs": -23.75461736695315,
+        "peakDbfs": -6.000000000000001,
+        "gainDb": 5.133041625771862,
+        "seamJumpDbfs": -35.22203198497398,
+        "seamJumpOverAdjacentDifferenceRms": 1.4662988314610101,
+        "clippedSamples": 0
+      }
+    }
+  ],
+  "method": "Core Audio 48 kHz resampling at highest quality, arithmetic mono downmix for water, DC removal, two-second equal-power overlap, RMS normalization with a \u22126 dBFS peak ceiling, and deterministic 16-bit TPDF quantization.",
+  "sourceLimitations": "The SoundBible pages leave the recording locations unspecified. MountainAir uses a wind recording.",
+  "attributionPath": "research/audio-credits.md",
+  "preparationScript": "Scripts/prepare_audio.py",
+  "importScript": "Scripts/import_audio.py",
+  "runtimeDefaults": {
+    "looping": true,
+    "compression": "PCM",
+    "loading": "ForceInline",
+    "virtualization": "PlayWhenSilent",
+    "volume": 1,
+    "note": "Runtime component gain and attenuation shape the in-game mix."
+  }
+}

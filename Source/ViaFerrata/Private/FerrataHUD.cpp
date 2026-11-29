@@ -478,7 +478,8 @@ void AFerrataHUD::DrawHUD()
         MenuBackground();
         if (Pawn->Screen == EFerrataScreen::Region) Region(*Progress);
         else Courses(*Pawn, *Progress);
-        Label(TEXT("First Person arms — DJMaesen / CC BY 4.0   ·   Trees — Rico Cilliers / Poly Haven CC0"), 800, 851, 12, Muted, true);
+        Label(TEXT("Arms — DJMaesen / CC BY 4.0   ·   Trees — Rico Cilliers / Poly Haven CC0   ·   ")
+            TEXT("SoundBible audio — Mark DiAngelo, Caroline Ford, Daniel Simion / CC BY 3.0"), 800, 851, 12, Muted, true);
     }
     else
     {

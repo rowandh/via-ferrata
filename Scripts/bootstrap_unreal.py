@@ -35,6 +35,7 @@ def blueprint(name, parent_path):
 
 def prepare():
     runpy.run_path(str(ROOT / "Scripts/create_materials.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_audio.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_geography.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_camaleno_road.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_sorrosal_rock.py"), run_name="__main__")
@@ -97,6 +98,7 @@ def prepare():
                 "/Game/Penarruscos/Materials/M_PenarruscosGeography",
                 "/Game/Penarruscos/Materials/M_PenarruscosLimestone",
                 "/Game/Penarruscos/Materials/M_PenarruscosVillage"]
+    required.extend("/Game/Audio/Ambient/SW_" + name for name in ("MountainAir", "River", "Waterfall"))
     for path in required:
         if not unreal.EditorAssetLibrary.does_asset_exist(path):
             raise RuntimeError(f"Required content missing after bootstrap: {path}")

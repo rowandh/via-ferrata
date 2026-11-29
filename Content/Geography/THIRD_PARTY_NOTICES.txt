@@ -146,3 +146,20 @@ Grass Medium 01 — Rico Cilliers (modeling), Rob Tuytel (photography) / Poly Ha
 https://polyhaven.com/a/grass_medium_01
 https://creativecommons.org/publicdomain/zero/1.0/
 Modified: display-layout translations removed for individual rooted tufts, Unreal foliage materials and PNOA-guided placement.
+
+AMBIENT RECORDINGS
+
+Wind — Mark DiAngelo / SoundBible
+https://soundbible.com/1810-Wind.html
+
+River Noise — Caroline Ford / SoundBible
+https://soundbible.com/1429-River-Noise.html
+
+Large Waterfall — Daniel Simion / SoundBible
+https://soundbible.com/2201-Large-Waterfall.html
+
+All three recordings are licensed under CC BY 3.0.
+https://creativecommons.org/licenses/by/3.0/
+
+Excerpts were cropped, filtered, crossfaded, resampled and level-adjusted for
+looped playback. Both water recordings were converted to mono for spatial audio.

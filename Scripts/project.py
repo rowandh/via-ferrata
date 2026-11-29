@@ -400,6 +400,7 @@ def main():
         paks = app / "Contents/UE/ViaFerrata/Content/Paks"
         if not (app / "Contents/MacOS/ViaFerrata").is_file() or not any(paks.glob("*.pak")):
             raise RuntimeError("Archive is missing its executable or cooked game data; packaging is incomplete.")
+        shutil.copyfile(ROOT / "Content/Geography/THIRD_PARTY_NOTICES.txt", archive / "THIRD_PARTY_NOTICES.txt")
         print(f"Self-contained macOS review app: {app}")
 
 

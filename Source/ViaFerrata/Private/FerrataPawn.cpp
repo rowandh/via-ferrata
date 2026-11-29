@@ -341,6 +341,8 @@ void AFerrataPawn::BeginPlay()
     WindWave->bLooping = false;
     WindWave->SoundGroup = SOUNDGROUP_Effects;
     WindAudio->SetSound(WindWave);
+    WindAudio->SetVolumeMultiplier(0.f);
+    InitializeAmbience();
     TickSound();
     WindAudio->Play();
     if (bCourseReady && GetWorld()->URL.HasOption(TEXT("VFEnterCourse")) && Progress && Progress->CanEnter(ActiveCourse))
@@ -1274,6 +1276,7 @@ void AFerrataPawn::Tick(float Dt)
             Environment->TriggerRockfallFromFace(Origin, FacingAt(OriginRow).GetForwardVector());
         }
     }
+    TickAmbience(Dt);
     TickSound();
 }
 
@@ -1792,12 +1795,16 @@ void AFerrataPawn::TickSound()
     if(!WindWave || WindWave->GetAvailableAudioByteCount()>12000) return;
     TArray<int16> PCM;
     PCM.SetNumUninitialized(12000);
-    float Level=Climb.State().hazard==vf::HazardKind::Wind?0.09f:0.025f;
-    const float BuzzLevel=Screen==EFerrataScreen::Climbing && Climb.State().hazard==vf::HazardKind::Insects
-        ? (Climb.State().braced?0.004f:0.009f) : 0.0f;
-    const float RainLevel=Screen==EFerrataScreen::Climbing && Climb.State().condition==vf::AttemptCondition::Wet?0.022f:0.0f;
-    const double RumbleLevel = Screen == EFerrataScreen::Climbing ? Climb.TremorStrength() * 0.23 : 0.0;
-    if(Screen!=EFerrataScreen::Climbing) Level*=0.5f;
+    const auto& State = Climb.State();
+    const bool bClimbing = Screen == EFerrataScreen::Climbing;
+    const bool bWindWarning = bClimbing && State.hazard == vf::HazardKind::Wind;
+    // The field recording carries the steady air so the procedural gust can signal a wind hazard.
+    const float Level = bWindWarning ? 0.09f : (MountainAmbience ? 0.f : 0.025f);
+    const float BuzzLevel = bClimbing && State.hazard == vf::HazardKind::Insects
+        ? (State.braced ? 0.004f : 0.009f) : 0.f;
+    const float RainLevel = bClimbing && State.condition == vf::AttemptCondition::Wet
+        ? 0.022f * FMath::Lerp(0.25f, 1.f, AmbientExposure) * FMath::Lerp(1.f, 0.10f, AmbientTunnel) : 0.f;
+    const double RumbleLevel = bClimbing ? Climb.TremorStrength() * 0.23 : 0.0;
     float Low=0;
     for(auto& Sample:PCM)
     {
@@ -1817,6 +1824,7 @@ void AFerrataPawn::TickSound()
 
 void AFerrataPawn::PlayClick(bool bAttached)
 {
+    DuckAmbienceForClick();
     auto* Wave=NewObject<USoundWaveProcedural>(this);
     Wave->SetSampleRate(24000); Wave->NumChannels=1; Wave->Duration=0.14f;
     TArray<int16> PCM; PCM.SetNumUninitialized(3360);

@@ -9,6 +9,6 @@ public class ViaFerrata : ModuleRules
         PublicDependencyModuleNames.AddRange(new string[] {
             "Core", "CoreUObject", "Engine", "InputCore", "ProceduralMeshComponent"
         });
-        PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json", "GeometryCore" });
+        PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore", "Json", "GeometryCore", "AudioMixer" });
     }
 }

@@ -98,6 +98,23 @@ private:
     UPROPERTY() TObjectPtr<UFerrataHarness> Harness;
     UPROPERTY() TObjectPtr<UAudioComponent> WindAudio;
     UPROPERTY() TObjectPtr<USoundWaveProcedural> WindWave;
+    UPROPERTY(Transient) TArray<TObjectPtr<UAudioComponent>> AmbientLoops;
+    UPROPERTY(Transient) TObjectPtr<UAudioComponent> MountainAmbience;
+    struct FAmbientWaterSource
+    {
+        UAudioComponent* Component = nullptr; // Retained by AmbientLoops and owned by this Pawn.
+        TArray<FVector> Centerline;
+        float Gain = 0;
+        bool bTunnelOnly = false;
+    };
+    TArray<FAmbientWaterSource> AmbientWaterSources;
+    float AmbientExposure = 1.f;
+    float AmbientSkyTarget = 1.f;
+    float AmbientTunnel = 0.f;
+    float AmbientMix = 0.f;
+    float AmbientClickDuckSeconds = 0.f;
+    float AmbientProbeDelay = 0.f;
+    int32 AmbientLastLogState = INDEX_NONE;
     UPROPERTY() TObjectPtr<UMaterialInterface> RopeMaterial;
     FFerrataLanyard Lanyards[2];
     float LookYaw = 6;
@@ -217,5 +234,11 @@ private:
     void AdvanceHandReach(float DeltaSeconds);
     void CreateGear();
     void TickSound();
+    void InitializeAmbience();
+    void TickAmbience(float DeltaSeconds);
+    void DuckAmbienceForClick();
+    UAudioComponent* CreateAmbientLoop(FName Name, const TCHAR* AssetPath, bool bSpatial);
+    void AddWaterAmbience(FName Name, const TCHAR* AssetPath, TArray<FVector> Centerline,
+        float Gain, float InnerRadiusCm, float FalloffCm, bool bTunnelOnly = false, float StartTime = 0.f);
     void PlayClick(bool bAttached);
 };

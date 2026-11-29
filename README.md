@@ -53,9 +53,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review36/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review37/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review36`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review37`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -70,6 +70,9 @@ As the glove settles around the clip's spine, the game checks the skinned
 glove against the wire, clips and lanyards.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
 impact. Rain lowers clouds over the ridgeline and darkens the rock.
+Recorded wind grows stronger on exposed rock. River and waterfall sounds come
+from their positions in the scene. The Sorrosal tunnel muffles the outside
+water and brings up the trickle flowing inside. [Audio credits](research/audio-credits.md)
 Peñarruscos completes the six-course circuit with 230 moves past
 72 individually fitted staples, the Espatarrado traverse and the Deva valley.
 Press V to look out and F to inspect the clips. When a single clip hangs free,
@@ -91,6 +94,7 @@ Games Launcher install path. From this directory, run:
 
 ```sh
 python3 Scripts/project.py doctor --engine '/Users/Shared/Epic Games/UE_5.8'
+python3 Scripts/prepare_audio.py --restore-sources
 python3 Scripts/project.py test
 python3 Scripts/project.py build
 python3 Scripts/project.py prepare
@@ -208,6 +212,9 @@ When launching the game executable directly, add `-VFTransferFrames` to
 `-VFAutoPlay=transfer` to capture both clip transfers from the player's gear view.
 Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check the right clip hanging
 free while the left clip stays on the incoming wire.
+Add `-VFRecordAmbience` to `-VFAutoPlay=ascent` or
+`-VFAutoPlay=sorrosal-section` to save four-second recordings of the game's
+audio mix at fixed positions on the climb.
 
 The campaign replay starts with a fresh isolated profile and climbs all six
 courses through the arcade menu using the configured keyboard bindings. Its

@@ -32,8 +32,11 @@ private:
     FString ResultMessage;
     TArray<TSharedPtr<FJsonValue>> Actions;
     TArray<FString> Screenshots;
+    TArray<FString> AmbienceCaptures;
     TArray<double> FrameIntervalsMs;
     bool bWholeCampaign = false;
+    bool bRecordAmbience = false;
+    double AmbienceCaptureStartedAt = -1.0;
     bool bCanopyBenchmarkRequested = false;
     bool bRidgeBenchmarkRequested = false;
     bool bPastureCompareRequested = false;
@@ -266,5 +269,6 @@ private:
     bool CheckTransitionGeometry();
     void SampleLanyards();
     void Finish(bool bSuccess, const FString& Message);
+    bool RecordAmbienceAtCheckpoint();
     void WriteResultAndExit();
 };
