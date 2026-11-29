@@ -3,6 +3,7 @@
 #include "CoreMinimal.h"
 
 class AActor;
+class UMaterialInstanceDynamic;
 
 struct FSorrosalWaterDrop
 {
@@ -43,5 +44,6 @@ namespace FerrataSorrosalWater
 {
     FSorrosalWaterLayout MakeLayout();
     // Positions are section-local centimetres relative to Owner's environment root.
-    bool Build(AActor& Owner, const FSorrosalWaterLayout& Layout, TFunctionRef<double(double, double)> SampleGroundZ);
+    bool Build(AActor& Owner, const FSorrosalWaterLayout& Layout,
+        TFunctionRef<double(double, double)> SampleGroundZ, TArray<TObjectPtr<UMaterialInstanceDynamic>>& WetMaterials);
 }

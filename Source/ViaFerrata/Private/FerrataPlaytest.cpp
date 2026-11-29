@@ -395,7 +395,8 @@ void AFerrataPlaytest::EndPlay(const EEndPlayReason::Type EndPlayReason)
 
 void AFerrataPlaytest::Input(const TCHAR* Name, void (AFerrataPawn::*Command)())
 {
-    if (bWholeCampaign || Pawn->GetActiveCourse() >= FerrataCourses::Socueva || Scenario == TEXT("clip-weight"))
+    const bool bHeldInput = Command == &AFerrataPawn::BeginForwardInput || Command == &AFerrataPawn::EndForwardInput;
+    if (bWholeCampaign || bHeldInput || Pawn->GetActiveCourse() >= FerrataCourses::Socueva || Scenario == TEXT("clip-weight"))
     {
         const FKey Key = SendReplayInput(Command);
         if (!Key.IsValid()) { Finish(false, TEXT("Could not send a configured player input.")); return; }
@@ -639,6 +640,51 @@ bool AFerrataPlaytest::CaptureSceneryComparison(int32& Step, const TCHAR* Origin
     else if (SetCandidate(Step == 2)) NextActionAt = Now + 2.5;
     else Finish(false, Missing);
     ++Step;
+    return true;
+}
+
+bool AFerrataPlaytest::CaptureCamalenoFooting()
+{
+    constexpr int32 Rows[] = {3, 12, 17};
+    const TCHAR* Shots[] = {TEXT("footing_lower_steel"), TEXT("footing_rock_traverse"), TEXT("footing_upper_steel")};
+    const auto& State = Pawn->Simulation().State();
+    const int32 Checkpoint = CamalenoFootingStep / 3;
+    if (Checkpoint >= UE_ARRAY_COUNT(Rows) || State.row != Rows[Checkpoint]) return false;
+
+    switch (CamalenoFootingStep % 3)
+    {
+    case 0:
+    {
+        FFerrataFootContact Contacts[2];
+        const bool bPosed = Pawn->GetHandReachPhase() == 0 && Pawn->ClimberArms->ReadFootContacts(Contacts);
+        if (WaitForPoseToSettle(bPosed, CameraSettleDeadline)) return true;
+        if (!bPosed)
+        { Finish(false, TEXT("Camaleño boot poses were unavailable for the footing capture.")); return true; }
+        Record(TEXT("camaleno_footing_contacts"));
+        TArray<TSharedPtr<FJsonValue>> Feet;
+        for (const FFerrataFootContact& Contact : Contacts)
+        {
+            const auto Foot = MakeShared<FJsonObject>();
+            Foot->SetNumberField(TEXT("supportRow"), Contact.SupportRow);
+            Foot->SetNumberField(TEXT("soleToSupportCm"), FVector::Distance(Contact.Sole, Contact.Support));
+            Foot->SetNumberField(TEXT("rockClearanceCm"), Contact.RockClearanceCm);
+            Foot->SetBoolField(TEXT("planted"), Contact.bPlanted);
+            Foot->SetBoolField(TEXT("rock"), Contact.bRock);
+            Feet.Add(MakeShared<FJsonValueObject>(Foot));
+        }
+        Actions.Last()->AsObject()->SetArrayField(TEXT("feet"), MoveTemp(Feet));
+        Pawn->bFollowRouteView = false;
+        Pawn->SetLookPreset(Pawn->FacingAt(State.row).Rotator().Yaw, -65.0f);
+        NextActionAt = Now + 0.8;
+        break;
+    }
+    case 1: Capture(Shots[Checkpoint]); break;
+    case 2:
+        Pawn->FocusRoute(true);
+        NextActionAt = Now + 0.6;
+        break;
+    }
+    ++CamalenoFootingStep;
     return true;
 }
 
@@ -3063,7 +3109,30 @@ void AFerrataPlaytest::DriveSorrosal()
             break;
         }
         case 1: Input(TEXT("look_across_sorrosal_waterfall"), &AFerrataPawn::ViewVista); break;
-        case 2: Capture(TEXT("14_sorrosal_waterfall")); break;
+        case 2:
+        {
+            const bool bFacingFalls = Pawn->bViewVista && Pawn->Camera->GetComponentRotation().Equals(Pawn->VistaView(), 0.8);
+            if (WaitForPoseToSettle(bFacingFalls, CameraSettleDeadline)) return;
+            if (!bFacingFalls)
+            { Finish(false, TEXT("The climber's waterfall view did not settle on the upper drop.")); return; }
+            if (FParse::Param(FCommandLine::Get(), TEXT("VFSorrosalFlowCheck")))
+            {
+                const float Expected = State.condition == vf::AttemptCondition::Wet ? 0.68f : 0.02f;
+                for (const FName Part : {FName(TEXT("SorrosalUpperFall")), FName(TEXT("SorrosalLowerFall")),
+                    FName(TEXT("SorrosalShelfPool")), FName(TEXT("SorrosalUpperSpray"))})
+                {
+                    const auto* Mesh = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, Part);
+                    float Wetness = 0.0f;
+                    if (!Mesh || !Mesh->GetMaterial(0) || !Mesh->GetMaterial(0)->GetScalarParameterValue(
+                            FMaterialParameterInfo(TEXT("Wetness")), Wetness) || !FMath::IsNearlyEqual(Wetness, Expected))
+                    { Finish(false, TEXT("Sorrosal water did not receive the current weather.")); return; }
+                }
+                Record(TEXT("sorrosal_water_responds_to_weather"));
+                Actions.Last()->AsObject()->SetNumberField(TEXT("waterWetness"), Expected);
+            }
+            Capture(TEXT("14_sorrosal_waterfall"));
+            break;
+        }
         case 3: Input(TEXT("return_to_sorrosal_ladder"), &AFerrataPawn::ViewVista); break;
         }
         ++ScenarioStep;
@@ -3351,6 +3420,7 @@ void AFerrataPlaytest::DriveValdeon()
 
     if (bValdeonWalkHeld)
     {
+        if (State.elapsed - WalkInputStartedAt < 0.88) return;
         Input(TEXT("valdeon_release_walk_input"), &AFerrataPawn::EndForwardInput);
         bValdeonWalkHeld = false;
         if (State.row < ValdeonWalkStart + 2 || Route::BridgeIndex(State.row) != 0 || Sim.AttachedCount() != 2)
@@ -3361,9 +3431,10 @@ void AFerrataPlaytest::DriveValdeon()
     else if (State.row == Route::BridgeFirst(0) + 4 && ValdeonWalkStart == INDEX_NONE)
     {
         ValdeonWalkStart = State.row;
+        WalkInputStartedAt = State.elapsed;
         bValdeonWalkHeld = true;
         Input(TEXT("valdeon_hold_walk_input"), &AFerrataPawn::BeginForwardInput);
-        NextActionAt = Now + .88;
+        NextActionAt = Now;
         return;
     }
 
@@ -3664,6 +3735,7 @@ void AFerrataPlaytest::DriveSocueva()
 
     if (bSocuevaWalkHeld)
     {
+        if (State.elapsed - WalkInputStartedAt < 0.88) return;
         Input(TEXT("socueva_release_walk"), &AFerrataPawn::EndForwardInput);
         bSocuevaWalkHeld = false;
         if (State.row < SocuevaWalkStart + 2 || !Sim.IsWalking(State.row) || Sim.AttachedCount() != 2)
@@ -3717,9 +3789,10 @@ void AFerrataPlaytest::DriveSocueva()
         && Sim.AttachedCount() == 2 && !Sim.AtAnchor() && !HasPendingClipTransfers())
     {
         SocuevaWalkStart = State.row;
+        WalkInputStartedAt = State.elapsed;
         bSocuevaWalkHeld = true;
         Input(TEXT("socueva_hold_walk_input"), &AFerrataPawn::BeginForwardInput);
-        NextActionAt = Now + .88;
+        NextActionAt = Now;
         return;
     }
     const vf::Hold* Next = Sim.GetHold(State.row + 1);
@@ -4183,6 +4256,8 @@ void AFerrataPlaytest::DriveClimb()
         bEarlyNeutralCaptured = true;
         return;
     }
+    if (Scenario == TEXT("ascent") && State.phase == vf::ClimbPhase::Climbing && !HasPendingClipTransfers()
+        && FParse::Param(FCommandLine::Get(), TEXT("VFFootContacts")) && CaptureCamalenoFooting()) return;
     if (Scenario == TEXT("fatal") && State.phase == vf::ClimbPhase::Dead)
     {
         const bool bExpected = ScenarioStep == 7 && bHazardObserved && Sim.AttachedCount() == 0

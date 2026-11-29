@@ -53,13 +53,14 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review40/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review41/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review40`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review41`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
-chips below the first anchors. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
+chips below the first anchors. The boots plant independently on lower staples
+and on fitted rock contacts along the traverse. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
 
 Each thumb curls back under the staple when its hand plants. During a transfer,
 the hand cups the carabiner spine and the thumb follows the gate. The hand moves
@@ -69,7 +70,8 @@ The thumb curls in early to clear the lanyard when picking up a free clip.
 As the glove settles around the clip's spine, the game checks the skinned
 glove against the wire, clips and lanyards.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
-impact. Rain lowers clouds over the ridgeline and darkens the rock.
+impact. Rain lowers clouds over the ridgeline and darkens the rock. At Sorrosal,
+both waterfall drops widen in the rain and send more spray over their pools.
 Recorded wind grows stronger on exposed rock. River and waterfall sounds come
 from their positions in the scene. The Sorrosal tunnel muffles the outside
 water and brings up the trickle flowing inside. [Audio credits](research/audio-credits.md)

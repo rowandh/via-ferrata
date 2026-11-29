@@ -145,6 +145,8 @@ vf::AttemptCondition ConditionForAttempt(int32 Course)
         if (Scenario.Equals(TEXT("rockfall"), ESearchCase::IgnoreCase)) return Condition::Rockfall;
         if (Scenario.Equals(TEXT("insects"), ESearchCase::IgnoreCase)) return Condition::Insects;
         if (Scenario.Equals(TEXT("wet"), ESearchCase::IgnoreCase)) return Condition::Wet;
+        if (Course == FerrataCourses::Sorrosal && Scenario.Equals(TEXT("sorrosal-section"), ESearchCase::IgnoreCase)
+            && FParse::Param(FCommandLine::Get(), TEXT("VFSorrosalWet"))) return Condition::Wet;
         if (Scenario.Equals(TEXT("tremor"), ESearchCase::IgnoreCase)) return Condition::Tremor;
         if (Course == FerrataCourses::Sorrosal && (Scenario.Equals(TEXT("sorrosal"), ESearchCase::IgnoreCase)
             || Scenario.Equals(TEXT("valdeon"), ESearchCase::IgnoreCase)
@@ -1032,6 +1034,7 @@ void AFerrataPawn::StartClimb()
     FocusRoute(false);
     Camera->SetWorldLocationAndRotation(CameraPosition, FRotator(LookPitch, LookYaw, 0));
     ResetHandReach(*Climb.GetHold(0));
+    ClimberArms->ResetCamalenoFooting();
     HandAnimationPhase=vf::ClimbPhase::Climbing;
     ClipTransfer = {};
     QueuedClips.Reset();
@@ -1659,6 +1662,15 @@ void AFerrataPawn::CreateGear()
     auto* Dark=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_Glove.M_Glove"));
     RopeMaterial=LoadObject<UMaterialInterface>(nullptr,TEXT("/Game/Materials/M_FerrataWebbing.M_FerrataWebbing"));
     ClimberArms->InitializeArms(Environment.Get());
+    if (ActiveCourse == FerrataCourses::Camaleno && !FittedStances.IsEmpty())
+    {
+        TArray<FVector> HarnessCenters;
+        HarnessCenters.Reserve(FittedStances.Num());
+        for (const FVector& Stance : FittedStances)
+            HarnessCenters.Add(Stance + FVector(ClimbingEyeOffset.X + HarnessForward - UFerrataHarness::OutletForwardCm,
+                0, -HarnessBelowHold));
+        ClimberArms->ConfigureCamalenoFooting(HarnessCenters, FittedHardware, ScannedCliff.Get());
+    }
     for(int32 I=0;I<2;++I)
     {
         MakeCarabiner(Gear[I]);
@@ -2239,13 +2251,15 @@ void AFerrataPawn::UpdateGear(float Dt)
             }
         }
     }
+    const int32 FootingRow = ActiveCourse == FerrataCourses::Camaleno && (State.phase == vf::ClimbPhase::Climbing
+        || State.phase == vf::ClimbPhase::Complete) ? State.row : INDEX_NONE;
     ClimberArms->UpdatePose(CameraPosition + BodyFacing.GetForwardVector() * TraverseLean, Targets[0], Targets[1],
         ClipGripBlend[0], ClipGripBlend[1], bHanging, bClimberVisible,
         HandRelease[0] * (1 - ClipGripBlend[0]), HandRelease[1] * (1 - ClipGripBlend[1]),
         GripRotations[0], GripRotations[1], ThumbGates[0], ThumbGates[1],
         HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1],
         HarnessCenter - BodyFacing.RotateVector(FVector(UFerrataHarness::OutletForwardCm, 0, 0)), BodyFacing,
-        Transition, ClipWireGrip[0], ClipWireGrip[1]);
+        Transition, ClipWireGrip[0], ClipWireGrip[1], FootingRow, PoseDt);
     FFerrataRopeObstacle GloveObstacles[2 * UFerrataClimberArms::RopeObstaclesPerGlove];
     const bool bGearInHands = ReachingHand != INDEX_NONE || IsClipInHand(0) || IsClipInHand(1);
     double ThumbClearance[2] = {};

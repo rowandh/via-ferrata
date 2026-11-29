@@ -275,6 +275,8 @@ void UFerrataClimberArms::InitializeClothes()
     {
         const int32 SectionIndex = ClothesSections.AddDefaulted();
         FClothesSection& Clothing = ClothesSections[SectionIndex];
+        const UMaterialInterface* Material = Source->GetMaterial(Section.MaterialIndex);
+        Clothing.bBoots = Material && Material->GetName().Contains(TEXT("Climber_Boots"));
         TArray<int32> Remap;
         Remap.Init(INDEX_NONE, Positions.GetNumVertices());
         TArray<int32> Indices;
@@ -312,6 +314,7 @@ void UFerrataClimberArms::InitializeClothes()
     }
     SampleSleeveOpenings();
     CacheLegProbes();
+    CacheLegRigs();
     UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: fitted textured climber clothes from %d authored material sections with %d and %d sleeve samples"),
         ClothesSections.Num(), SleeveOpenings[0].Ring.Reference.Num(), SleeveOpenings[1].Ring.Reference.Num());
 }
@@ -638,12 +641,12 @@ bool UFerrataClimberArms::ReadRopeObstacles(FFerrataRopeObstacle (&Obstacles)[2 
     return true;
 }
 
-void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHanging)
+void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHanging, int32 ClimbRow, float DeltaSeconds)
 {
     if (!Clothes) return;
     const FTransform& ArmsToWorld = GetComponentTransform();
     const FQuat& Facing = ArmsToWorld.GetRotation();
-    const FVector Waist = HarnessCenter - Facing.RotateVector(FVector(15, 0, 0));
+    const FVector Waist = HarnessCenter - Facing.GetForwardVector() * WaistBehindHarnessCm;
     const FVector Left = ArmsToWorld.TransformPosition(PoseComponent[ArmBones[0][0]].GetLocation());
     const FVector Right = ArmsToWorld.TransformPosition(PoseComponent[ArmBones[1][0]].GetLocation());
     const FVector Across = Facing.UnrotateVector(Right - Left);
@@ -653,8 +656,16 @@ void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHangin
     const FQuat ShoulderRotation = FRotationMatrix::MakeFromYX(
         Across.GetSafeNormal(UE_SMALL_NUMBER, FVector::RightVector), FVector::ForwardVector).ToQuat();
     const double Width = FMath::Clamp(Across.Size() / 39.0, .80, 1.35);
-    const FLegPose LowerPose = ResolveLegPose(Waist, bHanging);
+    UpdateFooting(Waist, Facing, ClimbRow, DeltaSeconds);
+    const bool bBothFeetArticulated = FootSteps[0].Blend >= 1.0 && FootSteps[1].Blend >= 1.0;
+    const FLegPose LowerPose = bBothFeetArticulated ? FLegPose{} : ResolveLegPose(Waist, bHanging);
     const FQuat LegRotation(FVector::RightVector, FMath::DegreesToRadians(LowerPose.TiltDegrees));
+    const auto Fallback = [&](const FVector& BindPoint, FQuat& Frame) {
+        const FVector Point = RestLegPoint(BindPoint, bHanging);
+        const double Weight = LegBlend(Point.Z);
+        Frame = FQuat::Slerp(FQuat::Identity, LegRotation, Weight);
+        return TiltLegPoint(Point, LegRotation, Weight) - FVector(LowerPose.HipRetreatCm * HipBlend(Point.Z), 0, 0);
+    };
     constexpr double SourceShoulderHeight = 41.7;
     Clothes->SetWorldLocationAndRotation(Waist, Facing);
 
@@ -685,17 +696,34 @@ void UFerrataClimberArms::PoseClothes(const FVector& HarnessCenter, bool bHangin
             }
             else
             {
-                Point = RestLegPoint(Point, bHanging);
-                const double Weight = LegBlend(Point.Z);
-                const double Retreat = LowerPose.HipRetreatCm * HipBlend(Point.Z);
-                Point = TiltLegPoint(Point, LegRotation, Weight) - FVector(Retreat, 0, 0);
-                Frame = FQuat::Slerp(FQuat::Identity, LegRotation, Weight);
+                const FFootStep& Step = FootSteps[Point.Y < 0 ? 0 : 1];
+                const FVector BindPoint = Point;
+                if (Step.Blend < 1.0) Point = Fallback(BindPoint, Frame);
+                if (Step.Blend > 0.0)
+                {
+                    FQuat ArticulatedFrame;
+                    const FVector Articulated = SkinLegPoint(BindPoint, Section.bBoots, Step.Leg, ArticulatedFrame);
+                    Point = FMath::Lerp(Point, Articulated, Step.Blend);
+                    Frame = FQuat::Slerp(Frame, ArticulatedFrame, Step.Blend);
+                }
             }
             Points.Add(Point);
             Normals.Add(Frame.RotateVector(Vertex.Normal));
             Tangents.Emplace(Frame.RotateVector(Vertex.Tangent), Vertex.bFlipTangent);
         }
         Clothes->UpdateMeshSection_LinearColor(Index, Points, Normals, Section.UV, {}, Tangents);
+    }
+    if (FootingRow != INDEX_NONE)
+    {
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const double Blend = FootSteps[Side].Blend;
+            if (Blend >= 1.0) continue;
+            FQuat Frame;
+            const FVector HangingSole = Fallback(LegRigs[Side].Sole, Frame);
+            FootContacts[Side].Sole = FMath::Lerp(Waist + Facing.RotateVector(HangingSole), FootContacts[Side].Sole, Blend);
+            FootContacts[Side].bPlanted = false;
+        }
     }
     for (int32 Side = 0; Side < 2; ++Side)
     {
@@ -1552,7 +1580,8 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
                                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
                                     const FVector& HarnessCenter, const FQuat& BodyFacing,
-                                    const FFerrataHandTransition& Transition, float LeftWireGrip, float RightWireGrip)
+                                    const FFerrataHandTransition& Transition, float LeftWireGrip, float RightWireGrip,
+                                    int32 ClimbRow, float DeltaSeconds)
 {
     if (!bReady || !bVisible)
     {
@@ -1608,6 +1637,6 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
     }
     MarkRefreshTransformDirty();
     RefreshBoneTransforms();
-    PoseClothes(HarnessCenter, bHanging);
+    PoseClothes(HarnessCenter, bHanging, ClimbRow, DeltaSeconds);
     SetClimberVisible(true);
 }

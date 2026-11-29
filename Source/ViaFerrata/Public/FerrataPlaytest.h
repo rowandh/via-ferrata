@@ -76,6 +76,7 @@ private:
     double FinishedAt = 0;
     int32 Stage = 0;
     int32 ScenarioStep = 0;
+    int32 CamalenoFootingStep = 0;
     int32 GearCaptureStep = 0;
     int32 VistaCaptureStep = 0;
     int32 InsectDefenseStep = 0;
@@ -92,6 +93,7 @@ private:
     double PandilloRightClipFreedAt = 0.0;
     int32 EarlierGateChecks = 0;
     bool bSorrosalCrosswindBraced = false;
+    double WalkInputStartedAt = 0.0;
     int32 ValdeonWalkStart = INDEX_NONE;
     bool bValdeonWalkHeld = false;
     UPROPERTY(Transient) TObjectPtr<UPlayerInput> ReplayPlayerInput;
@@ -229,6 +231,7 @@ private:
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
     bool CaptureBridgeBank(const TCHAR* Name, const FVector& Bank, const FVector& OppositeBank);
+    bool CaptureCamalenoFooting();
     bool CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
                                   TFunctionRef<bool(bool)> SetCandidate, bool bForce = false);
     void DriveClimb();

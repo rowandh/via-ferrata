@@ -16,6 +16,67 @@ namespace
             static_cast<float>(0.92 + 0.073 * Grain), static_cast<float>(Damp), 1.0f};
     }
 
+    const FVector SlotOrigin = ToUnrealVector(Site::BridgeDeck(0.5));
+    const FVector SlotDownstream = ToUnrealVector(Site::GorgeFlow).GetSafeNormal2D();
+    const FVector SlotAcross = (ToUnrealVector(Site::BridgeFar) - ToUnrealVector(Site::BridgeNear)).GetSafeNormal2D();
+
+    struct FFlysch
+    {
+        double Projection, Sandstone, Tone;
+
+        FLinearColor Color(double Damp) const
+        {
+            return {static_cast<float>(Sandstone), static_cast<float>(Tone),
+                static_cast<float>(FMath::Clamp(Damp, 0.0, 1.0)), 1.0f};
+        }
+    };
+
+    FFlysch SlotFlysch(double Run, double Z, double Bank)
+    {
+        // Thin marls separate resistant beds of varying thickness. The beds dip along the slot
+        // and turn more sharply into the downstream wall, with the same sequence on both banks.
+        const double Bend = 0.10 * Run + 119.0 * Site::Ease(205, 750, Run);
+        const double Stratum = Z + Bend + 16 * Bank + 27 * Site::Noise(Run / 285, Z / 420);
+        struct FBed { double Base, Thickness, Projection; };
+        constexpr FBed Beds[] = {{1124, 29, 12}, {1196, 61, 23}, {1300, 28, 15}, {1391, 75, 29},
+            {1491, 36, 18}, {1570, 24, 12}, {1663, 66, 28}, {1758, 39, 16}, {1858, 72, 34},
+            {1954, 28, 12}, {2019, 46, 26}, {2120, 92, 41}, {2248, 43, 26}, {2339, 25, 13},
+            {2394, 56, 29}, {2508, 31, 16}, {2571, 23, 11}, {2645, 64, 30}, {2755, 41, 18},
+            {2872, 70, 30}, {2998, 39, 23}, {3070, 26, 15}, {3165, 72, 25}, {3292, 35, 16}};
+        double Sand = 0, Shelf = 0;
+        for (const FBed& Bed : Beds)
+        {
+            const double Height = Stratum - Bed.Base;
+            if (Height < -8) break;
+            if (Height > Bed.Thickness + 13) continue;
+            Sand = Site::Ease(-8, 8, Height) * (1.0 - Site::Ease(Bed.Thickness - 9, Bed.Thickness + 13, Height));
+            Shelf = Bed.Projection * Sand * Site::Mix(0.44, 1.0, Site::Ease(-0.78, 0.65,
+                Site::Noise(Run / 188, Bed.Base / 86 + Bank * 3.3)));
+            break;
+        }
+
+        const double Lamination = Site::Noise(Run / 104 + Bank * 3.7, Stratum / 23);
+        const double Erosion = Site::Noise(Run / 221, Z / 302 + Bank * 7.3);
+        const double JointAxis = Run + 0.29 * Z + 23 * Site::Noise(Run / 224 + Bank * 8.7, Z / 134);
+        const double JointSlab = FMath::FloorToDouble(JointAxis / 148);
+        const double Crack = 74 + 49 * Site::Noise(JointSlab, Bank * 4.3);
+        const double Joint = (1.0 - Site::Ease(3, 21, FMath::Abs(JointAxis - 148 * JointSlab - Crack)))
+            * Site::Ease(-0.42, 0.48, Site::Noise(JointSlab, Z / 184));
+        const double Projection = 0.82 * Shelf + (4 + 3.5 * Sand) * Lamination + 16 * Erosion - (11 + 7 * Sand) * Joint;
+        const double Tone = FMath::Clamp(0.80 + 0.11 * Lamination + 0.13 * Erosion + 0.14 * Sand - 0.18 * Joint, 0.0, 1.0);
+        return {Projection, 0.05 + Sand * (0.54 + 0.21 * Erosion), Tone};
+    }
+
+    double SlotHalfWidth(double Run, double Z, double Bank, const FFlysch& Bed)
+    {
+        const double Widen = 235.0 * Site::Ease(210, 1010, Run);
+        const double Scour = 37 * Site::Noise(Run / 282, Z / 378 + Bank * 5.3)
+            + 21 * Site::Noise(Run / 491 + Bank * 8.7, Z / 465);
+        // Keep the throat clear below the bridge bearings, where the wall meets the bank skirts.
+        const double Bearing = Site::Ease(2180, 2400, Z) * (1.0 - Site::Ease(98, 315, FMath::Abs(Run)));
+        return Site::BridgeLength * 0.5 + Widen + FMath::Max(Site::Mix(-28.0, 19.0, Bearing), 24.0 + Scour - Bed.Projection);
+    }
+
     struct FMesh
     {
         TArray<FVector> Vertices;
@@ -251,32 +312,62 @@ namespace
 
     using FloorCurve = vf::Vec3 (*)(double);
 
-    // The path and its shoulder form a single stitched strip. The facing handrail
-    // contacts lie along its protected edge and the cut edge drops into the ravine.
+    // Keep the foot strip and handrail backing fitted. Continue the exposed rock below and above them.
     void BuildLedge(FMesh& Rock, FMesh& Steel, FloorCurve Curve, double Begin, double End, int32 Segments,
         double Wetness)
     {
-        constexpr int32 Across = 9;
-        constexpr double Width[Across] = {-103, -87, -52, 0, 37, 55, 60, 69, 86};
-        constexpr double Lift[Across] = {-232, -25, 1.5, 0, 0.3, 1.5, 50, 128, 246};
+        constexpr double Width[] = {-103, -87, -52, 0, 37, 55, 60, 69, 86};
+        constexpr double Lift[] = {-232, -25, 1.5, 0, 0.3, 1.5, 50, 128, 246};
+        constexpr int32 FirstContact = 1, LastContact = 7;
+        const bool bRefine = Curve != Site::LandingCenter;
+        const int32 CutSteps = bRefine ? 18 : 1;
+        const int32 Across = 2 * CutSteps + LastContact - FirstContact + 1;
         const int32 Offset = Rock.Vertices.Num();
         FVector PreviousRail;
         for (int32 I = 0; I <= Segments; ++I)
         {
             const double T = Site::Mix(Begin, End, static_cast<double>(I) / Segments);
+            const double Weathered = Site::Ease(Begin, Begin + 0.055, T) * (1.0 - Site::Ease(End - 0.055, End, T));
             const FVector Center = ToUnrealVector(Curve(T));
             const FVector Tangent = (ToUnrealVector(Curve(T + 0.001)) - ToUnrealVector(Curve(T - 0.001))).GetSafeNormal2D();
             const FVector Right(Tangent.Y, -Tangent.X, 0);
+            const auto FittedPoint = [&](int32 Column)
+            {
+                const double Rough = Site::Noise(T * 19, Column * 0.76 + Wetness);
+                const double Relief = Column <= 1 || Column >= 7 ? 12.0 : 1.3;
+                return Center + Right * (Width[Column] + Rough * Relief * 0.52)
+                    + FVector::UpVector * (Lift[Column] + Rough * Relief);
+            };
             for (int32 J = 0; J < Across; ++J)
             {
-                const double Rough = Site::Noise(T * 19, J * 0.76 + Wetness);
-                const double NoiseAmount = J <= 1 || J >= 7 ? 12.0 : 1.3;
-                const FVector P = Center + Right * (Width[J] + Rough * NoiseAmount * 0.52)
-                    + FVector::UpVector * (Lift[J] + Rough * NoiseAmount);
-                Rock.Vertex(P, RockColor(P, Wetness), FVector2D(T * 7, J / 5.0));
+                const int32 Column = J - CutSteps + FirstContact;
+                const bool bBack = Column > LastContact;
+                const int32 Edge = bRefine ? FMath::Clamp(Column, FirstContact, LastContact) : Column;
+                FVector P = FittedPoint(Edge);
+                FLinearColor Color = RockColor(P, Wetness);
+                double BedUV = Column;
+                if (Column != Edge)
+                {
+                    const double Fraction = FMath::Abs(Column - Edge) / static_cast<double>(CutSteps);
+                    const int32 Outer = bBack ? LastContact + 1 : FirstContact - 1;
+                    P = FMath::Lerp(P, FittedPoint(Outer), Fraction);
+                    BedUV = Site::Mix(Edge, Outer, Fraction);
+                    const double Run = FVector::DotProduct(P - SlotOrigin, SlotDownstream);
+                    const double Bank = FVector::DotProduct(P - SlotOrigin, SlotAcross) > 0 ? 1.0 : -1.0;
+                    const FFlysch Bed = SlotFlysch(Run, P.Z, Bank);
+                    const double Flank = 24 * Site::Noise(T * 7.2, P.Z / 117 + Wetness * 12);
+                    const double Shoulder = bBack ? 61 * Site::Ease(0.67, 1.0, Fraction) : -10 * Fraction;
+                    const double Weathering = Weathered * Site::Ease(0.0, 0.30, Fraction);
+                    const double Shift = Weathering * (Shoulder + Flank - 0.70 * Bed.Projection);
+                    const double Setback = 57.0 - FVector::DotProduct(P - Center, Right);
+                    P += Right * (bBack ? FMath::Max(Setback, Shift) : Shift);
+                    Color = FMath::Lerp(RockColor(P, Wetness), Bed.Color(Wetness),
+                        Site::Ease(0.0, 0.36, Fraction));
+                }
+                Rock.Vertex(P, Color, FVector2D(T * 7, BedUV / 5.0));
                 if (I == 0 || J == 0) continue;
                 const int32 K = Offset + I * Across + J;
-                const FVector Facing = J >= 6 ? -Right : FVector::UpVector;
+                const FVector Facing = (bRefine && Column <= FirstContact) || Column >= 6 ? -Right : FVector::UpVector;
                 Rock.Quad(K - Across - 1, K - Across, K, K - 1, Facing);
             }
             const FVector Rail = Center + Right * 56.0 + FVector::UpVector * 130.0;
@@ -293,33 +384,37 @@ namespace
 
     void BuildGorge(FMesh& Rock)
     {
-        const FVector BridgeCenter = ToUnrealVector(Site::BridgeDeck(0.5));
-        const FVector Across = (ToUnrealVector(Site::BridgeFar) - ToUnrealVector(Site::BridgeNear)).GetSafeNormal2D();
-        const FVector Down = ToUnrealVector(Site::GorgeFlow);
-        // The real narrow slot exposes book-like stacks of eroded plates either side of the water.
-        constexpr int32 Stations = 92, Layers = 39;
+        constexpr int32 Stations = 132, Levels = 156, ShoulderSteps = 6;
+        constexpr int32 Columns = Levels + ShoulderSteps + 1;
         for (double Bank : {-1., 1.})
         {
             const int32 Offset = Rock.Vertices.Num();
             for (int32 I = 0; I <= Stations; ++I)
             {
                 const double Run = Site::Mix(-536.0, 1080.0, static_cast<double>(I) / Stations);
-                const double Widen = Site::Ease(210, 1010, Run) * 235.0;
                 const double Bottom = Site::Mix(2080.0, 1230.0, Site::Ease(-25, 1050, Run));
-                const double Top = Site::Mix(BridgeCenter.Z - 16.0, 3055.0, Site::Ease(22, 408, FMath::Abs(Run)));
-                for (int32 J = 0; J <= Layers; ++J)
+                const double Crest = Site::Ease(83, 417, FMath::Abs(Run));
+                const double Top = Site::Mix(SlotOrigin.Z - 41.0, 3055.0, Crest)
+                    + Site::Mix(12.0, 71.0, Crest) * Site::Noise(Run / 140, Bank * 9.4);
+                const double CrestRoll = 22.0 * Site::Ease(115, 245, FMath::Abs(Run));
+                const double TopWidth = SlotHalfWidth(Run, Top, Bank, SlotFlysch(Run, Top, Bank)) + CrestRoll;
+                for (int32 J = 0; J < Columns; ++J)
                 {
-                    const double T = static_cast<double>(J) / Layers;
-                    const double Z = Site::Mix(Bottom - 72, Top + 54.0 * Site::Noise(Run / 272, Bank * 9.4), T);
-                    const double Folding = Site::Bedding(Run * 1.3 + Bank * 270, Z);
-                    const double Shoulder = Widen + 22 * Site::Noise(Run / 203, Z / 228 + Bank * 3.7)
-                        + 19 * FMath::Sin(Folding / 13.5) + 7.5 * FMath::Sin(Folding / 6.6);
-                    FVector P = BridgeCenter + Down * Run + Across * Bank * (Site::BridgeLength * 0.5 + 14 + Shoulder);
+                    const double T = FMath::Min(J / static_cast<double>(Levels), 1.0);
+                    const double Shoulder = FMath::Max(0.0, (J - Levels) / static_cast<double>(ShoulderSteps));
+                    const double Z = Site::Mix(Bottom - 72, Top, T)
+                        + Shoulder * (Site::Mix(8.0, 36.0, Crest) + 19 * Site::Noise(Run / 79, Bank * 4.7));
+                    const FFlysch Bed = SlotFlysch(Run, Z, Bank);
+                    const double Width = J <= Levels ? SlotHalfWidth(Run, Z, Bank, Bed) + CrestRoll * Site::Ease(0.89, 1.0, T)
+                        : TopWidth + Shoulder * (Site::Mix(46.0, 68.0, Crest) + 18 * Site::Noise(Run / 127, Bank * 6.6));
+                    FVector P = SlotOrigin + SlotDownstream * Run + SlotAcross * (Bank * Width);
                     P.Z = Z;
-                    Rock.Vertex(P, RockColor(P, 0.82 - T * 0.52), FVector2D(Run / 140, Z / 145));
+                    const double Damp = 0.77 - 0.54 * T + 0.12 * Site::Noise(Run / 162, Z / 281 + Bank * 2.1);
+                    Rock.Vertex(P, Bed.Color(Damp), FVector2D(Run / 140, Z / 145));
                     if (I == 0 || J == 0) continue;
-                    const int32 K = Offset + I * (Layers + 1) + J;
-                    Rock.Quad(K - Layers - 2, K - Layers - 1, K, K - 1, Across * -Bank);
+                    const int32 K = Offset + I * Columns + J;
+                    Rock.Quad(K - Columns - 1, K - Columns, K, K - 1,
+                        J <= Levels ? SlotAcross * -Bank : FVector::UpVector);
                 }
             }
         }
@@ -338,12 +433,14 @@ namespace
         const FloorCurve Curve = bFar ? ExitCenter : WindowCenter;
         constexpr int32 Rows = BridgeBankRows, Columns = BridgeBankColumns;
         const int32 Base = Rock.Vertices.Num();
+        const double Bank = bFar ? 1.0 : -1.0;
         for (int32 Row = 0; Row <= Rows; ++Row)
         {
             for (int32 Col = 0; Col <= Columns; ++Col)
             {
                 const FVector P = ToUnrealVector(BridgeBankSurface(bFar, Row, Col));
-                Rock.Vertex(P, RockColor(P, 0.32), FVector2D(P.X / 150, P.Y / 150));
+                const double Run = FVector::DotProduct(P - SlotOrigin, SlotDownstream);
+                Rock.Vertex(P, SlotFlysch(Run, P.Z, Bank).Color(0.32), FVector2D(P.X / 150, P.Y / 150));
                 if (Row == 0 || Col == 0) continue;
                 const int32 K = Base + Row * (Columns + 1) + Col;
                 Rock.Quad(K - Columns - 2, K - Columns - 1, K, K - 1, FVector::UpVector);
@@ -357,7 +454,8 @@ namespace
         for (int32 Row = Rows - 1; Row > 0; --Row) Rim.Add(Base + Row * (Columns + 1));
 
         const FVector Middle = ToUnrealVector(Curve(bFar ? 0.15 : 0.90));
-        const double Layers[] = {21, 41, 64, 94, 126, 167, 213, 270, 335, 429, 550};
+        const double Layers[] = {7, 17, 29, 44, 60, 75, 91, 109, 127, 144, 164, 184, 206,
+            229, 254, 282, 313, 351, 393, 441, 495, 550};
         const TArray<int32> SurfaceRim = Rim;
         TArray<int32> Below;
         Below.Reserve(Rim.Num());
@@ -368,15 +466,25 @@ namespace
             {
                 const FVector RimPoint = Rock.Vertices[SurfaceRim[I]];
                 const FVector Out = (RimPoint - Middle).GetSafeNormal2D();
-                const double Fracture = Site::Noise((RimPoint.X + RimPoint.Y) / 99, Drop / 31 + (bFar ? 11 : 19));
-                const FVector P = RimPoint + Out * (6 + 13.5 * Fracture + 0.050 * Drop)
-                    - FVector::UpVector * (Drop + 7.0 * Fracture);
-                Below.Add(Rock.Vertex(P, RockColor(P, Ease(10, 290, Drop) * 0.5 + 0.17), FVector2D(I * 0.17, P.Z / 110)));
+                const double Run = FVector::DotProduct(RimPoint - SlotOrigin, SlotDownstream);
+                const double Z = RimPoint.Z - Drop;
+                const FFlysch Bed = SlotFlysch(Run, Z, Bank);
+                const double Fracture = 7 * Noise(Run / 61, Z / 57 + Bank * 5.1) + 0.64 * Bed.Projection - 10;
+                const FVector Face = RimPoint - FVector::UpVector * Drop + Out * (Fracture * Ease(4, 54, Drop));
+                const double Across = FVector::DotProduct(Face - SlotOrigin, SlotAcross) * Bank;
+                // Ease the deep skirt into solid rock independently of the shallower bed relief.
+                const double BehindWall = BridgeLength * 0.5 + 88 + 235 * Ease(210, 1010, Run);
+                const double Buried = FMath::Max(0.0, BehindWall - Across) * 0.80 * Ease(36, 300, Drop);
+                const FVector P = Face + SlotAcross * (Bank * Buried);
+                Below.Add(Rock.Vertex(P, Bed.Color(Site::Mix(0.32, 0.64, Ease(10, 290, Drop))),
+                    FVector2D(I * 0.17, P.Z / 110)));
             }
             for (int32 I = 0; I < Rim.Num(); ++I)
             {
                 const int32 Next = (I + 1) % Rim.Num();
-                Rock.Quad(Rim[I], Rim[Next], Below[Next], Below[I], (Rock.Vertices[Rim[I]] - Middle).GetSafeNormal2D());
+                const FVector Edge = Rock.Vertices[SurfaceRim[Next]] - Rock.Vertices[SurfaceRim[I]];
+                const FVector Facing = FVector::CrossProduct(Edge, FVector::UpVector) * Bank;
+                Rock.Quad(Rim[I], Rim[Next], Below[Next], Below[I], Facing);
             }
             Swap(Rim, Below);
         }

@@ -1579,7 +1579,7 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
                 {
                     FSurveySample Sample;
                     return Survey.AtSection(X, Y, Sample) ? Sample.Position.Z : -TNumericLimits<double>::Max();
-                });
+                }, WetMaterials);
         }
         if (SceneCourseIndex == FerrataCourses::Pandillo)
         {

@@ -6,6 +6,8 @@ The hanging valley exposes folded Eocene turbidites. The Geopark distinguishes t
 
 A first-hand photo sequence shows the gorge bridge’s narrow lower foot cable and separate high lines. The tunnel and bridge photographs give the game distinct changes in exposure, footing and rock shape. The waterfall volumes use both visible drops and intermediate water. Their paths and installed hardware dimensions are authored from the site references. [2026 first-hand sequence, tunnel and bridge waypoints](https://es.wikiloc.com/rutas-via-ferrata/via-ferrata-del-sorrosal-broto-agua-roca-y-verticalidad-a-las-puertas-de-ordesa-283215114) · [Geopark waterfall and seasonal flow, pp. 16–18](https://www.geoparquepirineos.com/descargas/8_viu_2025.pdf)
 
+The Geopark photographs show a narrow stream in late summer, wider white water after rain, and an opaque spray plume during exceptional flow. The game uses the first two states to guide its calm and wet attempts. The water leaves the same modeled lips, then spreads and aerates as it drops. Rain broadens both falls and the spray below them, and keeps foam visible farther from the impact in each pool. The fall paths are authored for the game's gorge and georeferenced pool positions. [Geopark Geo-Route 8, figures 8–10](https://www.geoparquepirineos.com/descargas/8_viu_2025.pdf)
+
 ## Game layout
 
 The georeferenced game section covers 96.97 m with 31.30 m of rise in 149 moves. It begins on the upper approach, below the larger ladder sequence, and ends after the gorge crossing. The cliff fits against the IGN terrain around the mapped landmarks. Exact rungs, ledges and cave dimensions are authored at climbing scale. [Course layout and placement code](../Source/ViaFerrata/Public/FerrataSorrosalLayout.h)

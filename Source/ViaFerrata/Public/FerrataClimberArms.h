@@ -6,6 +6,8 @@
 
 class UProceduralMeshComponent;
 class AFerrataEnvironment;
+class AFerrataScannedCliff;
+struct FFerrataHardwarePlacement;
 struct FFerrataRopeObstacle;
 
 struct FFerrataThumbGate
@@ -45,6 +47,16 @@ struct FFerrataThumbDiagnostic
     double BaseToTargetCm = 0, ChainLengthCm = 0;
 };
 
+struct FFerrataFootContact
+{
+    FVector Sole = FVector::ZeroVector;
+    FVector Support = FVector::ZeroVector;
+    int32 SupportRow = INDEX_NONE;
+    bool bPlanted = false;
+    bool bRock = false;
+    double RockClearanceCm = 0.0;
+};
+
 struct FFerrataGloveBindMesh
 {
     struct FInfluence
@@ -68,6 +80,10 @@ class VIAFERRATA_API UFerrataClimberArms : public UPoseableMeshComponent
 public:
     UFerrataClimberArms();
     bool InitializeArms(AFerrataEnvironment* Environment);
+    void ConfigureCamalenoFooting(const TArray<FVector>& StanceHarnessCenters, const FFerrataHardwarePlacement& Placement,
+                                  AFerrataScannedCliff* Cliff);
+    void ResetCamalenoFooting();
+    bool ReadFootContacts(FFerrataFootContact (&Contacts)[2]) const;
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     bool ReadArmJoints(FVector (&Joints)[2][3]) const;
@@ -84,12 +100,14 @@ public:
                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
                     const FVector& HarnessCenter, const FQuat& BodyFacing,
-                    const FFerrataHandTransition& Transition, float LeftWireGrip = 0, float RightWireGrip = 0);
+                    const FFerrataHandTransition& Transition, float LeftWireGrip, float RightWireGrip,
+                    int32 ClimbRow, float DeltaSeconds);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
     bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, TArray<FVector>* WorldVertices = nullptr);
     bool ReadGloveBindMesh(int32 Side, FFerrataGloveBindMesh& Mesh) const;
 private:
+    static constexpr double WaistBehindHarnessCm = 15.0;
     struct FSkinInfluence { int32 Bone; FVector BoneLocalPosition; double Weight; };
     struct FClothesVertex
     {
@@ -102,6 +120,7 @@ private:
     {
         TArray<FClothesVertex> Reference;
         TArray<FVector2D> UV;
+        bool bBoots = false;
     };
     struct FSleeveOpening
     {
@@ -121,11 +140,72 @@ private:
     bool bLegPoseReady = false;
     bool bLastPoseHanging = false;
     bool bClothesPosed = false;
+    struct FBootPlant
+    {
+        FVector Point = FVector::ZeroVector;
+        FQuat Rotation = FQuat::Identity;
+        FVector BindPoint = FVector::ZeroVector;
+        int32 Row = INDEX_NONE;
+        bool bRock = false;
+
+        bool IsValid() const { return Row != INDEX_NONE; }
+    };
+    struct FFootStance
+    {
+        FBootPlant Boots[2];
+        bool bResolved = false;
+    };
+    struct FLegRig
+    {
+        FVector Hip;
+        FVector Knee;
+        FVector Ankle;
+        FVector Sole = FVector::ZeroVector;
+        TArray<FVector> BootProbes;
+        TArray<FVector> TrouserProbes;
+    };
+    struct FArticulatedLeg
+    {
+        FTransform Thigh;
+        FTransform Shin;
+        FTransform Boot;
+        FVector Sole = FVector::ZeroVector;
+    };
+    struct FFootStep
+    {
+        FBootPlant Start;
+        FBootPlant Goal;
+        FBootPlant Current;
+        FArticulatedLeg Leg;
+        double Blend = 0.0;
+        double KneeDegrees = 32.0;
+        double Delay = 0.0;
+    };
+    TWeakObjectPtr<AFerrataScannedCliff> FootingCliff;
+    TArray<FVector> FootingWaists;
+    TArray<FFootStance> FootingStances;
+    TArray<FFootStance> SteelFootings;
+    FLegRig LegRigs[2];
+    FFootStep FootSteps[2];
+    FFerrataFootContact FootContacts[2];
+    int32 FootingRow = INDEX_NONE;
+    int32 NextLeadingFoot = 0;
+    double FootStepTime = 0.0;
+    double PelvisShiftY = 0.0;
     void InitializeClothes();
     void SampleSleeveOpenings();
     void CacheLegProbes();
+    void CacheLegRigs();
+    void LoadCamalenoRockFooting();
     FLegPose ResolveLegPose(const FVector& Waist, bool bHanging);
-    void PoseClothes(const FVector& HarnessCenter, bool bHanging);
+    void PoseClothes(const FVector& HarnessCenter, bool bHanging, int32 ClimbRow, float DeltaSeconds);
+    void ResolveFootingStance(int32 Row);
+    void UpdateFooting(const FVector& Waist, const FQuat& Facing, int32 Row, double DeltaSeconds);
+    FArticulatedLeg SolveLeg(int32 Side, const FVector& HipShift, const FVector& Sole, const FVector& BindPoint,
+                             const FQuat& BootRotation, double KneeDegrees) const;
+    FVector SkinLegPoint(const FVector& Point, bool bBoot, const FArticulatedLeg& Leg, FQuat& Rotation) const;
+    double BootRockClearance(int32 Side, const FTransform& BootToWorld) const;
+    double TrouserRockClearance(int32 Side, const FArticulatedLeg& Leg, const FTransform& WaistToWorld) const;
     void ReadSleeveRim(int32 Side, TArray<FVector>& WorldRim) const;
     void PoseSleeveConnection(int32 Side, const FVector& Socket);
 

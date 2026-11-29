@@ -3,6 +3,7 @@
 
 #include "Components/LocalFogVolumeComponent.h"
 #include "GameFramework/Actor.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "ProceduralMeshComponent.h"
 
@@ -14,18 +15,20 @@ namespace
     struct FWaterMesh
     {
         TArray<FVector> Positions, Normals;
-        TArray<FVector2D> UV, Detail;
+        TArray<FVector2D> UV, Detail, FlowOffset;
         TArray<FLinearColor> Colors;
         TArray<FProcMeshTangent> Tangents;
         TArray<int32> Triangles;
 
         void Vertex(const FVector& Position, const FVector& Normal, const FVector& Tangent,
-                    const FVector2D& Texcoord, const FVector2D& Secondary, const FLinearColor& Color)
+                    const FVector2D& Texcoord, const FVector2D& Secondary, const FLinearColor& Color,
+                    const FVector2D& Offset = FVector2D::ZeroVector)
         {
             Positions.Add(Position);
             Normals.Add(Normal);
             UV.Add(Texcoord);
             Detail.Add(Secondary);
+            FlowOffset.Add(Offset);
             Colors.Add(Color);
             Tangents.Emplace(Tangent, true);
         }
@@ -43,7 +46,7 @@ namespace
             Mesh->SetCastShadow(bShadow);
             Mesh->SetBoundsScale(BoundsScale);
             Mesh->SetMaterial(0, &Material);
-            Mesh->CreateMeshSection_LinearColor(0, Positions, Triangles, Normals, UV, Detail, {}, {}, Colors, Tangents, false);
+            Mesh->CreateMeshSection_LinearColor(0, Positions, Triangles, Normals, UV, Detail, FlowOffset, {}, Colors, Tangents, false);
             Owner.AddInstanceComponent(Mesh);
             Mesh->RegisterComponent();
         }
@@ -92,18 +95,21 @@ namespace
             const double Fall = Drop.Lip.Z - Center.Z;
             const double HeightFraction = Fall / Height;
             const double Spread = Drop.HalfWidthAt(Fraction);
-            const double Depth = Spread * FMath::Lerp(0.24, 0.48, FMath::SmoothStep(0.06, 0.76, HeightFraction));
-            const double Bend = 0.14 * FMath::Sin(Fraction * 10.0);
             const double Disruption = FMath::SmoothStep(0.04, 0.28, HeightFraction);
+            const double Depth = Spread * FMath::Lerp(0.18, 0.47, FMath::SmoothStep(0.12, 0.88, HeightFraction));
+            const double Bend = 0.10 * FMath::Sin(Fraction * 11.0) + 0.065 * FMath::Sin(Fraction * 23.0 + 0.6);
+            const double DriftAcross = Spread * Disruption * (0.047 * FMath::Sin(12.2 * Fraction)
+                + 0.033 * FMath::Sin(27.2 * Fraction + 0.4));
             for (int32 Column = 0; Column <= Columns; ++Column)
             {
                 const double U = static_cast<double>(Column) / Columns;
                 const double Turn = U * UE_DOUBLE_TWO_PI + Bend;
-                const double Churn = 0.99 + Disruption * (0.073 * FMath::Sin(3.0 * Turn + 4.0 * Fraction)
-                    + 0.042 * FMath::Sin(7.0 * Turn - 12.0 * Fraction));
-                const FVector Point = Center + Across * (FMath::Sin(Turn) * Spread * Churn)
-                    + Outward * (Depth * (1.02 + FMath::Cos(Turn) * Churn));
-                Mesh.Vertex(Point, Outward, Across, FVector2D(U, Seconds), FVector2D(HeightFraction, Fall * 0.01), FLinearColor::White);
+                const double Churn = 1.0 + Disruption * (0.084 * FMath::Sin(3.0 * Turn + 4.0 * Fraction)
+                    + 0.039 * FMath::Sin(7.0 * Turn - 12.0 * Fraction) + 0.018 * FMath::Sin(11.0 * Turn + 19.0 * Fraction));
+                const FVector Offset = Across * (FMath::Sin(Turn) * Spread * Churn + DriftAcross)
+                    + Outward * (Depth * (1.13 + FMath::Cos(Turn) * Churn));
+                Mesh.Vertex(Center + Offset, Outward, Across, FVector2D(U, Seconds), FVector2D(HeightFraction, Fall * 0.01),
+                    FLinearColor::White, FVector2D(Offset.X, Offset.Y));
                 if (Row < Rows && Column < Columns)
                 {
                     const int32 A = Row * (Columns + 1) + Column;
@@ -288,8 +294,8 @@ namespace
         FWaterMesh Mesh;
         FRandomStream Random(Seed);
         const FVector Outward = Horizontal(Drop.Impact - Drop.Lip).GetSafeNormal(SMALL_NUMBER, -FVector::ForwardVector);
-        constexpr int32 ImpactCards = 38;
-        for (int32 Index = 0; Index < ImpactCards + 25; ++Index)
+        constexpr int32 ImpactCards = 51;
+        for (int32 Index = 0; Index < ImpactCards + 34; ++Index)
         {
             const bool bImpact = Index < ImpactCards;
             const FVector Heading = Outward.RotateAngleAxis(Random.FRandRange(-78.0f, 78.0f), FVector::UpVector);
@@ -298,7 +304,7 @@ namespace
             const FVector Centroid = bImpact ? Drop.Impact + Heading * (Drop.MistRadiusCm * Random.FRandRange(0.06f, 0.62f))
                 + FVector::UpVector * Random.FRandRange(35.0f, 120.0f)
                 : Drop.CenterAt(Fraction) + Heading * (Drop.HalfWidthAt(Fraction) * Random.FRandRange(0.62f, 1.30f));
-            const double Size = Drop.MistRadiusCm * Random.FRandRange(0.10f, bImpact ? 0.42f : 0.25f);
+            const double Size = Drop.MistRadiusCm * Random.FRandRange(0.10f, bImpact ? 0.46f : 0.23f);
             const double Speed = Random.FRandRange(0.72f, 1.32f);
             const double DriftDistance = Drop.MistRadiusCm * (bImpact ? 0.62 : 0.22);
             const FVector2D Drift(Heading.X * DriftDistance, Heading.Y * DriftDistance);
@@ -384,27 +390,34 @@ FSorrosalWaterLayout FerrataSorrosalWater::MakeLayout()
     return Layout;
 }
 
-bool FerrataSorrosalWater::Build(AActor& Owner, const FSorrosalWaterLayout& Layout, TFunctionRef<double(double, double)> SampleGroundZ)
+bool FerrataSorrosalWater::Build(AActor& Owner, const FSorrosalWaterLayout& Layout,
+    TFunctionRef<double(double, double)> SampleGroundZ, TArray<TObjectPtr<UMaterialInstanceDynamic>>& WetMaterials)
 {
     if (!Owner.GetRootComponent() || !IsValidDrop(Layout.Upper) || !IsValidDrop(Layout.Lower)
         || !IsValidPool(Layout.ShelfPool) || !IsValidPool(Layout.BasePool))
         return false;
-    auto* FallMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalFall.M_SorrosalFall"));
-    auto* PoolMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalWaterSurface.M_SorrosalWaterSurface"));
-    auto* SprayMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalSpray.M_SorrosalSpray"));
+    auto* Fall = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalFall.M_SorrosalFall"));
+    auto* Pool = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalWaterSurface.M_SorrosalWaterSurface"));
+    auto* Spray = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalSpray.M_SorrosalSpray"));
     auto* Flysch = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Sorrosal/Materials/M_SorrosalFlysch.M_SorrosalFlysch"));
-    if (!FallMaterial || !PoolMaterial || !SprayMaterial || !Flysch)
+    if (!Fall || !Pool || !Spray || !Flysch)
     {
         UE_LOG(LogTemp, Error, TEXT("Sorrosal water materials are missing. Run project.py prepare."));
         return false;
     }
 
+    auto* FallMaterial = UMaterialInstanceDynamic::Create(Fall, &Owner);
+    auto* PoolMaterial = UMaterialInstanceDynamic::Create(Pool, &Owner);
+    auto* SprayMaterial = UMaterialInstanceDynamic::Create(Spray, &Owner);
+    auto* RimMaterial = UMaterialInstanceDynamic::Create(Flysch, &Owner);
+    for (UMaterialInstanceDynamic* Material : {FallMaterial, PoolMaterial, SprayMaterial, RimMaterial}) WetMaterials.Add(Material);
+
     const auto Upper = MakeSheet(Layout.Upper);
     const auto Lower = MakeSheet(Layout.Lower);
-    Upper.Attach(Owner, TEXT("SorrosalUpperFall"), *FallMaterial);
-    Lower.Attach(Owner, TEXT("SorrosalLowerFall"), *FallMaterial);
-    MakePoolRim(Layout.ShelfPool, Layout.Channels, SampleGroundZ).Attach(Owner, TEXT("SorrosalShelfPoolRim"), *Flysch, 1.0f, true);
-    MakePoolRim(Layout.BasePool, Layout.Channels, SampleGroundZ).Attach(Owner, TEXT("SorrosalBasePoolRim"), *Flysch, 1.0f, true);
+    Upper.Attach(Owner, TEXT("SorrosalUpperFall"), *FallMaterial, 1.23f);
+    Lower.Attach(Owner, TEXT("SorrosalLowerFall"), *FallMaterial, 1.23f);
+    MakePoolRim(Layout.ShelfPool, Layout.Channels, SampleGroundZ).Attach(Owner, TEXT("SorrosalShelfPoolRim"), *RimMaterial, 1.0f, true);
+    MakePoolRim(Layout.BasePool, Layout.Channels, SampleGroundZ).Attach(Owner, TEXT("SorrosalBasePoolRim"), *RimMaterial, 1.0f, true);
     MakePool(Layout.ShelfPool, Layout.Upper.Impact).Attach(Owner, TEXT("SorrosalShelfPool"), *PoolMaterial);
     MakePool(Layout.BasePool, Layout.Lower.Impact).Attach(Owner, TEXT("SorrosalBasePool"), *PoolMaterial);
     const auto Channel = MakeChannels(Layout.Channels);
