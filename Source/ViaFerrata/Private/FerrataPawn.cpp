@@ -1323,7 +1323,10 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReachSeconds, Action.Time);
         ClipVisualPhase[Hand] = 1;
         ClipGripBlend[Hand] = Blend;
-        HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0), Blend, Blend,
+        // Finish the approach arc as the fingers cup the spine, while the clip is still free to move.
+        const double SeatBlend = FMath::SmoothStep(0.92f, 1.f, Blend);
+        HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0) * (1.0 - SeatBlend),
+            FMath::Lerp(static_cast<double>(Blend), 1.0, SeatBlend), Blend,
             BodyFacing.GetForwardVector(), Environment);
         if (Action.Time >= ReachSeconds)
         {

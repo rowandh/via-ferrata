@@ -88,12 +88,17 @@ void AppendClearanceTube(TArray<FClearanceTube>& Tubes, TArrayView<const FVector
         Tubes.Add({Centers[Index-1], Centers[Index], Radius});
 }
 
-TArray<TSharedPtr<FJsonValue>> NearbyClipSpaceTubes(const TArray<FClearanceTube>& Tubes, const FTransform& Clip)
+TArray<TSharedPtr<FJsonValue>> NearbyClipSpaceTubes(const TArray<FClearanceTube>& Tubes, const FTransform& Clip,
+                                                    const FVector* HandTarget = nullptr)
 {
     TArray<TSharedPtr<FJsonValue>> Result;
     for (const FClearanceTube& Tube : Tubes)
     {
-        if (FMath::PointDistToSegment(Clip.GetLocation(), Tube.Start, Tube.End) > 18.0) continue;
+        const bool bNearClip = FMath::PointDistToSegmentSquared(Clip.GetLocation(), Tube.Start, Tube.End) <= FMath::Square(18.0);
+        // The reach starts beyond the clip neighborhood. Include the runtime hand-target search in pose exports.
+        const bool bNearHand = HandTarget
+            && FMath::PointDistToSegmentSquared(*HandTarget, Tube.Start, Tube.End) <= FMath::Square(24.0);
+        if (!bNearClip && !bNearHand) continue;
         const FVector A = Clip.InverseTransformPosition(Tube.Start);
         const FVector B = Clip.InverseTransformPosition(Tube.End);
         TArray<TSharedPtr<FJsonValue>> Segment;
@@ -1420,10 +1425,13 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
             Sample->SetNumberField(TEXT("handTargetClearanceFromCliffCm"), FaceX - HandTarget.X);
         if (Pawn->ScannedCliff && Pawn->ScannedCliff->SampleRockX(Knuckle.Y, Knuckle.Z, FaceX))
             Sample->SetNumberField(TEXT("middleKnuckleClearanceFromCliffCm"), FaceX - Knuckle.X);
-        Sample->SetArrayField(TEXT("nearbyWireInClipSpace"), NearbyClipSpaceTubes(Wire, Clip));
-        Sample->SetArrayField(TEXT("nearbyLanyardsInClipSpace"), NearbyClipSpaceTubes(Lanyards, Clip));
-        Sample->SetArrayField(TEXT("nearbyOtherClipBodyInClipSpace"), NearbyClipSpaceTubes(ClipBodies[1 - ClipProbeIndex], Clip));
-        Sample->SetArrayField(TEXT("nearbyOtherClipGateInClipSpace"), NearbyClipSpaceTubes(ClipGates[1 - ClipProbeIndex], Clip));
+        const FVector* ExportHandTarget = bExportPose ? &HandTarget : nullptr;
+        Sample->SetArrayField(TEXT("nearbyWireInClipSpace"), NearbyClipSpaceTubes(Wire, Clip, ExportHandTarget));
+        Sample->SetArrayField(TEXT("nearbyLanyardsInClipSpace"), NearbyClipSpaceTubes(Lanyards, Clip, ExportHandTarget));
+        Sample->SetArrayField(TEXT("nearbyOtherClipBodyInClipSpace"),
+            NearbyClipSpaceTubes(ClipBodies[1 - ClipProbeIndex], Clip, ExportHandTarget));
+        Sample->SetArrayField(TEXT("nearbyOtherClipGateInClipSpace"),
+            NearbyClipSpaceTubes(ClipGates[1 - ClipProbeIndex], Clip, ExportHandTarget));
     }
     TArray<TSharedPtr<FJsonValue>> Gloves;
     for (int32 Side = 0; Side < 2; ++Side)

@@ -742,8 +742,8 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
 {
     using namespace UE::Geometry;
 
-    // Leave the planted and fully seated poses fixed.
-    const double MaximumOffset = 2.0 * FMath::SmoothStep(0.025, 0.45, Transfer)
+    // Give the hand room to clear the tethers early in the reach, with fixed endpoints.
+    const double MaximumOffset = 2.0 * FMath::SmoothStep(0.025, 0.30, Transfer)
         * (1.0 - FMath::SmoothStep(0.97, 1.0, Transfer));
     constexpr double AirGap = 0.16;
     constexpr double MaxCorrectionSpeed = 100.0;
