@@ -742,11 +742,14 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
 {
     using namespace UE::Geometry;
 
-    // Give the hand room to clear the tethers early in the reach, with fixed endpoints.
+    // The wrist and thumb base pass the hanging tethers on the way to a free clip.
+    const double PickupWeight = Transition.bPickingUpFreeClip
+        ? FMath::SmoothStep(0.035, 0.12, Transfer) * (1.0 - FMath::SmoothStep(0.39, 0.58, Transfer))
+        : 0.0;
     const double MaximumOffset = 2.0 * FMath::SmoothStep(0.025, 0.30, Transfer)
-        * (1.0 - FMath::SmoothStep(0.97, 1.0, Transfer));
+        * (1.0 - FMath::SmoothStep(0.97, 1.0, Transfer)) + 1.2 * PickupWeight;
     constexpr double AirGap = 0.16;
-    constexpr double MaxCorrectionSpeed = 100.0;
+    const double MaxCorrectionSpeed = 100.0 + 40.0 * PickupWeight;
     TArray<FVector> Skin;
     if (MaximumOffset <= KINDA_SMALL_NUMBER || !SkinGloveSurface(Side, Skin, true))
         return FVector::ZeroVector;
@@ -786,7 +789,8 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
     {
         const FVector Start = ToLocal.RotateVector(Obstacle.Start - Target);
         const FVector End = ToLocal.RotateVector(Obstacle.End - Target);
-        const double Radius = Obstacle.Radius + AirGap;
+        const double TetherClearance = Obstacle.Kind == FFerrataHandObstacle::EKind::Lanyard ? PickupWeight : 0.0;
+        const double Radius = Obstacle.Radius + AirGap + TetherClearance;
         const FBox Bounds(Start.ComponentMin(End) - FVector(Radius), Start.ComponentMax(End) + FVector(Radius));
         const FBox ReachableBounds = Bounds.ExpandBy(MaximumOffset);
         if (!ReachableBounds.Intersect(GloveBounds)) continue;
@@ -859,16 +863,28 @@ FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVecto
         return true;
     };
     Try(Previous);
+    FVector Axes[] = {FVector::ForwardVector, FVector::RightVector, FVector::UpVector, FVector::ZeroVector};
+    int32 AxisCount = UE_ARRAY_COUNT(Axes) - 1;
+    if (PickupWeight > UE_DOUBLE_KINDA_SMALL_NUMBER)
+    {
+        // A deep tether contact can leave the score flat along any single axis.
+        const FVector ElbowSide(0.0, Side == 0 ? -1.0 : 1.0, 1.0);
+        const FVector Diagonal = ToLocal.RotateVector(GetComponentQuat().RotateVector(ElbowSide.GetSafeNormal()));
+        Axes[AxisCount++] = Diagonal;
+        const FVector DiagonalStep = Diagonal * FMath::Min(MaximumOffset, MaximumStep);
+        Try(Previous + DiagonalStep);
+        Try(Previous - DiagonalStep);
+    }
     for (double Step : {1.25, 0.625, 0.3125})
     {
         for (int32 Pass = 0; Pass < 2; ++Pass)
         {
             const FVector Start = Correction;
             bool bImproved = false;
-            for (const FVector& Axis : {FVector::ForwardVector, FVector::RightVector, FVector::UpVector})
+            for (int32 Index = 0; Index < AxisCount; ++Index)
             {
-                bImproved |= Try(Start - Axis * Step);
-                bImproved |= Try(Start + Axis * Step);
+                bImproved |= Try(Start - Axes[Index] * Step);
+                bImproved |= Try(Start + Axes[Index] * Step);
             }
             if (!bImproved) break;
         }

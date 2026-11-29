@@ -153,10 +153,11 @@ FVector ClipHandArc(const FTransform& Clip, int32 Side, double SpineClearance)
 }
 
 FVector FollowClipHandArc(const FVector& From, const FVector& To, const FVector& Arc, double Blend, double ArcBlend,
-                          const FVector& IntoWall, const AFerrataEnvironment* Environment)
+                          const FVector& IntoWall, const AFerrataEnvironment* Environment,
+                          const FVector& ExtraClearance = FVector::ZeroVector)
 {
     const double ArcWeight = FMath::Sin(UE_DOUBLE_PI * ArcBlend);
-    const FVector Offset = Arc * ArcWeight;
+    const FVector Offset = Arc * ArcWeight + ExtraClearance;
     const FVector Target = FMath::Lerp(From, To, Blend) + Offset;
     const double WallwardOffset = FVector::DotProduct(Offset, IntoWall);
     if (WallwardOffset <= UE_DOUBLE_KINDA_SMALL_NUMBER) return Target;
@@ -1325,9 +1326,14 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         ClipGripBlend[Hand] = Blend;
         // Finish the approach arc as the fingers cup the spine, while the clip is still free to move.
         const double SeatBlend = FMath::SmoothStep(0.92f, 1.f, Blend);
+        // Bring the cupped fingertips around the outside of the free clip's spine.
+        const double GuideWeight = Action.bAttaching
+            ? FMath::SmoothStep(0.82f, 0.928f, Blend) * (1.0 - FMath::SmoothStep(0.944f, 0.996f, Blend))
+            : 0.0;
+        const FVector PickupClearance = Pose.TransformVectorNoScale(FVector(Hand == 0 ? -2.0 : 2.0, -2.5, -0.7)) * GuideWeight;
         HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0) * (1.0 - SeatBlend),
             FMath::Lerp(static_cast<double>(Blend), 1.0, SeatBlend), Blend,
-            BodyFacing.GetForwardVector(), Environment);
+            BodyFacing.GetForwardVector(), Environment, PickupClearance);
         if (Action.Time >= ReachSeconds)
         {
             // Pick one point on the wire when the glove takes control. The
@@ -1554,6 +1560,7 @@ void AFerrataPawn::UpdateGear(float Dt)
         using EKind = FFerrataHandObstacle::EKind;
         Transition.Side = ReachingHand;
         Transition.DeltaSeconds = PoseDt;
+        Transition.bPickingUpFreeClip = ClipVisualPhase[ReachingHand] == 1 && ClipTransfer.bAttaching;
         const auto Append = [&](const FVector& A, const FVector& B, double Radius, EKind Kind) {
             if (FMath::PointDistToSegmentSquared(Targets[ReachingHand], A, B) <= FMath::Square(24.0))
                 Transition.Obstacles.Add({A, B, Radius, Kind});

@@ -28,6 +28,7 @@ struct FFerrataHandTransition
 {
     int32 Side = INDEX_NONE;
     double DeltaSeconds = 0;
+    bool bPickingUpFreeClip = false;
     TArray<FFerrataHandObstacle> Obstacles;
 };
 
