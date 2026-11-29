@@ -482,7 +482,8 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
     Screenshots.Add(File);
     FScreenshotRequest::RequestScreenshot(File, true, false);
     Record(FString(TEXT("screenshot_requested: ")) + Shot);
-    if (Pawn && bSceneryCompareRequested && Shot.StartsWith(TEXT("04_gear_")))
+    if (Pawn && bSceneryCompareRequested
+        && (Shot.StartsWith(TEXT("04_gear_")) || Shot.StartsWith(TEXT("04_valley_"))))
     {
         const FVector Eye = Pawn->Camera->GetComponentLocation();
         const FRotator Aim = Pawn->Camera->GetComponentRotation();
@@ -493,6 +494,7 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
         Entry->SetNumberField(TEXT("yawDegrees"), Aim.Yaw);
         Entry->SetNumberField(TEXT("pitchDegrees"), Aim.Pitch);
         Entry->SetNumberField(TEXT("fieldOfViewDegrees"), Pawn->Camera->FieldOfView);
+        Entry->SetBoolField(TEXT("playerVistaActive"), Pawn->bViewVista);
     }
     NextActionAt = Now + 1.1;
 }
@@ -4100,6 +4102,16 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (VistaCaptureStep == 1)
         {
+            const FRotator View = Pawn->Camera->GetComponentRotation();
+            const FRotator Vista = Pawn->VistaView();
+            if (!Pawn->bViewVista
+                || FMath::Abs(FRotator::NormalizeAxis(View.Yaw - Vista.Yaw)) > 1.0
+                || FMath::Abs(FRotator::NormalizeAxis(View.Pitch - Vista.Pitch)) > 1.0)
+            {
+                Capture(TEXT("04_valley_framing_failure"));
+                Finish(false, TEXT("The game camera left the selected valley view during the scenery comparison."));
+                return;
+            }
             if (bExposureReviewRequested && !bValleyGlanceCaptured)
             {
                 Capture(TEXT("04_valley_first_glance"));
@@ -4111,6 +4123,13 @@ void AFerrataPlaytest::DriveClimb()
                     TEXT("Valley comparison requires the generated terrain material."), [this](bool bCandidate) {
                     const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
                     return SetSceneryMaterialStrength(Terrain, TEXT("VistaPhotometricStrength"), bCandidate);
+                })) return;
+            if (CaptureSceneryComparison(FieldBoundaryStep, TEXT("04_valley_original_field_boundary"),
+                    TEXT("Valley comparison requires the fitted meadow boundary."), [this](bool bCandidate) {
+                    auto* Boundary = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoFieldBoundary"));
+                    if (!Boundary || Boundary->GetNumSections() == 0) return false;
+                    Boundary->SetVisibility(bCandidate);
+                    return true;
                 })) return;
             Capture(TEXT("04_valley_panorama"));
             VistaCaptureStep = 2;
@@ -4171,6 +4190,11 @@ void AFerrataPlaytest::DriveClimb()
                     if (!Canopy || Canopy->GetInstanceCount() == 0) return false;
                     Canopy->SetVisibility(bCandidate);
                     return true;
+                })) return;
+            if (CaptureSceneryComparison(RoadFinishStep, TEXT("04_meadow_previous_asphalt"),
+                    TEXT("Meadow comparison requires the prepared Camaleño asphalt."), [this](bool bCandidate) {
+                    const auto* Road = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoRoadSurface"));
+                    return SetSceneryMaterialStrength(Road, TEXT("CamalenoRoadFinish"), bCandidate);
                 })) return;
             if (GEngine)
             {

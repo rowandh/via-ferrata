@@ -1,0 +1,7 @@
+# Camaleño field boundary
+
+The 2023 PNOA near orthophoto shows a broken boundary across the pasture west of the paved bend. A line of angular light and dark patches runs from approximately `(−103.1, −90.0)` to `(−80.0, −78.55)` and turns back to `(−76.3, −87.35)`, in metres east and south of the Camaleño datum. The fitted centreline is 35.5 m long. The raster provides its position and alignment. The loose and standing limestone, surface finish and profile heights are authored interpretations. [Pinned orthophoto, georeferencing and credit](geography-near.json)
+
+The scene uses the existing free limestone scan. Its 67 stones have embedded bases and rise by at most 59.4 cm above the installed terrain. The Camaleño terrain supplies both the shape of the bank and the exact bearing height for each stone. The scene component `CamalenoFieldBoundary` is visual only. [Pinned terrain and credit](geography-mdt05.json)
+
+The Review 25 valley screenshot and its adjacent same-row camera receipt give a 78° horizontal field of view. Projecting the compiled mesh using that eye and the game's vista rotation placed 803 terrain- and canopy-clear pixels inside `(293, 642)–(490, 671)` on the original 1920 × 1080 frame. The visible parts were 111–136 m from the eye. The comparison uses the installed terrain triangles and a conservative crown envelope. Native comparison uses the same scene component with its visibility switched.

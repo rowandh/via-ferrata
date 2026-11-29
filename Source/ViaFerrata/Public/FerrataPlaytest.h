@@ -42,7 +42,9 @@ private:
     int32 ToeGroundStep = 0;
     int32 ToeReliefStep = 0;
     int32 ValleyToneStep = 0;
+    int32 FieldBoundaryStep = 0;
     int32 RoadDetailStep = 0;
+    int32 RoadFinishStep = 0;
     int32 BankCoverStep = 0;
     int32 ApproachCanopyStep = 0;
     int32 CanopyInspectStep = 0;

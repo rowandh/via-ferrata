@@ -3,6 +3,7 @@
 #include "FerrataCamalenoCanopy.h"
 #include "FerrataCamalenoCliffToe.h"
 #include "FerrataCamalenoDressing.h"
+#include "FerrataCamalenoFieldBoundary.h"
 #include "FerrataCamalenoRoad.h"
 #include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
@@ -1617,6 +1618,19 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
             const int32 Triangles = FerrataCamalenoRoad::Build(*Road, *TerrainSection, Width, Height);
             UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: Camaleno PNOA road surface built with %d triangles"), Triangles);
         }
+
+    if (UMaterialInterface* Limestone = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Penarruscos/Materials/M_PenarruscosLimestone.M_PenarruscosLimestone")))
+    {
+        const FTerrainSurvey Survey(Terrain, Width, Height, GeographyToSection);
+        const auto GroundHeight = [&Survey](double X, double Y, double& Z)
+        {
+            return Survey.HeightAtSection(X, Y, Z);
+        };
+        UProceduralMeshComponent* FieldBoundary = NewSurface(TEXT("CamalenoFieldBoundary"), Limestone);
+        const int32 Triangles = FerrataCamalenoFieldBoundary::Build(*FieldBoundary, GroundHeight);
+        UE_LOG(LogTemp, Display, TEXT("Camaleno field boundary: %d fitted display triangles"), Triangles);
+    }
 
     UMaterialInterface* GroundMaterial = Foreground ? Foreground : LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Materials/M_CamalenoStartingGround.M_CamalenoStartingGround"));
