@@ -80,10 +80,16 @@ void AFerrataHUD::Label(const FString& Text, float X, float Y, float Size, FLine
 
 void AFerrataHUD::ArcadeLabel(const FString& Text, float X, float Y, float Size, float MaxWidth, FLinearColor Color)
 {
-    static const TSharedPtr<const FCompositeFont> ArcadeFont = MakeShared<FCompositeFont>(
-        FName(TEXT("Regular")), FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Fonts/PressStart2P-Regular.ttf")),
-        EFontHinting::Monochrome, EFontLoadingPolicy::LazyLoad);
-    FSlateFontInfo Info(ArcadeFont, FMath::Max(10, FMath::RoundToInt(Size * UIScale * 0.75f)), FName(TEXT("Regular")));
+    if (!ArcadeFont)
+    {
+        // Canvas validates the UFont before drawing, even when Slate can measure a standalone composite font.
+        ArcadeFont = NewObject<UFont>(this, NAME_None, RF_Transient);
+        ArcadeFont->FontCacheType = EFontCacheType::Runtime;
+        ArcadeFont->GetMutableInternalCompositeFont() = FCompositeFont(
+            FName(TEXT("Regular")), FPaths::Combine(FPaths::ProjectContentDir(), TEXT("Fonts/PressStart2P-Regular.ttf")),
+            EFontHinting::Monochrome, EFontLoadingPolicy::LazyLoad);
+    }
+    FSlateFontInfo Info(ArcadeFont.Get(), FMath::Max(10, FMath::RoundToInt(Size * UIScale * 0.75f)), FName(TEXT("Regular")));
     const auto Measure = FSlateApplication::Get().GetRenderer()->GetFontMeasureService();
     while (Info.Size > 8 && Measure->Measure(Text, Info).X > MaxWidth * UIScale) Info.Size -= 1;
     FCanvasTextItem Item(FVector2D(FMath::RoundToFloat(Origin.X + X * UIScale), FMath::RoundToFloat(Origin.Y + Y * UIScale)), FText::FromString(Text), Info, Color);

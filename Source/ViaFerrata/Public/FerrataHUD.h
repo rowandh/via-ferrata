@@ -19,6 +19,8 @@ private:
     float UIScale = 1;
     FVector2D Origin = FVector2D::ZeroVector;
     UFont* Font = nullptr;
+    UPROPERTY(Transient)
+    TObjectPtr<UFont> ArcadeFont;
     void Box(float X, float Y, float W, float H, FLinearColor Color);
     void Line(float X1, float Y1, float X2, float Y2, FLinearColor Color, float Width = 1);
     void Label(const FString& Text, float X, float Y, float Size, FLinearColor Color, bool bCentered = false);
