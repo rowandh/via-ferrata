@@ -50,9 +50,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review32/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review33/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review32`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review33`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -62,9 +62,10 @@ Each thumb curls back under the staple when its hand plants. During a transfer,
 the hand cups the carabiner spine and the thumb follows the gate. The hand moves
 clear before reaching back for the staple. When the gate latches, the clip
 settles against the steel under its weight.
-The hand makes room around nearby lanyards on the way to a free clip, then cups
-the outside of the frame before closing around the spine. During the reach and
-return, the game checks the skinned glove against the wire, clips and lanyards.
+The hand makes room around nearby lanyards as it reaches for a free clip. When
+reaching for a clip already on the wire, it curves around the frame before
+cupping the spine. During the reach and return, the game checks the skinned
+glove against the wire, clips and lanyards.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
 impact. Rain lowers clouds over the ridgeline and darkens the rock.
 Peñarruscos completes the six-course circuit with 230 moves past

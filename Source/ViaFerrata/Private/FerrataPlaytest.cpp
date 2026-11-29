@@ -1446,9 +1446,19 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
     Sample->SetNumberField(TEXT("secondsSinceCommand"), State.elapsed-ClipProbeStarted);
     const bool bExportPose = Phase > 0 && bDetailedClipClearance
         && FParse::Param(FCommandLine::Get(), TEXT("VFGloveSurfaceExport"));
+    const bool bExportDetach = bExportPose && Phase == 1 && ClipProbeIndex == 1 && bClipProbeStartedAttached
+        && Pawn->ClipGripBlend[1] >= 0.948f && Pawn->ClipGripBlend[1] <= 0.962f;
     const bool bExportBindMesh = bExportPose && Phase == 2 && ClipPhaseSamples[2] == 1;
-    const bool bExportVertices = bExportBindMesh
+    const bool bExportVertices = bExportBindMesh || bExportDetach
         || (bExportPose && Phase == 2 && ClipOpenWireSamples == 0 && Pawn->GetClipGateAngle(ClipProbeIndex) >= 18.0);
+    if (bExportDetach && !bLateDetachCaptured)
+    {
+        bLateDetachCaptured = true;
+        const double ResumeAt = NextActionAt;
+        Capture(TEXT("04_measured_right_detach_reach"));
+        Actions.Last()->AsObject()->SetNumberField(TEXT("clipGripBlend"), Pawn->ClipGripBlend[1]);
+        NextActionAt = ResumeAt;
+    }
     if (Phase > 0 && bDetailedClipClearance)
     {
         const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
