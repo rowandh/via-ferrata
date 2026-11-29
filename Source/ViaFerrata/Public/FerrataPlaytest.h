@@ -79,6 +79,10 @@ private:
     bool bTraverseCaptured = false;
     bool bTraverseDetailCaptured = false;
     bool bPandilloDescentCaptured = false;
+    bool bPandilloRightClipCheck = false;
+    bool bPandilloRightClipHangs = false;
+    int32 PandilloRightClipStep = 0;
+    double PandilloRightClipFreedAt = 0.0;
     double FreeHangDeadline = -1;
     int32 EarlierGateChecks = 0;
     bool bSorrosalCrosswindBraced = false;
@@ -175,6 +179,7 @@ private:
     bool bClipOtherAttached = true;
     bool bClipProbeStartedAttached = false;
     bool bDetailedClipClearance = false;
+    bool bRecordTransferFrames = false;
     bool bClipProbesPassed = true;
 
     enum class ETransferReplayStep : uint8
@@ -221,6 +226,7 @@ private:
     void DriveClimb();
     void DriveClipWeight();
     void DriveCampaign();
+    void DrivePandilloRightClip();
     void DriveSorrosal();
     void DriveValdeon();
     void DriveValdeonFalls();

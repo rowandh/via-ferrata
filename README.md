@@ -50,9 +50,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review31/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review32/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review31`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review32`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -62,10 +62,9 @@ Each thumb curls back under the staple when its hand plants. During a transfer,
 the hand cups the carabiner spine and the thumb follows the gate. The hand moves
 clear before reaching back for the staple. When the gate latches, the clip
 settles against the steel under its weight.
-The reaching hand curves around the lanyard, checks the cliff face for space, and
-settles onto the spine before the fingers finish closing. The game checks the
-skinned glove against the wire, clips and lanyards. A small amount of contact
-overlap remains at the clip frame.
+The hand makes room around nearby lanyards on the way to a free clip, then cups
+the outside of the frame before closing around the spine. During the reach and
+return, the game checks the skinned glove against the wire, clips and lanyards.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
 impact. Rain lowers clouds over the ridgeline and darkens the rock.
 Peñarruscos completes the six-course circuit with 230 moves past
@@ -199,6 +198,11 @@ python3 Scripts/test_progress_migration.py --run
 # Development macOS package after successful native validation:
 python3 Scripts/project.py package
 ```
+
+When launching the game executable directly, add `-VFTransferFrames` to
+`-VFAutoPlay=transfer` to capture both clip transfers from the player's gear view.
+Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check the right clip hanging
+free while the left clip stays on the incoming wire.
 
 Progress uses `ViaFerrataProgressV2`, including each course's best time and the
 completions that unlock the next five courses. If no V2 save exists, the legacy Camaleño

@@ -321,6 +321,8 @@ void AFerrataPlaytest::BeginPlay()
     bSceneryCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFSceneryCompare"));
     bExposureReviewRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFExposureReview"));
     bDetailedClipClearance = Scenario == TEXT("movement") && FParse::Param(FCommandLine::Get(), TEXT("VFClipClearanceDetail"));
+    bRecordTransferFrames = Scenario == TEXT("transfer") && FParse::Param(FCommandLine::Get(), TEXT("VFTransferFrames"));
+    bPandilloRightClipCheck = Scenario == TEXT("pandillo") && FParse::Param(FCommandLine::Get(), TEXT("VFPandilloRightClip"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
         || Scenario == TEXT("movement") || Scenario == TEXT("wet") || Scenario == TEXT("hardware") || Scenario == TEXT("clip-weight")
@@ -2280,6 +2282,12 @@ void AFerrataPlaytest::DriveTransferReplay()
             return;
 
         case ETransferReplayStep::CheckBurst:
+            if (bRecordTransferFrames && !FScreenshotRequest::IsScreenshotRequested())
+            {
+                // Use the normal gear view and keep the numbered gate evidence captures.
+                const FString Frame = FString::Printf(TEXT("clip_frame_%06llu.png"), GFrameCounter);
+                FScreenshotRequest::RequestScreenshot(FPaths::Combine(OutputDirectory, Frame), true, false);
+            }
             if (HasPendingClipTransfers()) return;
             if (BurstCommits != 4 || Sim.AttachedCount() != 2 || State.falls != 0)
             { Finish(false,TEXT("The four queued commands did not detach and reattach each clip in order.")); return; }
@@ -2575,6 +2583,11 @@ void AFerrataPlaytest::DriveCampaign()
         ++VistaCaptureStep;
         return;
     }
+    if (bPandilloRightClipCheck && State.row == vf::pandillo::LedgeStart - 4 && PandilloRightClipStep < 6)
+    {
+        DrivePandilloRightClip();
+        return;
+    }
     if (State.row == vf::pandillo::LedgeStart + 4 && !bTraverseCaptured)
     {
         if (!CheckSettledHands(TEXT("pandillo_ledge_hand_contact"))) return;
@@ -2590,6 +2603,61 @@ void AFerrataPlaytest::DriveCampaign()
         return;
     }
     Navigate();
+}
+
+void AFerrataPlaytest::DrivePandilloRightClip()
+{
+    const auto& Sim = Pawn->Simulation();
+    const auto& State = Sim.State();
+    const int32 Target = Sim.SegmentAt(State.row);
+    switch (PandilloRightClipStep)
+    {
+    case 0:
+        if (!Sim.AtAnchor() || State.clips[0] != Target - 1 || State.clips[1] != Target - 1)
+        { Finish(false, TEXT("The right-first test needs both clips on the incoming wire.")); return; }
+        Input(TEXT("inspect_pandillo_right_clip"), &AFerrataPawn::InspectGear);
+        break;
+    case 1:
+        if (!RequestClipTransfer(TEXT("release_pandillo_right_before_left"), 1)) return;
+        break;
+    case 2:
+        if (HasPendingClipTransfers()) return;
+        if (State.clips[0] != Target - 1 || State.clips[1] >= 0)
+        { Finish(false, TEXT("The left clip must stay attached to the incoming wire during the right release.")); return; }
+        PandilloRightClipFreedAt = State.elapsed;
+        break;
+    case 3:
+        {
+            if (State.elapsed < PandilloRightClipFreedAt + 2.0) return;
+            const FTransform Clip = Pawn->GetClipWorldPose(1);
+            const FVector Pin = Pawn->GetHarnessPin(1);
+            const FVector Eye = Clip.TransformPosition(FFerrataLanyard::HookEye());
+            const double Drop = Pin.Z - Eye.Z;
+            const double Down = -Clip.GetUnitAxis(EAxis::Z).Z;
+            const double Slack = Pawn->Lanyards[1].GetRopeLength() - FVector::Distance(Pin, Eye);
+            bPandilloRightClipHangs = Drop > 38.0 && Down > 0.90 && FMath::Abs(Slack) <= 0.75;
+            Record(TEXT("pandillo_right_clip_settled"));
+            const auto Entry = Actions.Last()->AsObject();
+            Entry->SetNumberField(TEXT("eyeBelowHarnessCm"), Drop);
+            Entry->SetNumberField(TEXT("clipDownAlignment"), Down);
+            Entry->SetNumberField(TEXT("settledLanyardSlackCm"), Slack);
+            Entry->SetBoolField(TEXT("passed"), bPandilloRightClipHangs);
+            Capture(TEXT("06_pandillo_right_clip_after_release"));
+            break;
+        }
+    case 4:
+        if (!bPandilloRightClipHangs)
+        { Finish(false, TEXT("The right clip did not settle into a free hang at the Pandillo anchor.")); return; }
+        if (!RequestClipTransfer(TEXT("attach_pandillo_right_before_left"), 1)) return;
+        break;
+    case 5:
+        if (HasPendingClipTransfers()) return;
+        if (State.clips[1] != Target)
+        { Finish(false, TEXT("The right clip did not engage the next span.")); return; }
+        Input(TEXT("finish_pandillo_right_clip_inspection"), &AFerrataPawn::InspectGear);
+        break;
+    }
+    ++PandilloRightClipStep;
 }
 
 void AFerrataPlaytest::DriveSorrosal()
