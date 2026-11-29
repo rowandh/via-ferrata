@@ -1163,6 +1163,8 @@ void AFerrataEnvironment::BuildEnvironment()
         BuildGeography();
         BuildWoodland(FPaths::ProjectContentDir() / TEXT("Geography/pandillo_trees.json"));
         UMaterialInterface* FaceMaterial = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Pandillo/Materials/M_PandilloCliff.M_PandilloCliff"));
+        if (!FaceMaterial) FaceMaterial = LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/Materials/M_PicosMountain.M_PicosMountain"));
         if (!FaceMaterial) FaceMaterial = LimestoneMaterial;
         UProceduralMeshComponent* Face = NewSurface(TEXT("PandilloRockFace"), FaceMaterial);
