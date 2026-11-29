@@ -1385,11 +1385,11 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
     const auto Sample = MakeShared<FJsonObject>();
     Sample->SetNumberField(TEXT("phase"), Phase);
     Sample->SetNumberField(TEXT("secondsSinceCommand"), State.elapsed-ClipProbeStarted);
-    const bool bExportPose = Phase == 2 && bDetailedClipClearance
+    const bool bExportPose = Phase > 0 && bDetailedClipClearance
         && FParse::Param(FCommandLine::Get(), TEXT("VFGloveSurfaceExport"));
-    const bool bExportBindMesh = bExportPose && ClipPhaseSamples[2] == 1;
+    const bool bExportBindMesh = bExportPose && Phase == 2 && ClipPhaseSamples[2] == 1;
     const bool bExportVertices = bExportBindMesh
-        || (bExportPose && ClipOpenWireSamples == 0 && Pawn->GetClipGateAngle(ClipProbeIndex) >= 18.0);
+        || (bExportPose && Phase == 2 && ClipOpenWireSamples == 0 && Pawn->GetClipGateAngle(ClipProbeIndex) >= 18.0);
     if (Phase > 0 && bDetailedClipClearance)
     {
         const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);

@@ -152,10 +152,10 @@ FVector ClipHandArc(const FTransform& Clip, int32 Side, double SpineClearance)
     return Clip.TransformVectorNoScale(FVector(Side == 0 ? -15.0 : 15.0, -SpineClearance, 7.0));
 }
 
-FVector FollowClipHandArc(const FVector& From, const FVector& To, const FVector& Arc, double Blend,
+FVector FollowClipHandArc(const FVector& From, const FVector& To, const FVector& Arc, double Blend, double ArcBlend,
                           const FVector& IntoWall, const AFerrataEnvironment* Environment)
 {
-    const double ArcWeight = FMath::Sin(UE_DOUBLE_PI * Blend);
+    const double ArcWeight = FMath::Sin(UE_DOUBLE_PI * ArcBlend);
     const FVector Offset = Arc * ArcWeight;
     const FVector Target = FMath::Lerp(From, To, Blend) + Offset;
     const double WallwardOffset = FVector::DotProduct(Offset, IntoWall);
@@ -1323,7 +1323,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReachSeconds, Action.Time);
         ClipVisualPhase[Hand] = 1;
         ClipGripBlend[Hand] = Blend;
-        HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0), Blend,
+        HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0), Blend, Blend,
             BodyFacing.GetForwardVector(), Environment);
         if (Action.Time >= ReachSeconds)
         {
@@ -1354,12 +1354,15 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     if (Action.Phase == EClipPhase::Return)
     {
         constexpr float ReturnSeconds = 0.14f;
+        constexpr float SweepClearSeconds = 0.10f;
         const FTransform Pose = StepLiveHook(Dt);
         const float Blend = FMath::SmoothStep(0.f, ReturnSeconds, Action.Time);
+        // Move away from the clip first, then settle the hand back onto the staple.
+        const float ArcBlend = FMath::SmoothStep(0.f, SweepClearSeconds, Action.Time);
         ClipVisualPhase[Hand] = Action.Time < ReturnSeconds ? 3 : 0;
         ClipGripBlend[Hand] = 1.f - Blend;
-        HandTarget = FollowClipHandArc(Action.ReleaseContact, HandContacts[Hand], Action.ReleaseArc, Blend,
-            BodyFacing.GetForwardVector(), Environment);
+        HandTarget = FollowClipHandArc(Spine(Action.ReleasePose), HandContacts[Hand],
+            ClipHandArc(Action.ReleasePose, Hand, 26.0), Blend, ArcBlend, BodyFacing.GetForwardVector(), Environment);
         if (Action.Time >= ReturnSeconds) ClipTransfer = {};
         return Pose;
     }
@@ -1426,8 +1429,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         if (Action.bAttaching) Lanyards[Hand].AdoptCableSeat(Pose, Span, CableAlpha, Pin);
         else Lanyards[Hand].ReleaseHook(Pose, Pin, Action.EyeVelocity,
             Environment->GetCableSpan(Action.Span - 1), Environment->GetCableSpan(Action.Span + 1));
-        Action.ReleaseContact = Spine(Pose);
-        Action.ReleaseArc = ClipHandArc(Pose, Hand, 20.0);
+        Action.ReleasePose = Pose;
         Action.Phase = EClipPhase::Return;
         Action.Time = 0;
     }
@@ -1504,6 +1506,7 @@ void AFerrataPawn::UpdateGear(float Dt)
     const FVector HarnessCenter = (Pins[0] + Pins[1]) * 0.5;
     Harness->UpdatePose(Pins[0], Pins[1], bClimberVisible && ClimberArms->GetClothesMesh());
     FVector Targets[2];
+    FQuat GripRotations[2];
     FFerrataThumbGate ThumbGates[2];
     TArray<FVector> WorldRopes[2];
     for (int32 Hand = 0; Hand < 2; ++Hand)
@@ -1512,6 +1515,8 @@ void AFerrataPawn::UpdateGear(float Dt)
         const int32 PreviousSpan = State.clips[Hand];
         FVector HandTarget;
         const FTransform Pose = PoseClip(Hand, PoseDt, HarnessCenter, bHanging, HandTarget);
+        // Once the glove lets go, blend from its release orientation as the clip settles independently.
+        GripRotations[Hand] = ClipVisualPhase[Hand] == 3 ? ClipTransfer.ReleasePose.GetRotation() : Pose.GetRotation();
         Gear[Hand]->SetWorldLocationAndRotation(Pose.GetLocation(), Pose.GetRotation());
         const auto Gate = FerrataCarabiner::GetGate(ClipGateAngles[Hand]);
         Tube(Gear[Hand], {Gate.Hinge, Gate.Tip}, FerrataCarabiner::GateRadius, 1);
@@ -1586,7 +1591,7 @@ void AFerrataPawn::UpdateGear(float Dt)
     ClimberArms->UpdatePose(CameraPosition + BodyFacing.GetForwardVector() * TraverseLean, Targets[0], Targets[1],
         ClipGripBlend[0], ClipGripBlend[1], bHanging, bClimberVisible,
         HandRelease[0] * (1 - ClipGripBlend[0]), HandRelease[1] * (1 - ClipGripBlend[1]),
-        Gear[0]->GetComponentQuat(), Gear[1]->GetComponentQuat(), ThumbGates[0], ThumbGates[1],
+        GripRotations[0], GripRotations[1], ThumbGates[0], ThumbGates[1],
         HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1], HarnessCenter, BodyFacing, Transition);
     ++GearPoseVersion;
 }

@@ -121,8 +121,7 @@ private:
         bool bCommitted = false;
         float Time = 0;
         FVector HandStart = FVector::ZeroVector;
-        FVector ReleaseContact = FVector::ZeroVector;
-        FVector ReleaseArc = FVector::ZeroVector;
+        FTransform ReleasePose = FTransform::Identity;
         FVector EyeVelocity = FVector::ZeroVector;
         FTransform PickedUpPose = FTransform::Identity;
         FFerrataClipPassage Passage;
