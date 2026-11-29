@@ -21,7 +21,8 @@ licensed limestone scan, 6,940 trees, more than 4,000 grass tufts and rigged
 climbing gloves. Close to the wall, limestone scree and gravel follow the
 terrain. A separate 600 m aerial tile adds detail to the hillside across the valley.
 The foreground road follows the aerial survey's lane edges and markings.
-Low scrub grows in clusters between the road and the worn track.
+Low scrub and seven broadleaf trees fitted to the PNOA aerial grow between the
+road and the worn track.
 Flight Simulator 2020 is the visual reference. Close ground and kit have their
 own geometry and textures. The soft aerial terrain and authored foot poses
 remain limiting in long look-downs.
@@ -35,9 +36,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review24/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review25/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review24`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review25`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -46,11 +47,12 @@ chips below the first anchors. [Camaleño route photographs](https://picosxtreme
 Each thumb curls back under the staple when its hand plants. During a transfer,
 the thumb follows the carabiner gate and the hand lets the clip settle on the
 wire once the gate latches.
-Review 22 adjusts each glove's approach and withdrawal around the wire, clips
-and lanyards. The Camaleño replay measured clear space between the glove and
-wire during held transfers. Brief overlaps remain during reaches and where
-the fingers wrap the metal. Rain lowers clouds over the ridgeline and darkens
-the rock. Peñarruscos completes the six-course circuit with 230 moves past
+The reaching hand curves around the clip and checks the cliff face for space.
+The game uses the skinned glove surface to check clearance from the wire,
+clips and lanyards. Some overlap remains where the hand wraps the metal.
+Rockfall and aftershocks send limestone fragments tumbling and breaking on
+impact. Rain lowers clouds over the ridgeline and darkens the rock.
+Peñarruscos completes the six-course circuit with 230 moves past
 72 individually fitted staples, the Espatarrado traverse and the Deva valley.
 Press V to look out and F to inspect the active clip.
 [Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)

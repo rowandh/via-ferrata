@@ -44,6 +44,7 @@ private:
     int32 ValleyToneStep = 0;
     int32 RoadDetailStep = 0;
     int32 BankCoverStep = 0;
+    int32 ApproachCanopyStep = 0;
     int32 CanopyInspectStep = 0;
     int32 CanopyBenchmarkStage = 0; // 1: screenshot completion, 2: warm-up, 3: sampling, 4: complete.
     TArray<double> CanopyFrameIntervalsMs;
@@ -80,6 +81,7 @@ private:
     bool bPenarruscosLockVerified = false;
     bool bSettledClipWeightPassed = false;
     bool bHazardObserved = false;
+    bool bRockfallCaptured = false;
     bool bFinished = false;
     bool bPassed = false;
     struct FLanyardSamples
@@ -233,6 +235,8 @@ private:
     bool CheckNeutralRungVisibility(const TCHAR* Name);
     double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;
     bool CheckInsectVisual(bool bActive);
+    void CaptureRockfallFlight();
+    bool CheckRockfallFinished();
     bool CaptureMovementVisual(const TCHAR* Prefix, bool& bLeadCaptured, bool& bFollowerCaptured);
     void DriveMovement();
     void DriveTransferReplay();

@@ -14,6 +14,7 @@
 #include "FerrataSocuevaChapel.h"
 #include "FerrataSorrosalLayout.h"
 #include "FerrataValdeonLayout.h"
+#include "Algo/AnyOf.h"
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/SpotLightComponent.h"
@@ -529,7 +530,12 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         Pawn = Cast<AFerrataPawn>(UGameplayStatics::GetPlayerPawn(this, 0));
         if (Pawn) AddTickPrerequisiteActor(Pawn);
     }
-    if (Pawn && Pawn->Screen==EFerrataScreen::Climbing) SampleLanyards();
+    if (Pawn && Pawn->Screen==EFerrataScreen::Climbing)
+    {
+        SampleLanyards();
+        if (!bRockfallCaptured && (Scenario == TEXT("rockfall") || Scenario == TEXT("tremor")))
+            CaptureRockfallFlight();
+    }
     if (Pawn && Pawn->Screen == EFerrataScreen::Climbing)
     {
         if (GameplayStartedAt < 0) GameplayStartedAt = Now;
@@ -1396,7 +1402,8 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
             for (double Axis : {Rotation.X, Rotation.Y, Rotation.Z, Rotation.W}) Coordinates.Add(MakeShared<FJsonValueNumber>(Axis));
             Sample->SetArrayField(Name, MoveTemp(Coordinates));
         };
-        PointField(TEXT("handTargetInClipSpaceCm"), Pawn->HandPoseTargets[ClipProbeIndex]);
+        const FVector HandTarget = Pawn->HandPoseTargets[ClipProbeIndex];
+        PointField(TEXT("handTargetInClipSpaceCm"), HandTarget);
         PointField(TEXT("middleKnuckleInClipSpaceCm"), Knuckle);
         PointField(TEXT("cameraInClipSpaceCm"), Pawn->Camera->GetComponentLocation());
         PointField(TEXT("armsOriginInClipSpaceCm"), Pawn->ClimberArms->GetComponentLocation());
@@ -1888,6 +1895,61 @@ void AFerrataPlaytest::DriveMovement()
             bClipProbesPassed ? TEXT("Measured planted hands on separate staples, rapid input, reversal, fall recovery, queued clipping during movement and both gloves' carry contact.")
                 : TEXT("One or more measured glove transfers failed contact or continuity."));
     }
+}
+
+void AFerrataPlaytest::CaptureRockfallFlight()
+{
+    if (!Pawn->Environment || !Pawn->Camera) return;
+    const auto& Event = Pawn->Environment->GetRockfallEvent();
+    const bool bAftershock = Scenario == TEXT("tremor");
+    if (!Event.bActive || Event.Age < (bAftershock ? 0.43 : 0.62)
+        || Event.Age > (bAftershock ? 0.67 : 1.10)) return;
+    auto* Controller = Cast<APlayerController>(Pawn->GetController());
+    if (!Controller) return;
+    int32 Width = 0, Height = 0;
+    Controller->GetViewportSize(Width, Height);
+    const FTransform& Section = Pawn->Environment->GetActorTransform();
+    const FVector Eye = Pawn->Camera->GetComponentLocation();
+    const FCollisionQueryParams Visibility(SCENE_QUERY_STAT(FerrataReplayRockfall), true, Pawn);
+    int32 VisibleFragments = 0;
+    for (int32 I = 0; I < FerrataRockfall::MainFragments; ++I)
+    {
+        const auto& Fragment = Event.Fragments[I];
+        if (!Fragment.bVisible || Fragment.bSettled) continue;
+        const FVector Center = Section.TransformPosition(Fragment.Position);
+        FVector2D Pixel;
+        if (Controller->ProjectWorldLocationToScreen(Center, Pixel)
+            && Pixel.X >= 0 && Pixel.Y >= 0 && Pixel.X < Width && Pixel.Y < Height
+            && !GetWorld()->LineTraceTestByChannel(Eye, Center, ECC_Visibility, Visibility))
+            ++VisibleFragments;
+    }
+    if (VisibleFragments < 2) return;
+    bRockfallCaptured = true;
+    const double ResumeInputAt = NextActionAt;
+    Capture(bAftershock ? TEXT("04_aftershock_debris") : TEXT("04_rockfall_through_the_stance"));
+    NextActionAt = ResumeInputAt;
+    const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+    Entry->SetNumberField(TEXT("rockfallAgeSeconds"), Event.Age);
+    Entry->SetNumberField(TEXT("unoccludedMainFragmentsInView"), VisibleFragments);
+    Entry->SetNumberField(TEXT("sampledRockfallOrigins"), Event.FittedOrigins);
+}
+
+bool AFerrataPlaytest::CheckRockfallFinished()
+{
+    const auto& Event = Pawn->Environment->GetRockfallEvent();
+    if (Event.bActive) { NextActionAt = Now + 0.1; return false; }
+    if (!bRockfallCaptured || Event.Impacts < 1 || Event.ChipsReleased < 1
+        || Algo::AnyOf(Event.Fragments, [](const auto& Fragment) { return Fragment.bVisible; }))
+    {
+        Finish(false, TEXT("Expected visible moving rock, surface impacts, breakup, and cleanup after the warned hazard."));
+        return false;
+    }
+    Record(TEXT("rockfall_fragments_contacted_surfaces_and_cleared"));
+    const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+    Entry->SetNumberField(TEXT("rockfallAgeSeconds"), Event.Age);
+    Entry->SetNumberField(TEXT("rockfallSurfaceImpacts"), Event.Impacts);
+    Entry->SetNumberField(TEXT("rockfallBreakupChips"), Event.ChipsReleased);
+    return true;
 }
 
 bool AFerrataPlaytest::CheckInsectVisual(bool bActive)
@@ -3702,11 +3764,13 @@ void AFerrataPlaytest::DriveClimb()
         }
         if ((Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall")) && bHazardObserved)
         {
+            if (Scenario == TEXT("rockfall") && !CheckRockfallFinished()) return;
             Finish(Sim.AttachedCount() > 0 && State.falls == 1, TEXT("Observed the warned hazard cause a fall and the attached lanyard arrest it."));
             return;
         }
         if (Scenario == TEXT("tremor"))
         {
+            if (!CheckRockfallFinished()) return;
             Finish(ScenarioStep == 1 && bHazardObserved && State.falls == 1 && Sim.AttachedCount() == 2,
                 TEXT("The warned aftershock depleted grip and the seated clips arrested the fall."));
             return;
@@ -3954,11 +4018,7 @@ void AFerrataPlaytest::DriveClimb()
                 bHazardObserved = true;
                 Capture(TEXT("04_tremor_warning"));
             }
-            else if (ScenarioStep == 0 && Sim.TremorStrength() > 0.75 && Pawn->bRockfallVisualTriggered)
-            {
-                ScenarioStep = 1;
-                Capture(TEXT("04_aftershock_debris"));
-            }
+            else if (ScenarioStep == 0 && Pawn->bRockfallVisualTriggered) ScenarioStep = 1;
             else NextActionAt = Now + 0.1;
             return;
         }
@@ -4103,6 +4163,13 @@ void AFerrataPlaytest::DriveClimb()
                     if (!Bank || Bank->GetInstanceCount() == 0 || !Scrub || Scrub->GetInstanceCount() == 0) return false;
                     Bank->SetVisibility(bCandidate);
                     Scrub->SetVisibility(bCandidate);
+                    return true;
+                })) return;
+            if (CaptureSceneryComparison(ApproachCanopyStep, TEXT("04_meadow_original_canopy"),
+                    TEXT("Meadow comparison requires the PNOA-fitted approach trees."), [this](bool bCandidate) {
+                    auto* Canopy = FindObjectFast<UInstancedStaticMeshComponent>(Pawn->Environment, TEXT("CamalenoApproachCanopy"));
+                    if (!Canopy || Canopy->GetInstanceCount() == 0) return false;
+                    Canopy->SetVisibility(bCandidate);
                     return true;
                 })) return;
             if (GEngine)

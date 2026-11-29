@@ -1,6 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
+#include "FerrataRockfall.h"
 #include "FerrataValdeonBridges.h"
 #include "GameFramework/Actor.h"
 #include "FerrataEnvironment.generated.h"
@@ -61,6 +62,10 @@ public:
     UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
     void TriggerRockfall(FVector AbovePosition);
 
+    void TriggerRockfallFromFace(FVector Origin, FVector IntoWall);
+    void ResetRockfall();
+    const FerrataRockfall::FEvent& GetRockfallEvent() const { return Rockfall; }
+
     UFUNCTION(BlueprintCallable, Category="Ferrata|Weather")
     void SetInsects(bool bActive, FVector EyeLocation, FRotator ViewRotation);
 
@@ -104,6 +109,7 @@ private:
     void BuildGrass(const TCHAR* Filename, int32 MaxInstances, double RadiusCm, FGrassInstances* DressingGrass = nullptr);
     void AddGrassInstances(const FGrassInstances& Instances);
     void UpdateInsects(float DeltaSeconds);
+    void UpdateRockfall(float DeltaSeconds);
     void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);
     UProceduralMeshComponent* NewSurface(FName Name, UMaterialInterface* Material);
 
@@ -114,7 +120,7 @@ private:
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Staples;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> LooseStaples;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Rain;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> FallingRocks;
+    UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> RockfallMeshes;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InsectBodies;
     UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> InsectWings;
     UPROPERTY() TObjectPtr<UDirectionalLightComponent> Sun;
@@ -130,8 +136,7 @@ private:
     double BridgeCompression[2] = {};
     double BridgeVelocity[2] = {};
     TArray<FVector> RainOffsets;
-    TArray<FVector> RockPositions;
-    TArray<FVector> RockVelocities;
+    FerrataRockfall::FEvent Rockfall;
     // Opt-in authored upper-wall trial; source geography retains the operator marker datum.
     FTransform GeographyToSection = FTransform::Identity;
     int32 SceneCourseIndex = 0;

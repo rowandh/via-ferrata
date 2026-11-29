@@ -568,6 +568,7 @@ void AFerrataPawn::StartClimb()
     bBlendLookPreset=false;
     bRecordedCompletion=false;
     bRockfallVisualTriggered=false;
+    if (Environment) Environment->ResetRockfall();
     bInspectGear=false; bViewVista=false;
     PreviousPhase=vf::ClimbPhase::Climbing;
     TraverseLean=0;
@@ -1091,7 +1092,8 @@ void AFerrataPawn::Tick(float Dt)
                 Origin = ToUnrealVector(Climb.GetHold(S.rockfallOriginRow)->position);
                 Origin.Y = S.rockfallCenterY;
             }
-            Environment->TriggerRockfall(Origin);
+            const int32 OriginRow = bTimedRockfall ? S.rockfallOriginRow : S.row;
+            Environment->TriggerRockfallFromFace(Origin, FacingAt(OriginRow).GetForwardVector());
         }
     }
     TickSound();

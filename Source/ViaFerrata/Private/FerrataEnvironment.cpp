@@ -1,5 +1,6 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
+#include "FerrataCamalenoCanopy.h"
 #include "FerrataCamalenoCliffToe.h"
 #include "FerrataCamalenoDressing.h"
 #include "FerrataCamalenoRoad.h"
@@ -42,6 +43,7 @@
 #include "Components/SkyAtmosphereComponent.h"
 #include "Components/SkyLightComponent.h"
 #include "Components/VolumetricCloudComponent.h"
+#include "GameFramework/Pawn.h"
 #include "Components/HierarchicalInstancedStaticMeshComponent.h"
 #include "Engine/StaticMesh.h"
 #include "Kismet/GameplayStatics.h"
@@ -908,7 +910,6 @@ AFerrataEnvironment::AFerrataEnvironment()
     Staples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("GalvanizedStaples"));
     LooseStaples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("LooseStaples"));
     Rain = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("RainStreaks"));
-    FallingRocks = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("Rockfall"));
     InsectBodies = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InsectBodies"));
     InsectWings = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InsectWings"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
@@ -924,9 +925,6 @@ AFerrataEnvironment::AFerrataEnvironment()
         Mesh->SetupAttachment(RootComponent);
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     }
-    FallingRocks->SetupAttachment(RootComponent);
-    FallingRocks->SetStaticMesh(Sphere.Object);
-    FallingRocks->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Rain->SetCastShadow(false);
     for (UInstancedStaticMeshComponent* Mesh : {InsectBodies.Get(), InsectWings.Get()})
     {
@@ -1116,7 +1114,6 @@ void AFerrataEnvironment::BeginPlay()
     UMaterialInterface* StapleMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_StapleSteel.M_StapleSteel"));
     Staples->SetMaterial(0, StapleMaterial ? StapleMaterial : SteelMaterial.Get());
     LooseStaples->SetMaterial(0, RustMaterial);
-    FallingRocks->SetMaterial(0, LimestoneMaterial);
     if (UMaterialInterface* InsectMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Glove.M_Glove")))
     {
         InsectBodies->SetMaterial(0, InsectMaterial);
@@ -1688,6 +1685,8 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
         {
             FerrataCamalenoDressing::BuildBankScrub(TerrainHeight, StartingGroundHeight, Shrub->GetBoundingBox(), Scrub);
             AddBankCover(TEXT("CamalenoBankScrub"), Shrub, Scrub, 4600, 6400, true);
+            const int32 CanopyCount = FerrataCamalenoCanopy::Build(*this, *RootComponent, *Shrub, TerrainHeight);
+            UE_LOG(LogTemp, Display, TEXT("Camaleno approach: %d PNOA-fitted broadleaf crowns"), CanopyCount);
         }
         UE_LOG(LogTemp, Display, TEXT("Camaleno bank: %d fitted ground-cover tufts and %d scrub crowns"), BankGrass.Num(), Scrub.Num());
     }
@@ -2036,18 +2035,97 @@ void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
 
 void AFerrataEnvironment::TriggerRockfall(FVector AbovePosition)
 {
-    RockPositions.Reset();
-    RockVelocities.Reset();
-    FallingRocks->ClearInstances();
-    FRandomStream Random(LandscapeSeed + int32(Elapsed * 10));
-    for (int32 I = 0; I < 14; ++I)
+    TriggerRockfallFromFace(AbovePosition, FVector::ForwardVector);
+}
+
+void AFerrataEnvironment::ResetRockfall()
+{
+    Rockfall = FerrataRockfall::FEvent{};
+    for (UProceduralMeshComponent* Mesh : RockfallMeshes)
+        Mesh->SetVisibility(false);
+}
+
+void AFerrataEnvironment::TriggerRockfallFromFace(FVector Origin, FVector IntoWall)
+{
+    if (Origin.ContainsNaN() || IntoWall.ContainsNaN()) return;
+    if (RockfallMeshes.IsEmpty())
     {
-        FVector P = AbovePosition + FVector(Random.FRandRange(-65,25), Random.FRandRange(-13,13), Random.FRandRange(350,800));
-        RockPositions.Add(P);
-        RockVelocities.Add(FVector(Random.FRandRange(-90,-15),Random.FRandRange(-5,5),Random.FRandRange(-180,-50)));
-        const float Size = Random.FRandRange(0.06,0.19);
-        FallingRocks->AddInstance(FTransform(FQuat::Identity, P, FVector(Size,Size * 0.7,Size * 1.3)));
+        UMaterialInstanceDynamic* Stone = LimestoneMaterial ? UMaterialInstanceDynamic::Create(LimestoneMaterial, this) : nullptr;
+        if (Stone)
+        {
+            Stone->SetScalarParameterValue(TEXT("Wetness"), Storm);
+            WetMaterials.Add(Stone);
+        }
+        for (int32 I = 0; I < FerrataRockfall::MaxFragments; ++I)
+        {
+            UProceduralMeshComponent* Mesh = NewObject<UProceduralMeshComponent>(this,
+                FName(*FString::Printf(TEXT("RockfallFragment%d"), I)));
+            Mesh->SetupAttachment(RootComponent);
+            Mesh->SetMobility(EComponentMobility::Movable);
+            Mesh->SetCastShadow(I < FerrataRockfall::MainFragments);
+            Mesh->SetVisibility(false);
+            if (Stone) Mesh->SetMaterial(0, Stone);
+            FerrataRockfall::BuildFragmentMesh(*Mesh, I);
+            Mesh->RegisterComponent();
+            AddInstanceComponent(Mesh);
+            RockfallMeshes.Add(Mesh);
+        }
     }
+    else ResetRockfall();
+
+    const FTransform& Frame = GetActorTransform();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataRockfallOrigin), true,
+        UGameplayStatics::GetPlayerPawn(this, 0));
+    const auto FindFace = [&](const FVector& Point, const FVector& Forward, double& Distance)
+    {
+        if (SampleClimbingSurface(Point, Forward, Distance)) return true;
+        FHitResult Hit;
+        if (!GetWorld()->LineTraceSingleByChannel(Hit, Frame.TransformPosition(Point - Forward * 110.0),
+            Frame.TransformPosition(Point + Forward * 240.0), ECC_Visibility, Query)) return false;
+        Distance = FVector::DotProduct(Frame.InverseTransformPosition(Hit.ImpactPoint) - Point, Forward);
+        return true;
+    };
+    FerrataRockfall::Begin(Rockfall, Origin, IntoWall, LandscapeSeed + SceneCourseIndex * 61, FindFace);
+    UE_LOG(LogTemp, Display, TEXT("Rockfall: %d fragments, %d sampled above-face releases near %s"),
+        FerrataRockfall::MainFragments, Rockfall.FittedOrigins, *Origin.ToCompactString());
+}
+
+void AFerrataEnvironment::UpdateRockfall(float DeltaSeconds)
+{
+    if (!Rockfall.bActive) return;
+    const FTransform& Frame = GetActorTransform();
+    const FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataRockfallSurface), true,
+        UGameplayStatics::GetPlayerPawn(this, 0));
+    const double Scale = Frame.GetMaximumAxisScale();
+    const auto Sweep = [&](const FVector& Start, const FVector& End, double Radius, FerrataRockfall::FImpact& Impact)
+    {
+        FHitResult Hit;
+        if (!GetWorld()->SweepSingleByChannel(Hit, Frame.TransformPosition(Start), Frame.TransformPosition(End),
+            FQuat::Identity, ECC_Visibility, FCollisionShape::MakeSphere(Radius * Scale), Query)) return false;
+        Impact.Normal = Frame.InverseTransformVectorNoScale(Hit.ImpactNormal).GetSafeNormal();
+        if (Impact.Normal.IsNearlyZero()) return false;
+        Impact.Center = Frame.InverseTransformPosition(Hit.Location);
+        if (Hit.bStartPenetrating) Impact.Center += Impact.Normal * (Hit.PenetrationDepth / Scale + 0.6);
+        Impact.Contact = Hit.bStartPenetrating ? Impact.Center - Impact.Normal * Radius
+            : Frame.InverseTransformPosition(Hit.ImpactPoint);
+        Impact.T = Hit.Time;
+        return true;
+    };
+    FerrataRockfall::Update(Rockfall, DeltaSeconds, Sweep);
+    for (int32 I = 0; I < RockfallMeshes.Num(); ++I)
+    {
+        UProceduralMeshComponent* Mesh = RockfallMeshes[I];
+        const FerrataRockfall::FFragment& Fragment = Rockfall.Fragments[I];
+        if (Fragment.bVisible)
+        {
+            Mesh->SetRelativeTransform(FTransform(Fragment.Rotation, Fragment.Position, FVector(Fragment.Radius)));
+            if (!Mesh->IsVisible()) Mesh->SetVisibility(true);
+        }
+        else if (Mesh->IsVisible()) Mesh->SetVisibility(false);
+    }
+    if (!Rockfall.bActive)
+        UE_LOG(LogTemp, Display, TEXT("Rockfall finished: %d surface contacts, %d breakup chips"),
+            Rockfall.Impacts, Rockfall.ChipsReleased);
 }
 
 void AFerrataEnvironment::SetInsects(bool bActive, FVector EyeLocation, FRotator ViewRotation)
@@ -2145,14 +2223,5 @@ void AFerrataEnvironment::Tick(float DeltaSeconds)
             Rain->UpdateInstanceTransform(I, FTransform(Tilt, Position, NearScale * StreakScale), false, I == RainOffsets.Num()-1);
         }
     }
-    for (int32 I = 0; I < RockPositions.Num(); ++I)
-    {
-        RockVelocities[I].Z -= 980 * DeltaSeconds;
-        RockPositions[I] += RockVelocities[I] * DeltaSeconds;
-        FTransform Transform;
-        FallingRocks->GetInstanceTransform(I, Transform);
-        Transform.SetLocation(RockPositions[I]);
-        Transform.SetRotation(FQuat(FVector(0.6,0.2,0.77).GetSafeNormal(), Elapsed * (1 + I * 0.2)));
-        FallingRocks->UpdateInstanceTransform(I, Transform, false, I == RockPositions.Num() - 1);
-    }
+    UpdateRockfall(DeltaSeconds);
 }
