@@ -182,6 +182,9 @@ AFerrataPawn::AFerrataPawn()
     Camera = CreateDefaultSubobject<UCameraComponent>(TEXT("ClimberCamera"));
     Camera->SetupAttachment(RootComponent);
     Camera->SetFieldOfView(BaseViewFov);
+    // RouteView computes a horizontal FOV for the current viewport aspect.
+    Camera->bOverrideAspectRatioAxisConstraint = true;
+    Camera->SetAspectRatioAxisConstraint(EAspectRatioAxisConstraint::AspectRatio_MaintainXFOV);
     Camera->SetRelativeLocation(ClimbingEyeOffset);
     TunnelLamp = CreateDefaultSubobject<USpotLightComponent>(TEXT("TunnelHeadlamp"));
     TunnelLamp->SetupAttachment(Camera);

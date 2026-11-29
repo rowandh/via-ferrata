@@ -167,7 +167,7 @@ void AFerrataHUD::Region(const UFerrataProgress& Progress)
     Wrapped(TEXT("Move one clip at a time. Keep the other on the cable."), 1054, 539, 420, 25, White);
     Label(TEXT("An unprotected fall is fatal."), 1054, 632, 19, Muted);
     Label(TEXT("[ ENTER ]  CHOOSE YOUR COURSE"), 87, 713, 25, Amber);
-    Label(TEXT("Inspired by real routes. Fictional hazards. Not climbing instruction."), 87, 838, 15, Muted);
+    Label(TEXT("Inspired by real routes. Fictional hazards. Not climbing instruction."), 87, 825, 15, Muted);
 }
 
 void AFerrataHUD::Courses(const AFerrataPawn& Pawn, const UFerrataProgress& Progress)
@@ -222,7 +222,7 @@ void AFerrataHUD::Courses(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
     else Label(TEXT("IN DEVELOPMENT"), 954, 574, 18, Amber);
     if (!Pawn.MenuMessage.IsEmpty()) Wrapped(Pawn.MenuMessage, 918, 741, 600, 17, Amber);
     Label(bCanEnter ? TEXT("[ W / S ]  SELECT     [ ENTER ]  CLIMB     [ ESC ]  REGION")
-                   : TEXT("[ W / S ]  SELECT     [ ESC ]  REGION"), 87, 838, 18, White);
+                   : TEXT("[ W / S ]  SELECT     [ ESC ]  REGION"), 87, 825, 18, White);
 }
 
 void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
@@ -478,7 +478,7 @@ void AFerrataHUD::DrawHUD()
         MenuBackground();
         if (Pawn->Screen == EFerrataScreen::Region) Region(*Progress);
         else Courses(*Pawn, *Progress);
-        Label(TEXT("First Person arms — DJMaesen / CC BY 4.0   ·   Trees — Rico Cilliers / Poly Haven CC0"), 800, 844, 12, Muted, true);
+        Label(TEXT("First Person arms — DJMaesen / CC BY 4.0   ·   Trees — Rico Cilliers / Poly Haven CC0"), 800, 851, 12, Muted, true);
     }
     else
     {
