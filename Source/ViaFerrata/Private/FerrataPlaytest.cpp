@@ -1254,7 +1254,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     SampleGloveClearance(Phase, Bones[ClipProbeIndex]);
     if (Phase == 2)
     {
-        const FVector Offset(ClipProbeIndex == 0 ? -2.8 : 2.8, 0.6, 0);
+        const FVector Offset = UFerrataClimberArms::ClipGripKnuckleOffset(ClipProbeIndex);
         const FVector Expected = Clip.TransformPosition(FerrataCarabiner::SpinePoint() + Offset);
         ClipContactError = FMath::Max(ClipContactError, FVector::Distance(Bones[ClipProbeIndex], Expected));
         ClipMaxGateAngle = FMath::Max(ClipMaxGateAngle, static_cast<double>(Pawn->GetClipGateAngle(ClipProbeIndex)));
@@ -1672,19 +1672,24 @@ void AFerrataPlaytest::DriveMovement()
         MovementStep = 15;
         return;
     }
-    if (MovementStep == 27 && Pawn->GetClipVisualPhase(0) == 2
-        && Pawn->GetClipGateAngle(0) > 5)
+    const int32 VisualSide = MovementStep == 27 ? 0 : MovementStep == 32 ? 1 : INDEX_NONE;
+    if (VisualSide != INDEX_NONE && Pawn->GetClipVisualPhase(VisualSide) == 2)
     {
-        Capture(TEXT("04_clip_carry_contact"));
-        MovementStep = 28;
-        return;
-    }
-    if (MovementStep == 32 && Pawn->GetClipVisualPhase(1) == 2
-        && Pawn->GetClipGateAngle(1) > 5)
-    {
-        Capture(TEXT("04_clip_right_carry_contact"));
-        MovementStep = 33;
-        return;
+        const double Gate = Pawn->GetClipGateAngle(VisualSide);
+        if (Gate <= 1 && !bClosedGripCaptured[VisualSide])
+        {
+            bClosedGripCaptured[VisualSide] = true;
+            const double ResumeAt = NextActionAt;
+            Capture(VisualSide == 0 ? TEXT("04_clip_left_closed_grip") : TEXT("04_clip_right_closed_grip"));
+            NextActionAt = ResumeAt;
+            return;
+        }
+        if (Gate > 5)
+        {
+            Capture(VisualSide == 0 ? TEXT("04_clip_carry_contact") : TEXT("04_clip_right_carry_contact"));
+            ++MovementStep;
+            return;
+        }
     }
     if (bMovementProbeActive || bClipProbeActive || HasPendingClipTransfers() || Now < NextActionAt) return;
     if (MovementStep == 0)

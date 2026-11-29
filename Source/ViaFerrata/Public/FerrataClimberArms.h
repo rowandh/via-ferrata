@@ -66,6 +66,7 @@ public:
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     bool ReadArmJoints(FVector (&Joints)[2][3]) const;
+    static FVector ClipGripKnuckleOffset(int32 Side);
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
     // Grip yaw follows the staple's world angle about the upright axis in degrees.
     void UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,
@@ -147,5 +148,5 @@ private:
     FVector SkinPadVertex(int32 Side, int32 Index) const;
     void ApplyThumbAngles(const int32 (&Joints)[4], const FVector& CurlAxis, const FVector& SurfaceNormal, const FVector4& Angles);
     void PoseClipThumb(int32 Side, const int32 (&Joints)[4], double Blend, const FVector& CurlAxis,
-                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
+                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate, double HeldBlend);
 };
