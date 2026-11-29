@@ -53,9 +53,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review37/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review38/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review37`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review38`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -214,7 +214,8 @@ Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check the right clip han
 free while the left clip stays on the incoming wire.
 Add `-VFRecordAmbience` to `-VFAutoPlay=ascent` or
 `-VFAutoPlay=sorrosal-section` to save four-second recordings of the game's
-audio mix at fixed positions on the climb.
+audio mix at fixed positions on the climb. For a background recording run,
+include `-ExecCmds="au.DisableAppVolume 1"` to keep the game mix active.
 
 The campaign replay starts with a fresh isolated profile and climbs all six
 courses through the arcade menu using the configured keyboard bindings. Its

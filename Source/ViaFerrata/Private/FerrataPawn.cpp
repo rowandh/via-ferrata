@@ -1835,5 +1835,9 @@ void AFerrataPawn::PlayClick(bool bAttached)
         PCM[I]=static_cast<int16>(Click*6000);
     }
     Wave->QueueAudio(reinterpret_cast<const uint8*>(PCM.GetData()),PCM.Num()*sizeof(int16));
-    UGameplayStatics::SpawnSound2D(this,Wave,0.45f);
+    if (UAudioComponent* ClickAudio = UGameplayStatics::SpawnSound2D(this, Wave, 0.45f))
+    {
+        // The procedural wave supplies silence after its queued samples run out.
+        ClickAudio->StopDelayed(Wave->Duration);
+    }
 }
