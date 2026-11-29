@@ -1,5 +1,6 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
+#include "FerrataCamalenoCliffToe.h"
 #include "FerrataCamalenoDressing.h"
 #include "FerrataCamalenoRoad.h"
 #include "FerrataCoordinates.h"
@@ -1640,8 +1641,8 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
     {
         UMaterialInterface* StoneMaterial = LoadObject<UMaterialInterface>(nullptr,
             TEXT("/Game/Penarruscos/Materials/M_PenarruscosLimestone.M_PenarruscosLimestone"));
-        UProceduralMeshComponent* Stones = NewSurface(TEXT("CamalenoLimestoneScree"),
-            StoneMaterial ? StoneMaterial : LimestoneMaterial.Get());
+        if (!StoneMaterial) StoneMaterial = LimestoneMaterial.Get();
+        UProceduralMeshComponent* Stones = NewSurface(TEXT("CamalenoLimestoneScree"), StoneMaterial);
         Stones->SetCollisionEnabled(ECollisionEnabled::NoCollision);
         const FTerrainSurvey TerrainSurvey(Terrain, Width, Height, GeographyToSection);
         const FTerrainSurvey StartingSurvey(Ground, StartingGroundSide, StartingGroundSide, FTransform::Identity);
@@ -1653,12 +1654,15 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
         {
             return StartingSurvey.HeightAtSection(X, Y, Z);
         };
+        const auto CliffFront = [this](double Y, double Z, float& X)
+        {
+            return ScannedCliff->SampleRockX(static_cast<float>(Y), static_cast<float>(Z), X);
+        };
+        UProceduralMeshComponent* Toe = NewSurface(TEXT("CamalenoCliffToe"), StoneMaterial);
+        const int32 ToeFaces = FerrataCamalenoCliffToe::Build(*Toe, TerrainHeight, StartingGroundHeight, CliffFront);
+        UE_LOG(LogTemp, Display, TEXT("Camaleno cliff toe: %d fitted display triangles"), ToeFaces);
         TArray<FTransform> BankGrass;
-        FerrataCamalenoDressing::Build(*Stones, TerrainHeight, StartingGroundHeight,
-            [this](double Y, double Z, float& X)
-            {
-                return ScannedCliff->SampleRockX(static_cast<float>(Y), static_cast<float>(Z), X);
-            }, *DressingGrass, BankGrass);
+        FerrataCamalenoDressing::Build(*Stones, TerrainHeight, StartingGroundHeight, CliffFront, *DressingGrass, BankGrass);
         const auto AddBankCover = [this](FName Name, UStaticMesh* Mesh, const TArray<FTransform>& Instances,
             int32 FadeStart, int32 FadeEnd, bool bShadow)
         {

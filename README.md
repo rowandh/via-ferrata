@@ -35,13 +35,13 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review23/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review24/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review23`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review24`.
 
-Review 23 uses photos of Camaleño to guide the gray and buff tones of the
-playable rock face. Exposure settles more quickly when you turn from the wall
-toward the valley. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
+At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
+worn approach. The gear view shows compacted earth and embedded limestone
+chips below the first anchors. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
 
 The right hand grips its clip from the opposite face. The thumbs follow the
 gates, and the hand lets the clip settle on the wire once the gate latches.

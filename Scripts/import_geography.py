@@ -25,7 +25,7 @@ finish = HELPERS["finish"]
 color = HELPERS["color"]
 
 FOREGROUND_MATERIAL = "M_CamalenoForeground"
-FOREGROUND_VERSION = "2"
+FOREGROUND_VERSION = "4"
 FOREGROUND_TAG = "VF.CamalenoForegroundVersion"
 FOREGROUND_SOURCE_TAG = "VF.NearImageSHA256"
 
@@ -70,14 +70,23 @@ def prepare_orthophoto(source, name, attribution=None, *, folder="/Game/Textures
     return texture
 
 
-def custom_expression(mat, label, code, inputs, output_type, x, y):
+def custom_expression(mat, label, code, inputs, output_type, x, y, *, extra_outputs=()):
     fields = []
     for name, _, _ in inputs:
         field = unreal.CustomInput()
         field.set_editor_property("input_name", name)
         fields.append(field)
+    options = {}
+    if extra_outputs:
+        outputs = []
+        for name, kind in extra_outputs:
+            field = unreal.CustomOutput()
+            field.set_editor_property("output_name", name)
+            field.set_editor_property("output_type", kind)
+            outputs.append(field)
+        options["additional_outputs"] = outputs
     expression = node(mat, unreal.MaterialExpressionCustom, x, y,
-                      description=label, code=code, output_type=output_type, inputs=fields)
+                      description=label, code=code, output_type=output_type, inputs=fields, **options)
     for name, source, pin in inputs:
         connect(source, expression, name, pin)
     return expression
@@ -567,8 +576,122 @@ float rough = lerp(.875+.116*Forest,.786+.157*Stone,rock);
 return lerp(Previous,rough,Kind.x);
 """, [("Previous", *base[2]), ("Forest", forest_roughness, "R"), ("Stone", stone_roughness, "R"),
       ("Kind", surface, "")], types.CMOT_FLOAT1, -730, 6540)
-    for expression, prop in zip((base_color, surface_normal, roughness), base_outputs):
-        output(expression, prop)
+    toe_strength = node(mat, unreal.MaterialExpressionScalarParameter, -600, 7180,
+                        parameter_name="CamalenoToeFinish", default_value=1.0)
+    toe = custom_expression(mat, "Compacted earth and embedded limestone fragments", """
+struct Fragment
+{
+    float Coverage;
+    float Seat;
+    float Tone;
+    float2 Slope;
+};
+struct Fragments
+{
+    float3 Hash(float2 Cell)
+    {
+        float3 h = frac(Cell.xyx*float3(.1031,.11369,.13787));
+        h += dot(h,h.yzx+19.19);
+        return frac((h.xxy+h.yzz)*h.zyx);
+    }
+    float Patches(float2 Q)
+    {
+        float2 cell = floor(Q);
+        float2 f = frac(Q);
+        f = f*f*(3.0-2.0*f);
+        return lerp(lerp(Hash(cell).x,Hash(cell+float2(1,0)).x,f.x),
+                    lerp(Hash(cell+float2(0,1)).x,Hash(cell+float2(1,1)).x,f.x),f.y);
+    }
+    Fragment Sample(float2 Q, float Density, float Footprint, float Grain)
+    {
+        float3 seed = Hash(floor(Q));
+        float shape = frac(dot(seed,float3(4.13,6.79,12.17)));
+        float tone = frac(dot(seed,float3(8.67,15.31,4.63)));
+        float2 center = (seed.xy-.5)*.32;
+        float2 p = frac(Q)-.5-center;
+        float sine, cosine;
+        sincos(seed.z*6.2831853,sine,cosine);
+        float2 sides = float2(dot(p,float2(cosine,sine)),dot(p,float2(-sine,cosine)));
+        sides.y *= lerp(1.03,2.25,seed.x*seed.x);
+        sides.x += (tone-.5)*.56*sides.y;
+        float rounded = length(sides);
+        float broken = max(-1.18*sides.y,max(.98*sides.x+.52*sides.y,-.84*sides.x+.74*sides.y));
+        float edge = lerp(rounded,max(1.22*broken,.70*rounded),smoothstep(.12,.89,shape));
+        edge = max(.82*length(p),edge*(1.0+.58*Grain));
+        float limit = (.49-max(abs(center.x),abs(center.y)))*.82;
+        float radius = min(lerp(.105,.337,seed.y),limit*.83);
+        float aa = min(clamp(.54*Footprint,.012,.062),limit-radius);
+        float presence = smoothstep(1.0-Density-.06,1.0-Density+.06,frac(dot(seed,float3(3.91,7.13,13.21))));
+        float visible = presence*(1.0-smoothstep(.12,.30,Footprint));
+        float coverage = 1.0-smoothstep(radius-aa,radius+aa,edge);
+        float crown = 1.0-smoothstep(radius*.25,radius*1.04,edge);
+        float rim = 1.0-smoothstep(radius*.70,min(radius*1.25,limit),edge);
+        Fragment grit;
+        grit.Coverage = coverage*visible;
+        grit.Seat = rim*(1.0-crown)*visible;
+        grit.Tone = lerp(.68,1.14,tone)*lerp(.78,1.12,crown);
+        float bevel = smoothstep(radius*.18,radius*.80,edge)*grit.Coverage;
+        grit.Slope = p*rsqrt(max(dot(p,p),.002))*bevel;
+        return grit;
+    }
+};
+float apron = 1.0-smoothstep(5.2,10.6,length(Site+float2(.42,0.0)));
+float close = 1.0-smoothstep(11.0,19.0,distance(P,Eye)*.01);
+float weight = Kind.x*apron*close*saturate(Strength);
+float footprint = max(length(ddx(Site)),length(ddy(Site)));
+ToeNormal = PreviousNormal;
+ToeRoughness = PreviousRoughness;
+[branch] if (weight <= 0.0) return PreviousColor;
+
+// The packed walking surface retains finer grit; larger chips collect at its verge.
+Fragments scatter;
+float3 luminance = float3(.2126,.7152,.0722);
+float litter = dot(Forest,luminance);
+float duff = dot(Broad,luminance);
+float rock = dot(Stone,luminance);
+float bed = scatter.Patches(Site/.81+float2(54.3,8.7));
+float pocket = scatter.Patches(Site/.43+float2(22.1,92.4));
+float2 drift = float2(bed,pocket)-.5;
+float2 coarseUV = float2(dot(Site,float2(.86,.51)),dot(Site,float2(-.51,.86)))/.28+.78*drift;
+float2 fineUV = float2(dot(Site,float2(.95,-.312)),dot(Site,float2(.312,.95)))/.069+.95*drift.yx;
+float coarseDensity = lerp(.70,.44,Kind.z)*lerp(.55,1.23,pocket);
+float grain = clamp(.66*(rock-.343)+.44*(litter-.26),-.18,.18);
+Fragment coarse = scatter.Sample(coarseUV+float2(43.3,71.7),coarseDensity,footprint/.28,grain);
+Fragment grit = scatter.Sample(fineUV+float2(68.1,36.2),lerp(.54,.75,Kind.z),footprint/.069,grain);
+float chips = max(coarse.Coverage,.81*grit.Coverage);
+float2 coarseSlope = float2(.86*coarse.Slope.x-.51*coarse.Slope.y,.51*coarse.Slope.x+.86*coarse.Slope.y);
+float2 fineSlope = float2(.95*grit.Slope.x+.312*grit.Slope.y,-.312*grit.Slope.x+.95*grit.Slope.y);
+
+// Darker compressed earth shows between low patches of weathered mineral dust.
+float dust = smoothstep(.19,.83,.74*bed+.26*saturate(.49+1.7*(duff-.27)+.29*(Variation.x-.5)));
+float soilRelief = 1.0+clamp(1.89*(litter-.29)+.82*(duff-.27)+.55*(rock-.343),-.42,.37);
+float3 soil = lerp(float3(.083,.067,.050),float3(.147,.132,.111),dust);
+float3 turf = lerp(float3(.083,.106,.047),float3(.132,.136,.067),Variation.y);
+float moss = .73*Kind.y*(1.0-Kind.z);
+soil = lerp(soil,turf,moss)*soilRelief*(1.0+.06*Kind.z)+.16*(Forest-float3(litter,litter,litter));
+float3 mineral = clamp(.37*rock+.018,.060,.194)*float3(1.029,1.002,.895);
+mineral += .17*(Stone-float3(rock,rock,rock));
+float seat = max(.28*coarse.Seat,.13*grit.Seat);
+float3 rebuilt = lerp((1.0-seat)*soil,mineral*grit.Tone,.73*grit.Coverage);
+rebuilt = lerp(rebuilt,mineral*coarse.Tone,coarse.Coverage);
+
+float2 rockBump = float2(.936*StoneNormal.x-.352*StoneNormal.y,.352*StoneNormal.x+.936*StoneNormal.y);
+float2 bump = lerp(.89*ForestNormal.xy,.89*rockBump,chips)+.58*coarseSlope+.24*fineSlope*(1.0-coarse.Coverage);
+ToeNormal = lerp(PreviousNormal,normalize(float3(bump,1.0)),weight);
+float dryRoughness = lerp(.882+.102*ForestRoughness,.789+.138*StoneRoughness,chips);
+ToeRoughness = lerp(PreviousRoughness,dryRoughness,weight);
+return lerp(PreviousColor,saturate(rebuilt),weight);
+""", [("PreviousColor", base_color, ""), ("PreviousNormal", surface_normal, ""),
+      ("PreviousRoughness", roughness, ""), ("Kind", surface, ""), ("Site", site, ""),
+      ("P", world, ""), ("Eye", eye, ""), ("Strength", toe_strength, ""), ("Variation", variation, ""),
+      ("Forest", litter, "RGB"), ("Broad", broad, "RGB"), ("Stone", stone, "RGB"),
+      ("ForestNormal", forest_normal, "RGB"), ("StoneNormal", stone_normal, "RGB"),
+      ("ForestRoughness", forest_roughness, "R"), ("StoneRoughness", stone_roughness, "R")],
+        types.CMOT_FLOAT3, 0, 6000,
+        extra_outputs=(("ToeNormal", types.CMOT_FLOAT3), ("ToeRoughness", types.CMOT_FLOAT1)))
+    output(toe, properties.MP_BASE_COLOR)
+    output(toe, properties.MP_NORMAL, "ToeNormal")
+    output(toe, properties.MP_ROUGHNESS, "ToeRoughness")
 
 
 def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest="none"):
@@ -581,10 +704,11 @@ def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest=
         if not isinstance(mat, unreal.Material):
             raise RuntimeError("Expected generated Camaleño foreground material at " + path)
         revision = library.get_metadata_tag(mat, FOREGROUND_TAG)
-        if revision not in ("building", "1", FOREGROUND_VERSION):
+        if revision not in ("building", "1", "2", "3", FOREGROUND_VERSION):
             raise RuntimeError("Existing Camaleño foreground has an unrecognized generator version")
         parameters = {str(p) for p in edit.get_scalar_parameter_names(mat)}
-        expected_parameters = {"ForegroundStrength", "StartingGroundCoverage", "VistaPhotometricStrength"}
+        expected_parameters = {"ForegroundStrength", "StartingGroundCoverage", "VistaPhotometricStrength",
+                               "CamalenoToeFinish"}
         if midfield is not None:
             expected_parameters.add("MidfieldStrength")
         if (revision == FOREGROUND_VERSION and
