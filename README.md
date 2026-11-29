@@ -52,9 +52,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review34/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review35/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review34`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review35`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -64,15 +64,15 @@ Each thumb curls back under the staple when its hand plants. During a transfer,
 the hand cups the carabiner spine and the thumb follows the gate. The hand moves
 clear before reaching back for the staple. When the gate latches, the clip
 settles against the steel under its weight.
-The hand makes room around nearby lanyards as it reaches for a free clip. When
-reaching for a clip already on the wire, it curves around the frame before
-cupping the spine. During the reach and return, the game checks the skinned
+The thumb curls in early to clear the lanyard when picking up a free clip.
+As the glove settles around the clip's spine, the game checks the skinned
 glove against the wire, clips and lanyards.
 Rockfall and aftershocks send limestone fragments tumbling and breaking on
 impact. Rain lowers clouds over the ridgeline and darkens the rock.
 Peñarruscos completes the six-course circuit with 230 moves past
 72 individually fitted staples, the Espatarrado traverse and the Deva valley.
-Press V to look out and F to inspect the active clip.
+Press V to look out and F to inspect the clips. When a single clip hangs free,
+the gear view leans around the sleeve to frame the clip and its lanyard.
 [Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 ## Setup on macOS
