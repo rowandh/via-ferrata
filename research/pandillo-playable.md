@@ -18,6 +18,14 @@ The game compresses the equipped line to 31.45 m, with an 18.19 m rise from the 
 
 There are 24 staples and 18 natural grip positions. Consecutive staples in the steel groups are 68–92 cm apart along the fitted face. The longest move is 97 cm on the descent. Twelve anchors keep a continuous cable across the traverse and descent. Wet holds and a deliberately loose staple are game conditions.
 
+The wall combines Poly Haven's Rock Boulder Dry and Forest Ground 01 scans at
+a 1.75 m repeat. The material projects them in world space from three
+directions, keeping the stone grain at the same scale across the steep face,
+shelf and return. Authored surface paint marks where turf gathers, and rain
+darkens the stone and increases its sheen. [Scan attribution](assets.json)
+Diffuse sky light reveals more of the woodland on the shaded bank, where the
+intervening ridges block direct sun.
+
 ## Placement checks
 
 The portable C++ simulation completed the route with both clips attached at the finish in calm, wind, rockfall, insects, wet and tremor runs. Sampling the fitted cable gave a minimum clearance of 27.8 cm from the mesh and 14.7 cm from exposed staple steel. Both grips are visible from the authored stance at each position in straight-line mesh checks. These checks cover the layout and simulation. The macOS replay covers in-engine clipping and camera behavior.

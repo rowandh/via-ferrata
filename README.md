@@ -48,13 +48,14 @@ remain limiting in long look-downs.
 | On the route | Views from the climb |
 | --- | --- |
 | ![First-person view of a gloved climber transferring the left carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the left clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
+| ![A gloved hand grips a single steel staple beside the safety cable on a rough cliff](docs/screenshots/pandillo-traverse.jpg)<br>**Pandillo** · Working left across the rocky shelf. | ![Weathered stone in the foreground and wooded slopes across the Pandillo valley](docs/screenshots/pandillo-valley.jpg)<br>**Pandillo** · Looking out from the crest. |
 | ![A narrow suspended bridge and its safety cables above the pool at Sorrosal](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review35/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review36/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review35`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review36`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -194,6 +195,7 @@ python3 Scripts/project.py playtest --scenario penarruscos-preview
 python3 Scripts/project.py playtest --scenario penarruscos-section
 python3 Scripts/project.py playtest --scenario penarruscos-wet
 python3 Scripts/project.py playtest --scenario penarruscos-unlock
+python3 Scripts/project.py playtest --scenario campaign
 
 # Isolated editor/PIE save migration and ordinary summit-write checks:
 python3 Scripts/test_progress_migration.py --run
@@ -206,6 +208,10 @@ When launching the game executable directly, add `-VFTransferFrames` to
 `-VFAutoPlay=transfer` to capture both clip transfers from the player's gear view.
 Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check the right clip hanging
 free while the left clip stays on the incoming wire.
+
+The campaign replay starts with a fresh isolated profile and climbs all six
+courses through the arcade menu using the configured keyboard bindings. Its
+report records rendered gate crossings and the completion time for each course.
 
 Progress uses `ViaFerrataProgressV2`, including each course's best time and the
 completions that unlock the next five courses. If no V2 save exists, the legacy Camaleño
