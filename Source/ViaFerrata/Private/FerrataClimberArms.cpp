@@ -621,23 +621,138 @@ FVector UFerrataClimberArms::SkinPadVertex(int32 Side, int32 Index) const
 
 bool UFerrataClimberArms::GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles)
 {
+    return SkinGloveSurface(Side, WorldTriangles, false);
+}
+
+bool UFerrataClimberArms::SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose)
+{
     WorldTriangles.Reset();
     if (Side < 0 || Side > 1 || GloveTriangles[Side].IsEmpty()) return false;
     const FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
     FSkinWeightVertexBuffer* Weights = GetSkinWeightBuffer(0);
     if (!RenderData || RenderData->LODRenderData.IsEmpty() || !Weights) return false;
     const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
-    TArray<FMatrix44f> RefToLocal;
-    GetCurrentRefToLocalMatrices(RefToLocal, 0);
+    TArray<FVector3f> SolverPositions;
+    if (bUseSolverPose)
+    {
+        TArray<FMatrix44f> RefToLocal;
+        const auto& InverseBind = GetSkinnedAsset()->GetRefBasesInvMatrix();
+        RefToLocal.Reserve(PoseComponent.Num());
+        for (int32 Bone = 0; Bone < PoseComponent.Num(); ++Bone)
+            RefToLocal.Add(InverseBind[Bone] * FMatrix44f(PoseComponent[Bone].ToMatrixWithScale()));
+        // The per-vertex API reads the committed component pose in UE 5.8.
+        ComputeSkinnedPositions(this, SolverPositions, RefToLocal, LOD, *Weights);
+    }
     TArray<FVector> Skinned;
     Skinned.Reserve(GloveVertices[Side].Num());
     for (int32 Vertex : GloveVertices[Side])
-        Skinned.Add(GetComponentTransform().TransformPosition(FVector(GetSkinnedVertexPosition(this, Vertex, LOD, *Weights, RefToLocal))));
+    {
+        const FVector3f Position = bUseSolverPose ? SolverPositions[Vertex] : GetSkinnedVertexPosition(this, Vertex, LOD, *Weights);
+        Skinned.Add(GetComponentTransform().TransformPosition(FVector(Position)));
+    }
 
     WorldTriangles.Reserve(3 * GloveTriangles[Side].Num());
     for (const FIntVector& Triangle : GloveTriangles[Side])
         for (int32 Index : {Triangle.X, Triangle.Y, Triangle.Z}) WorldTriangles.Add(Skinned[Index]);
     return true;
+}
+
+FVector UFerrataClimberArms::ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
+                                                        double Transfer, const FFerrataHandTransition& Transition)
+{
+    // A reaching hand can yield a little while both actual grip contacts stay planted.
+    const double MaximumOffset = 2.0 * FMath::SmoothStep(0.025, 0.45, Transfer)
+        * (1.0 - FMath::SmoothStep(0.97, 1.0, Transfer));
+    constexpr double AirGap = 0.16;
+    TArray<FVector> Triangles;
+    if (MaximumOffset <= KINDA_SMALL_NUMBER || !SkinGloveSurface(Side, Triangles, true))
+        return FVector::ZeroVector;
+
+    TArray<FVector> Samples;
+    Samples.Reserve(Triangles.Num() * 7 / 3);
+    const FQuat ToLocal = ClipRotation.Inverse();
+    for (int32 I = 0; I < Triangles.Num(); I += 3)
+    {
+        const FVector A = ToLocal.RotateVector(Triangles[I] - Target);
+        const FVector B = ToLocal.RotateVector(Triangles[I+1] - Target);
+        const FVector C = ToLocal.RotateVector(Triangles[I+2] - Target);
+        Samples.Append({A, B, C, (A+B)*0.5, (B+C)*0.5, (C+A)*0.5, (A+B+C)/3.0});
+    }
+    struct FTubeSamples
+    {
+        TArray<FVector> RelativePoints;
+        FVector Axis;
+        double InverseLengthSquared;
+        double Radius;
+        int32 Kind;
+    };
+    TArray<FTubeSamples> Nearby;
+    for (const FFerrataHandObstacle& Obstacle : Transition.Obstacles)
+    {
+        const FVector Start = ToLocal.RotateVector(Obstacle.Start - Target);
+        const FVector End = ToLocal.RotateVector(Obstacle.End - Target);
+        const FVector Axis = End - Start;
+        if (Axis.SizeSquared() <= UE_SMALL_NUMBER) continue;
+        const double Radius = Obstacle.Radius + AirGap;
+        const double SearchRadius = Radius + MaximumOffset;
+        const FBox Bounds(Start.ComponentMin(End) - FVector(SearchRadius), Start.ComponentMax(End) + FVector(SearchRadius));
+        FTubeSamples Tube{{}, Axis, 1.0 / Axis.SizeSquared(), Radius, static_cast<int32>(Obstacle.Kind)};
+        for (const FVector& Sample : Samples)
+        {
+            if (Bounds.IsInsideOrOn(Sample)
+                && FMath::PointDistToSegmentSquared(Sample, Start, End) <= FMath::Square(SearchRadius))
+                Tube.RelativePoints.Add(Sample - Start);
+        }
+        if (!Tube.RelativePoints.IsEmpty()) Nearby.Add(MoveTemp(Tube));
+    }
+
+    const auto Score = [&](const FVector& Offset) {
+        constexpr double Weight[] = {0.6, 1.0, 1.7, 1.15, 1.5};
+        double Depth[UE_ARRAY_COUNT(Weight)] = {};
+        for (const FTubeSamples& Tube : Nearby)
+        {
+            double ClosestSquared = TNumericLimits<double>::Max();
+            for (const FVector& Point : Tube.RelativePoints)
+            {
+                const FVector Shifted = Point + Offset;
+                const double Along = FMath::Clamp(FVector::DotProduct(Shifted, Tube.Axis) * Tube.InverseLengthSquared, 0.0, 1.0);
+                ClosestSquared = FMath::Min(ClosestSquared, (Shifted - Tube.Axis * Along).SizeSquared());
+            }
+            Depth[Tube.Kind] = FMath::Max(Depth[Tube.Kind], Tube.Radius - FMath::Sqrt(ClosestSquared));
+        }
+        double Cost = 0.035 * Offset.SizeSquared() + 0.04 * FVector::DistSquared(Offset, TransitionCorrection);
+        for (int32 Kind = 0; Kind < UE_ARRAY_COUNT(Weight); ++Kind) Cost += Weight[Kind] * FMath::Square(Depth[Kind]);
+        return Cost;
+    };
+
+    FVector Correction = FVector::ZeroVector;
+    double BestScore = Score(Correction);
+    const auto Try = [&](const FVector& Offset) {
+        const FVector Candidate = Offset.GetClampedToMaxSize(MaximumOffset);
+        const double Loss = Score(Candidate);
+        if (Loss >= BestScore) return false;
+        Correction = Candidate;
+        BestScore = Loss;
+        return true;
+    };
+    Try(TransitionCorrection);
+    for (double Step : {1.25, 0.625, 0.3125})
+    {
+        for (int32 Pass = 0; Pass < 2; ++Pass)
+        {
+            const FVector Start = Correction;
+            bool bImproved = false;
+            for (const FVector& Axis : {FVector::ForwardVector, FVector::RightVector, FVector::UpVector})
+            {
+                bImproved |= Try(Start - Axis * Step);
+                bImproved |= Try(Start + Axis * Step);
+            }
+            if (!bImproved) break;
+        }
+    }
+    constexpr double MaxCorrectionSpeed = 72.0;
+    const FVector Change = (Correction - TransitionCorrection).GetClampedToMaxSize(MaxCorrectionSpeed * Transition.DeltaSeconds);
+    return (TransitionCorrection + Change).GetClampedToMaxSize(MaximumOffset);
 }
 
 bool UFerrataClimberArms::GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic)
@@ -965,7 +1080,8 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
                                     const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
                                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
-                                    const FVector& HarnessCenter, const FQuat& BodyFacing)
+                                    const FVector& HarnessCenter, const FQuat& BodyFacing,
+                                    const FFerrataHandTransition& Transition)
 {
     if (!bReady || !bVisible)
     {
@@ -983,8 +1099,38 @@ void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip
         Body.SetLocation(FVector(10, 0, -28));
         SetComponentBone(Chest, Body);
     }
-    PoseArm(0, LeftGrip, LeftTransfer, bHanging, LeftReachRelease, LeftClipRotation, LeftGate, LeftRockBlend, LeftGripYaw);
-    PoseArm(1, RightGrip, RightTransfer, bHanging, RightReachRelease, RightClipRotation, RightGate, RightRockBlend, RightGripYaw);
+    const int32 SideInTransition = bHanging ? INDEX_NONE : Transition.Side;
+    if (SideInTransition == INDEX_NONE || SideInTransition != TransitionSide)
+        TransitionCorrection = FVector::ZeroVector;
+    TransitionSide = SideInTransition;
+    const FVector Grips[] = {LeftGrip, RightGrip};
+    const float Transfers[] = {LeftTransfer, RightTransfer};
+    const float Release[] = {LeftReachRelease, RightReachRelease};
+    const FQuat Rotations[] = {LeftClipRotation, RightClipRotation};
+    const FFerrataThumbGate Gates[] = {LeftGate, RightGate};
+    const float Rock[] = {LeftRockBlend, RightRockBlend};
+    const float Yaw[] = {LeftGripYaw, RightGripYaw};
+    for (int32 Side = 0; Side < 2; ++Side)
+    {
+        const auto PoseHand = [&](const FVector& Target) {
+            PoseArm(Side, Target, Transfers[Side], bHanging, Release[Side], Rotations[Side], Gates[Side], Rock[Side], Yaw[Side]);
+        };
+        if (Side != SideInTransition)
+        {
+            PoseHand(Grips[Side]);
+            continue;
+        }
+
+        TArray<FTransform> BeforeReach = BoneSpaceTransforms;
+        PoseHand(Grips[Side]);
+        TransitionCorrection = ResolveTransitionClearance(Side, Grips[Side], Rotations[Side], Transfers[Side], Transition);
+        if (!TransitionCorrection.IsNearlyZero())
+        {
+            BoneSpaceTransforms = MoveTemp(BeforeReach);
+            RebuildPose();
+            PoseHand(Grips[Side] + Rotations[Side].RotateVector(TransitionCorrection));
+        }
+    }
     MarkRefreshTransformDirty();
     RefreshBoneTransforms();
     PoseClothes(HarnessCenter, bHanging);

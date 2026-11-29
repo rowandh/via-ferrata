@@ -1473,6 +1473,7 @@ void AFerrataPawn::UpdateGear(float Dt)
     Harness->UpdatePose(Pins[0], Pins[1], bClimberVisible && ClimberArms->GetClothesMesh());
     FVector Targets[2];
     FFerrataThumbGate ThumbGates[2];
+    TArray<FVector> WorldRopes[2];
     for (int32 Hand = 0; Hand < 2; ++Hand)
     {
         const FVector& Pin = Pins[Hand];
@@ -1491,6 +1492,7 @@ void AFerrataPawn::UpdateGear(float Dt)
             ? Environment->GetCableSpan(ClipTransfer.Span) : nullptr;
         Lanyards[Hand].StepRope(PoseDt, Pin, Pose, bHanging && State.clips[Hand] >= 0, Rope,
             ClipGateAngles[Hand], TransferSpan);
+        if (ClipTransfer.Hand != INDEX_NONE) WorldRopes[Hand] = Rope;
         const FTransform TetherTransform = Tethers[Hand]->GetComponentTransform();
         for (FVector& Point : Rope) Point = TetherTransform.InverseTransformPosition(Point);
         Tube(Tethers[Hand], Rope, FFerrataLanyard::RopeRadiusCm);
@@ -1503,11 +1505,57 @@ void AFerrataPawn::UpdateGear(float Dt)
             OnClipChanged(Hand, bAttached);
         }
     }
+
+    FFerrataHandTransition Transition;
+    const int32 ReachingHand = ClipTransfer.Hand;
+    if (bClimberVisible && !bHanging && ReachingHand != INDEX_NONE
+        && ClipGripBlend[ReachingHand] > 0.f && ClipGripBlend[ReachingHand] < 1.f)
+    {
+        using EKind = FFerrataHandObstacle::EKind;
+        Transition.Side = ReachingHand;
+        Transition.DeltaSeconds = PoseDt;
+        const auto Append = [&](const FVector& A, const FVector& B, double Radius, EKind Kind) {
+            if (FMath::PointDistToSegmentSquared(Targets[ReachingHand], A, B) <= FMath::Square(24.0))
+                Transition.Obstacles.Add({A, B, Radius, Kind});
+        };
+        for (int32 Hand = 0; Hand < 2; ++Hand)
+        {
+            const FTransform Pose = GetClipWorldPose(Hand);
+            const EKind FrameKind = Hand == ReachingHand ? EKind::Frame : EKind::AdjacentClip;
+            const EKind GateKind = Hand == ReachingHand ? EKind::Gate : EKind::AdjacentClip;
+            FVector Previous = Pose.TransformPosition(FerrataCarabiner::BodyPoint(0));
+            for (int32 Index = 1; Index < FerrataCarabiner::BodyPointCount; ++Index)
+            {
+                const FVector Point = Pose.TransformPosition(FerrataCarabiner::BodyPoint(Index));
+                Append(Previous, Point, FerrataCarabiner::BodyRadius, FrameKind);
+                Previous = Point;
+            }
+            const auto Gate = FerrataCarabiner::GetGate(ClipGateAngles[Hand]);
+            Append(Pose.TransformPosition(Gate.Hinge), Pose.TransformPosition(Gate.Tip), FerrataCarabiner::GateRadius, GateKind);
+            Append(ThumbGates[Hand].Start, ThumbGates[Hand].End, FerrataCarabiner::SleeveRadius, GateKind);
+            for (int32 Index = 1; Index < WorldRopes[Hand].Num(); ++Index)
+                Append(WorldRopes[Hand][Index-1], WorldRopes[Hand][Index], FFerrataLanyard::RopeRadiusCm, EKind::Lanyard);
+        }
+        const TSet<int32> NearbySpans{State.clips[0], State.clips[1], ClipTransfer.Span, State.clipTargetSegment - 1,
+                                     State.clipTargetSegment, State.clipTargetSegment + 1};
+        for (int32 Index : NearbySpans)
+        {
+            const FFerrataCableSpan* Span = Environment->GetCableSpan(Index);
+            if (!Span) continue;
+            FVector Previous = Span->Sample(0.0);
+            for (int32 Piece = 1; Piece <= FFerrataCableSpan::Pieces; ++Piece)
+            {
+                const FVector Point = Span->Sample(static_cast<double>(Piece) / FFerrataCableSpan::Pieces);
+                Append(Previous, Point, Span->RadiusCm, EKind::Wire);
+                Previous = Point;
+            }
+        }
+    }
     ClimberArms->UpdatePose(CameraPosition + BodyFacing.GetForwardVector() * TraverseLean, Targets[0], Targets[1],
         ClipGripBlend[0], ClipGripBlend[1], bHanging, bClimberVisible,
         HandRelease[0] * (1 - ClipGripBlend[0]), HandRelease[1] * (1 - ClipGripBlend[1]),
         Gear[0]->GetComponentQuat(), Gear[1]->GetComponentQuat(), ThumbGates[0], ThumbGates[1],
-        HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1], HarnessCenter, BodyFacing);
+        HandRockBlend[0], HandRockBlend[1], HandGripYaw[0], HandGripYaw[1], HarnessCenter, BodyFacing, Transition);
     ++GearPoseVersion;
 }
 

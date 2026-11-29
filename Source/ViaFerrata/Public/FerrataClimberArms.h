@@ -15,6 +15,22 @@ struct FFerrataThumbGate
     float OpenDegrees = 0.f;
 };
 
+struct FFerrataHandObstacle
+{
+    enum class EKind : uint8 { Frame, Gate, Wire, Lanyard, AdjacentClip, Count };
+    FVector Start;
+    FVector End;
+    double Radius;
+    EKind Kind;
+};
+
+struct FFerrataHandTransition
+{
+    int32 Side = INDEX_NONE;
+    double DeltaSeconds = 0;
+    TArray<FFerrataHandObstacle> Obstacles;
+};
+
 struct FFerrataThumbDiagnostic
 {
     FVector SolverPad, DefaultSkinnedPad, ExplicitSkinnedPad, Target, Wrist, ThumbBase;
@@ -43,7 +59,8 @@ public:
                     const FQuat& LeftClipRotation, const FQuat& RightClipRotation,
                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
-                    const FVector& HarnessCenter, const FQuat& BodyFacing);
+                    const FVector& HarnessCenter, const FQuat& BodyFacing,
+                    const FFerrataHandTransition& Transition);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
     bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles);
@@ -91,6 +108,8 @@ private:
     TArray<FIntVector> ThumbPadTriangles[2];
     TArray<int32> GloveVertices[2];
     TArray<FIntVector> GloveTriangles[2];
+    FVector TransitionCorrection = FVector::ZeroVector;
+    int32 TransitionSide = INDEX_NONE;
     FIntVector ThumbContactTriangle[2];
     double ThumbFitAngles[2][4] = {{0,0,0,0}, {0,0,0,0}};
     FVector ThumbGateTargets[2] = {FVector::ZeroVector,FVector::ZeroVector};
@@ -106,6 +125,9 @@ private:
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
                  const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw);
     void CacheHandSurfaces();
+    bool SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose);
+    FVector ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
+                                       double Transfer, const FFerrataHandTransition& Transition);
     FVector SkinPadVertex(int32 Side, int32 Index) const;
     void PoseClipThumb(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
 };
