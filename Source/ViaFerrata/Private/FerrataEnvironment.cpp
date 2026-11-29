@@ -1030,6 +1030,7 @@ void AFerrataEnvironment::ConfigureFittedCourse(int32 CourseIndex, const FTransf
     TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TerrainPath);
     Sun->SetRelativeRotation(bSocueva ? FRotator(-47, -142, 0) : bValdeon ? FRotator(-53, -79, 0)
         : bPandillo ? FRotator(-38, -22, 0) : FRotator(-41, -34, 0));
+    if (bPandillo) SkyLight->SetIntensity(2.35f);
     if (bValdeon) SkyLight->SetIntensity(1.25f);
     if (bSocueva) SkyLight->SetIntensity(1.15f);
     Fog->FogInscatteringLuminance = bPandillo ? FLinearColor(0.56f, 0.68f, 0.70f) : FLinearColor(0.61f, 0.70f, 0.78f);
