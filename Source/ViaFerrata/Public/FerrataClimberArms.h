@@ -145,5 +145,7 @@ private:
     FVector ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
                                        double Transfer, const FFerrataHandTransition& Transition);
     FVector SkinPadVertex(int32 Side, int32 Index) const;
-    void PoseClipThumb(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
+    void ApplyThumbAngles(const int32 (&Joints)[4], const FVector& CurlAxis, const FVector& SurfaceNormal, const FVector4& Angles);
+    void PoseClipThumb(int32 Side, const int32 (&Joints)[4], double Blend, const FVector& CurlAxis,
+                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate);
 };

@@ -1040,6 +1040,37 @@ bool AFerrataPlaytest::CheckSettledHands(const TCHAR* Name)
     Check->SetNumberField(TEXT("maxSettledBoneErrorCm"),Error);
     Check->SetNumberField(TEXT("leftSupportRow"),Left);
     Check->SetNumberField(TEXT("rightSupportRow"),Right);
+    if (bDetailedClipClearance && Pawn->ClimberArms)
+    {
+        using namespace UE::Geometry;
+        TArray<TSharedPtr<FJsonValue>> ThumbPads;
+        for (int32 Side = 0; Side < 2; ++Side)
+        {
+            const auto* Staple = Pawn->FittedHardware.Staples.Find(Side == 0 ? Left : Right);
+            TArray<FVector> Pad;
+            if (!Staple || !Staple->bDrawStaple || !Pawn->ClimberArms->GetThumbPadTriangles(Side, Pad) || Pad.IsEmpty()) continue;
+            const FVector HalfSpan = Staple->GripRotation().RotateVector(FVector::RightVector) * (Staple->GripWidthCm * 0.5);
+            const FSegment3d Bar(Staple->GripCenter - HalfSpan, Staple->GripCenter + HalfSpan);
+            double ClosestSquared = TNumericLimits<double>::Max();
+            FVector GripPoint = FVector::ZeroVector;
+            for (int32 I = 0; I < Pad.Num(); I += 3)
+            {
+                const FTriangle3d Triangle(Pad[I], Pad[I + 1], Pad[I + 2]);
+                FDistSegment3Triangle3d Distance(Bar, Triangle);
+                const double Squared = Distance.GetSquared();
+                if (!FMath::IsFinite(Squared) || Squared >= ClosestSquared) continue;
+                ClosestSquared = Squared;
+                GripPoint = Distance.TriangleClosest;
+            }
+            if (ClosestSquared == TNumericLimits<double>::Max()) continue;
+            const auto Thumb = MakeShared<FJsonObject>();
+            Thumb->SetNumberField(TEXT("side"), Side);
+            Thumb->SetNumberField(TEXT("padToBarAxisCm"), FMath::Sqrt(ClosestSquared));
+            Thumb->SetNumberField(TEXT("padBelowBarCm"), Staple->GripCenter.Z - GripPoint.Z);
+            ThumbPads.Add(MakeShared<FJsonValueObject>(Thumb));
+        }
+        Check->SetArrayField(TEXT("stapleThumbPads"), MoveTemp(ThumbPads));
+    }
     MovementChecks.Add(MakeShared<FJsonValueObject>(Check));
     if (!bValid) Finish(false,FString::Printf(TEXT("Hands missed their actual staple after %s."),Name));
     return bValid;

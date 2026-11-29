@@ -33,6 +33,8 @@ constexpr FClipFingerPose ClipFingerPoses[4] = {
 // Relax around the spine between transfers and press the sleeve as it opens.
 const FVector4 RelaxedClipThumb(26, -37.5, 28, 9);
 const FVector4 PressingClipThumb(40, -40.5, 43.5, 10);
+const FVector4 GrippingStapleThumb(34.5, -4, 55, 42);
+const FVector4 ReachingStapleThumb(35, 10, 55, 39);
 
 FVector RestLegPoint(FVector Point, bool bHanging)
 {
@@ -861,7 +863,34 @@ bool UFerrataClimberArms::GetThumbPadTriangles(int32 Side, TArray<FVector>& Worl
     return true;
 }
 
-void UFerrataClimberArms::PoseClipThumb(int32 Side, double Blend, const FVector& CurlAxis, const FVector& SurfaceNormal, const FFerrataThumbGate& Gate)
+void UFerrataClimberArms::ApplyThumbAngles(const int32 (&Joints)[4], const FVector& CurlAxis,
+                                          const FVector& SurfaceNormal, const FVector4& Angles)
+{
+    // The thumb's CMC has opposition/abduction, unlike the four finger hinges.
+    const FVector ThumbDirection = (PoseComponent[Joints[1]].GetLocation()-PoseComponent[Joints[0]].GetLocation()).GetSafeNormal();
+    const FVector OppositionAxis = FVector::CrossProduct(ThumbDirection,SurfaceNormal).GetSafeNormal(SMALL_NUMBER,CurlAxis);
+    const FVector AbductionAxis = FVector::CrossProduct(ThumbDirection,OppositionAxis).GetSafeNormal();
+    FVector LocalAxes[4];
+    LocalAxes[0] = PoseComponent[Joints[0]].InverseTransformVectorNoScale(OppositionAxis);
+    LocalAxes[1] = PoseComponent[Joints[0]].InverseTransformVectorNoScale(AbductionAxis);
+    for (int32 J = 1; J < 3; ++J)
+    {
+        const FVector Direction = (PoseComponent[Joints[J+1]].GetLocation()-PoseComponent[Joints[J]].GetLocation()).GetSafeNormal();
+        const FVector Hinge = FVector::CrossProduct(Direction,-SurfaceNormal).GetSafeNormal(SMALL_NUMBER,CurlAxis);
+        LocalAxes[J+1] = PoseComponent[Joints[J]].InverseTransformVectorNoScale(Hinge);
+    }
+    for (int32 Parameter = 0; Parameter < 4; ++Parameter)
+    {
+        const int32 Joint = Joints[FMath::Max(0, Parameter - 1)];
+        FTransform Bone = PoseComponent[Joint];
+        const FVector Axis = Bone.TransformVectorNoScale(LocalAxes[Parameter]).GetSafeNormal();
+        Bone.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Angles[Parameter])) * Bone.GetRotation()).GetNormalized());
+        SetComponentBone(Joint, Bone);
+    }
+}
+
+void UFerrataClimberArms::PoseClipThumb(int32 Side, const int32 (&Joints)[4], double Blend, const FVector& CurlAxis,
+                                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate)
 {
     if (Blend <= 0 || ThumbPadTriangles[Side].IsEmpty())
     {
@@ -873,31 +902,13 @@ void UFerrataClimberArms::PoseClipThumb(int32 Side, double Blend, const FVector&
     const double Radius = Gate.Radius/GetComponentScale().X;
     const FVector GateAxis = End-Start;
     if (GateAxis.SizeSquared() < 0.01) return;
-    const FString Prefix = Side == 0 ? TEXT("L_") : TEXT("R_");
-    int32 Joints[3];
     FTransform RungPose[3];
     for (int32 J = 0; J < 3; ++J)
     {
-        Joints[J] = GetBoneIndex(FName(*FString::Printf(TEXT("%sthumb%d"),*Prefix,J+1)));
         RungPose[J] = BoneSpaceTransforms[Joints[J]];
         BoneSpaceTransforms[Joints[J]] = ReferenceLocal[Joints[J]];
     }
     RebuildPose();
-    // The thumb's CMC has opposition/abduction, unlike the four finger hinges.
-    // Derive its axes from the authored thumb, not the rung's finger-curl axis.
-    const FVector ThumbDirection = (PoseComponent[Joints[1]].GetLocation()-PoseComponent[Joints[0]].GetLocation()).GetSafeNormal();
-    const FVector OppositionAxis = FVector::CrossProduct(ThumbDirection,SurfaceNormal).GetSafeNormal(SMALL_NUMBER,CurlAxis);
-    const FVector AbductionAxis = FVector::CrossProduct(ThumbDirection,OppositionAxis).GetSafeNormal();
-    FVector LocalAxes[4];
-    LocalAxes[0] = PoseComponent[Joints[0]].InverseTransformVectorNoScale(OppositionAxis);
-    LocalAxes[1] = PoseComponent[Joints[0]].InverseTransformVectorNoScale(AbductionAxis);
-    for (int32 J = 1; J < 3; ++J)
-    {
-        const int32 Child = GetBoneIndex(FName(*FString::Printf(TEXT("%sthumb%d"),*Prefix,J+2)));
-        const FVector Direction = (PoseComponent[Child].GetLocation()-PoseComponent[Joints[J]].GetLocation()).GetSafeNormal();
-        const FVector Hinge = FVector::CrossProduct(Direction,-SurfaceNormal).GetSafeNormal(SMALL_NUMBER,CurlAxis);
-        LocalAxes[J+1] = PoseComponent[Joints[J]].InverseTransformVectorNoScale(Hinge);
-    }
     const FIntVector ContactTriangle = ThumbContactTriangle[Side];
     const auto PadPoint = [this,Side,ContactTriangle]() {
         return (SkinPadVertex(Side,ContactTriangle.X)+SkinPadVertex(Side,ContactTriangle.Y)+SkinPadVertex(Side,ContactTriangle.Z))/3;
@@ -907,14 +918,8 @@ void UFerrataClimberArms::PoseClipThumb(int32 Side, double Blend, const FVector&
     // The second cross product in the CMC frame reverses the sign of mirrored abduction.
     if (Side == 1) Angles.Y = -Angles.Y;
     for (int32 Parameter = 0; Parameter < 4; ++Parameter)
-    {
         ThumbFitAngles[Side][Parameter] = Angles[Parameter];
-        const int32 Joint = Joints[FMath::Max(0, Parameter - 1)];
-        FTransform Bone = PoseComponent[Joint];
-        const FVector Axis = Bone.TransformVectorNoScale(LocalAxes[Parameter]).GetSafeNormal();
-        Bone.SetRotation((FQuat(Axis, FMath::DegreesToRadians(Angles[Parameter])) * Bone.GetRotation()).GetNormalized());
-        SetComponentBone(Joint, Bone);
-    }
+    ApplyThumbAngles(Joints, CurlAxis, SurfaceNormal, Angles);
     for (int32 J = 0; J < 3; ++J)
         BoneSpaceTransforms[Joints[J]].SetRotation(FQuat::Slerp(RungPose[J].GetRotation(),BoneSpaceTransforms[Joints[J]].GetRotation(),Blend).GetNormalized());
     RebuildPose();
@@ -1102,18 +1107,41 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
             RebuildPose();
         }
     }
-    // Fixed flex keeps the thumb outside the palm; endpoint CCD crossed the glove.
-    // Measured source joints put the tip 2.2cm behind and 1.6cm below the rung.
-    const double ThumbFlexDegrees[] = {55, 35, 20};
-    for (int32 Joint = 1; Joint <= 3; ++Joint)
+    int32 ThumbJoints[4];
+    for (int32 J = 0; J < 4; ++J) ThumbJoints[J] = BoneIndex(FString::Printf(TEXT("thumb%d"), J + 1));
+    const double LegacyThumbBlend = FMath::Max(RockGrip, ClipBlend);
+    if (LegacyThumbBlend > 0)
     {
-        const int32 Index = BoneIndex(FString::Printf(TEXT("thumb%d"), Joint));
-        FTransform Bone = PoseComponent[Index];
-        const FQuat Flex(CurlAxis, FMath::DegreesToRadians(ThumbFlexDegrees[Joint - 1] * (1 - Release * 0.7) * (1 - RockGrip * 0.48)));
-        Bone.SetRotation((Flex * Bone.GetRotation()).GetNormalized());
-        SetComponentBone(Index, Bone);
+        // Preserve the rock grip and the established transition into clip pressure.
+        const double ThumbFlexDegrees[] = {55, 35, 20};
+        for (int32 J = 0; J < 3; ++J)
+        {
+            FTransform Bone = PoseComponent[ThumbJoints[J]];
+            const FQuat Flex(CurlAxis, FMath::DegreesToRadians(ThumbFlexDegrees[J] * (1 - Release * 0.7) * (1 - RockGrip * 0.48)));
+            Bone.SetRotation((Flex * Bone.GetRotation()).GetNormalized());
+            SetComponentBone(ThumbJoints[J], Bone);
+        }
     }
-    PoseClipThumb(Side, ClipBlend, CurlAxis, SurfaceNormal, Gate);
+    if (LegacyThumbBlend < 1)
+    {
+        FQuat LegacyRotations[3];
+        for (int32 J = 0; J < 3; ++J)
+        {
+            LegacyRotations[J] = BoneSpaceTransforms[ThumbJoints[J]].GetRotation();
+            BoneSpaceTransforms[ThumbJoints[J]] = ReferenceLocal[ThumbJoints[J]];
+        }
+        RebuildPose();
+        FVector4 Angles = FMath::Lerp(GrippingStapleThumb, ReachingStapleThumb, Release);
+        Angles.Y *= GripMirror;
+        ApplyThumbAngles(ThumbJoints, CurlAxis, SurfaceNormal, Angles);
+        for (int32 J = 0; J < 3; ++J)
+        {
+            auto& Bone = BoneSpaceTransforms[ThumbJoints[J]];
+            Bone.SetRotation(FQuat::Slerp(Bone.GetRotation(), LegacyRotations[J], LegacyThumbBlend).GetNormalized());
+        }
+        RebuildPose();
+    }
+    PoseClipThumb(Side, ThumbJoints, ClipBlend, CurlAxis, SurfaceNormal, Gate);
 }
 
 void UFerrataClimberArms::UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,

@@ -43,8 +43,9 @@ At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
 chips below the first anchors. [Camaleño route photographs](https://picosxtreme.com/actividades/via-ferrata-camaleno/)
 
-The right hand grips its clip from the opposite face. The thumbs follow the
-gates, and the hand lets the clip settle on the wire once the gate latches.
+Each thumb curls back under the staple when its hand plants. During a transfer,
+the thumb follows the carabiner gate and the hand lets the clip settle on the
+wire once the gate latches.
 Review 22 adjusts each glove's approach and withdrawal around the wire, clips
 and lanyards. The Camaleño replay measured clear space between the glove and
 wire during held transfers. Brief overlaps remain during reaches and where
