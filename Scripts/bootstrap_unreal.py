@@ -36,6 +36,7 @@ def blueprint(name, parent_path):
 def prepare():
     runpy.run_path(str(ROOT / "Scripts/create_materials.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_geography.py"), run_name="__main__")
+    runpy.run_path(str(ROOT / "Scripts/import_camaleno_road.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_cliff.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_vegetation.py"), run_name="__main__")
     runpy.run_path(str(ROOT / "Scripts/import_grass.py"), run_name="__main__")

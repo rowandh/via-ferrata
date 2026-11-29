@@ -85,6 +85,7 @@ https://creativecommons.org/licenses/by/4.0/
 
 Original WMS image bytes were retained. The game maps these images over resampled
 terrain, blends regional and local imagery, and applies real-time scene lighting.
+Camaleño's foreground road edges and markings were traced from the 2023 image.
 
 LA HERMIDA BUILDINGS, WOODLAND AND RIVER
 

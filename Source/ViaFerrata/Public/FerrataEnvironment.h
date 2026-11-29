@@ -121,6 +121,7 @@ private:
     UPROPERTY() TObjectPtr<USkyLightComponent> SkyLight;
     UPROPERTY() TObjectPtr<UVolumetricCloudComponent> Clouds;
     UPROPERTY() TObjectPtr<UExponentialHeightFogComponent> Fog;
+    UPROPERTY(Transient) TObjectPtr<UMaterialInstanceDynamic> WeatherCloudMaterial;
     UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> WetMaterials;
 
     TArray<FFerrataCableSpan> CableSpans;
@@ -136,6 +137,8 @@ private:
     int32 SceneCourseIndex = 0;
     float Storm = 0.0f;
     float Wind = 0.0f;
+    float ClearCloudCoverage = 0.0f;
+    float ClearCloudDensity = 0.0f;
     float Elapsed = 0.0f;
     float InsectElapsed = 0.0f;
     FVector InsectCenter = FVector::ZeroVector;

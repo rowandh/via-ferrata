@@ -33,6 +33,7 @@
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
 #include "Kismet/GameplayStatics.h"
+#include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/CommandLine.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Parse.h"
@@ -282,6 +283,7 @@ void AFerrataPlaytest::BeginPlay()
     Scenario = Scenario.ToLower();
     bCanopyBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyBenchmark"));
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
+    bSceneryCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFSceneryCompare"));
     bDetailedClipClearance = Scenario == TEXT("movement") && FParse::Param(FCommandLine::Get(), TEXT("VFClipClearanceDetail"));
     const bool bKnown = Scenario == TEXT("ascent") || Scenario == TEXT("protected") || Scenario == TEXT("fatal") || Scenario == TEXT("misstep")
         || Scenario == TEXT("loose") || Scenario == TEXT("wind") || Scenario == TEXT("rockfall") || Scenario == TEXT("insects")
@@ -1141,7 +1143,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     ++ClipPhaseSamples[Phase];
     ClipSupportError = FMath::Max(ClipSupportError, FVector::Distance(Bones[1-ClipProbeIndex], ClipProbeSupportBone));
     bClipOtherAttached &= Pawn->Simulation().State().clips[1-ClipProbeIndex] >= 0;
-    SampleGloveClearance(Phase);
+    SampleGloveClearance(Phase, Bones[ClipProbeIndex]);
     if (Phase == 2)
     {
         const FVector Offset(ClipProbeIndex == 0 ? -2.8 : 2.8, 0.6, 0);
@@ -1246,7 +1248,7 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     if (Phase == 0) CompleteClipProbe();
 }
 
-void AFerrataPlaytest::SampleGloveClearance(int32 Phase)
+void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
 {
     TArray<FClearanceTube> ClipBodies[2], ClipGates[2], Lanyards, Wire;
     for (int32 Side = 0; Side < 2; ++Side)
@@ -1278,9 +1280,31 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase)
     if (Phase > 0 && bDetailedClipClearance)
     {
         const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
+        const auto PointField = [&Sample, &Clip](const TCHAR* Name, const FVector& WorldPoint) {
+            const FVector Local = Clip.InverseTransformPosition(WorldPoint);
+            TArray<TSharedPtr<FJsonValue>> Coordinates;
+            for (double Axis : {Local.X, Local.Y, Local.Z}) Coordinates.Add(MakeShared<FJsonValueNumber>(Axis));
+            Sample->SetArrayField(Name, MoveTemp(Coordinates));
+        };
+        const auto RotationField = [&Sample](const TCHAR* Name, const FQuat& Rotation) {
+            TArray<TSharedPtr<FJsonValue>> Coordinates;
+            for (double Axis : {Rotation.X, Rotation.Y, Rotation.Z, Rotation.W}) Coordinates.Add(MakeShared<FJsonValueNumber>(Axis));
+            Sample->SetArrayField(Name, MoveTemp(Coordinates));
+        };
+        PointField(TEXT("handTargetInClipSpaceCm"), Pawn->HandPoseTargets[ClipProbeIndex]);
+        PointField(TEXT("middleKnuckleInClipSpaceCm"), Knuckle);
+        PointField(TEXT("cameraInClipSpaceCm"), Pawn->Camera->GetComponentLocation());
+        PointField(TEXT("armsOriginInClipSpaceCm"), Pawn->ClimberArms->GetComponentLocation());
+        RotationField(TEXT("bodyFacingInClipSpace"), Clip.GetRotation().Inverse() * Pawn->BodyFacing);
+        RotationField(TEXT("clipRotationInWorld"), Clip.GetRotation());
+        Sample->SetNumberField(TEXT("handGripYawDegrees"), Pawn->HandGripYaw[ClipProbeIndex]);
+        Sample->SetNumberField(TEXT("handRockBlend"), Pawn->HandRockBlend[ClipProbeIndex]);
+        Sample->SetNumberField(TEXT("handReachRelease"), Pawn->HandRelease[ClipProbeIndex]);
         Sample->SetNumberField(TEXT("gateAngleDegrees"), Pawn->GetClipGateAngle(ClipProbeIndex));
         Sample->SetArrayField(TEXT("nearbyWireInClipSpace"), NearbyClipSpaceTubes(Wire, Clip));
         Sample->SetArrayField(TEXT("nearbyLanyardsInClipSpace"), NearbyClipSpaceTubes(Lanyards, Clip));
+        Sample->SetArrayField(TEXT("nearbyOtherClipBodyInClipSpace"), NearbyClipSpaceTubes(ClipBodies[1 - ClipProbeIndex], Clip));
+        Sample->SetArrayField(TEXT("nearbyOtherClipGateInClipSpace"), NearbyClipSpaceTubes(ClipGates[1 - ClipProbeIndex], Clip));
     }
     TArray<TSharedPtr<FJsonValue>> Gloves;
     for (int32 Side = 0; Side < 2; ++Side)
@@ -3601,6 +3625,19 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (ScenarioStep==1)
         {
+            if (VistaCaptureStep < 3)
+            {
+                switch (VistaCaptureStep++)
+                {
+                    case 0:
+                        Input(TEXT("look_out_in_the_rain"), &AFerrataPawn::ViewVista);
+                        NextActionAt = Now + 1.25;
+                        break;
+                    case 1: Capture(TEXT("04_wet_valley_panorama")); break;
+                    case 2: Input(TEXT("return_to_the_wet_wall"), &AFerrataPawn::ViewVista); break;
+                }
+                return;
+            }
             const int32 Direction=Sim.GapLeanDirection(1);
             if (State.lean!=Direction)
                 Input(TEXT("lean_before_wet_reach"),Direction<0?&AFerrataPawn::MoveLeft:&AFerrataPawn::MoveRight);
@@ -3825,6 +3862,27 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (VistaCaptureStep == 1)
         {
+            if (bSceneryCompareRequested && ValleyToneStep < 3)
+            {
+                const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+                auto* Material = Terrain ? Cast<UMaterialInstanceDynamic>(Terrain->GetMaterial(0)) : nullptr;
+                const FName Strength(TEXT("VistaPhotometricStrength"));
+                float Value;
+                if (!Material || !Material->GetScalarParameterValue(FMaterialParameterInfo(Strength), Value))
+                {
+                    Finish(false, TEXT("Valley comparison requires the generated terrain material."));
+                    return;
+                }
+                if (ValleyToneStep == 1)
+                    Capture(TEXT("04_valley_original_photo_tone"));
+                else
+                {
+                    Material->SetScalarParameterValue(Strength, ValleyToneStep == 0 ? 0.0f : 1.0f);
+                    NextActionAt = Now + 2.5;
+                }
+                ++ValleyToneStep;
+                return;
+            }
             Capture(TEXT("04_valley_panorama"));
             VistaCaptureStep = 2;
         }
@@ -3862,6 +3920,24 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (VistaCaptureStep == 3)
         {
+            if (bSceneryCompareRequested && RoadDetailStep < 3)
+            {
+                auto* Road = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoRoadSurface"));
+                if (!Road || Road->GetNumSections() == 0)
+                {
+                    Finish(false, TEXT("Road comparison requires the generated road surface."));
+                    return;
+                }
+                if (RoadDetailStep == 1)
+                    Capture(TEXT("04_meadow_aerial_road"));
+                else
+                {
+                    Road->SetVisibility(RoadDetailStep == 2);
+                    NextActionAt = Now + 2.5;
+                }
+                ++RoadDetailStep;
+                return;
+            }
             if (GEngine)
             {
                 GEngine->Exec(GetWorld(), TEXT("InvestigateTexture T_CamalenoPNOA_Near"));

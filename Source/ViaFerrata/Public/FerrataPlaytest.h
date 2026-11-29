@@ -35,6 +35,9 @@ private:
     TArray<double> FrameIntervalsMs;
     bool bCanopyBenchmarkRequested = false;
     bool bCanopyInspectRequested = false;
+    bool bSceneryCompareRequested = false;
+    int32 ValleyToneStep = 0;
+    int32 RoadDetailStep = 0;
     int32 CanopyInspectStep = 0;
     int32 CanopyBenchmarkStage = 0; // 1: screenshot completion, 2: warm-up, 3: sampling, 4: complete.
     TArray<double> CanopyFrameIntervalsMs;
@@ -216,7 +219,7 @@ private:
     bool CheckSettledHands(const TCHAR* Name);
     void BeginClipProbe(const TCHAR* Name, int32 Index = 0);
     void SampleClipProbe(float DeltaSeconds);
-    void SampleGloveClearance(int32 Phase);
+    void SampleGloveClearance(int32 Phase, const FVector& Knuckle);
     bool CompleteClipProbe();
     bool CheckNeutralRungVisibility(const TCHAR* Name);
     double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;

@@ -25,7 +25,7 @@ finish = HELPERS["finish"]
 color = HELPERS["color"]
 
 FOREGROUND_MATERIAL = "M_CamalenoForeground"
-FOREGROUND_VERSION = "1"
+FOREGROUND_VERSION = "2"
 FOREGROUND_TAG = "VF.CamalenoForegroundVersion"
 FOREGROUND_SOURCE_TAG = "VF.NearImageSHA256"
 
@@ -435,6 +435,18 @@ def wire_camaleno_foreground(mat, textures, near, forest_color, rock, *, midfiel
     site = custom_expression(mat, "Metres east and south of the Camaleño PNOA origin",
         f"return (UV-float2({origin_u:.9f},{origin_v:.9f}))*float2({width_m:.7f},{height_m:.7f});",
         [("UV", uv2, "")], types.CMOT_FLOAT2, -1800, 6460)
+    vista_strength = node(mat, unreal.MaterialExpressionScalarParameter, -1510, 5480,
+                          parameter_name="VistaPhotometricStrength", default_value=1.0)
+    # The sunlit orthoimagery already contains daylight. Reduce its brighter diffuse values
+    # before relighting, after the registered photographs have blended across their bounds.
+    vista_photo = custom_expression(mat, "Broad valley photograph reflectance", """
+float luma = dot(Photo,float3(.2126,.7152,.0722));
+// Begin the fade beyond the paved junction and rebuilt ground.
+float distant = smoothstep(100.0,230.0,length(Site));
+float reduction = .46*luma/(luma+.14);
+return Photo*(1.0-reduction*distant*saturate(Strength));
+""", [("Photo", *base[0]), ("Site", site, ""), ("Strength", vista_strength, "")],
+        types.CMOT_FLOAT3, -1190, 5300)
     macro_photo = node(mat, unreal.MaterialExpressionTextureSample, -1790, 6740, texture=textures[2],
                        mip_value_mode=unreal.TextureMipValueMode.TMVM_MIP_LEVEL, const_mip_value=5,
                        automatic_view_mip_bias=False)
@@ -539,7 +551,7 @@ float3 rebuilt = lerp(forest,stone,Kind.w);
 rebuilt = lerp(rebuilt,gravel,Kind.z);
 // Keep subdued geographic field tone while removing baked tree silhouettes from the floor.
 return saturate(lerp(Photo,rebuilt,Kind.x*.94));
-""", [("Photo", *base[0]), ("Forest", litter, "RGB"), ("Broad", broad, "RGB"),
+""", [("Photo", vista_photo, ""), ("Forest", litter, "RGB"), ("Broad", broad, "RGB"),
       ("Limestone", stone, "RGB"), ("Kind", surface, ""), ("Variation", variation, "")],
         types.CMOT_FLOAT3, -730, 5690)
     surface_normal = custom_expression(mat, "Turf and gravel relief in terrain tangent space", """
@@ -569,10 +581,10 @@ def build_camaleno_foreground(textures, near, *, midfield=None, midfield_digest=
         if not isinstance(mat, unreal.Material):
             raise RuntimeError("Expected generated Camaleño foreground material at " + path)
         revision = library.get_metadata_tag(mat, FOREGROUND_TAG)
-        if revision not in ("building", FOREGROUND_VERSION):
-            raise RuntimeError("Existing Camaleño foreground has no generator version")
+        if revision not in ("building", "1", FOREGROUND_VERSION):
+            raise RuntimeError("Existing Camaleño foreground has an unrecognized generator version")
         parameters = {str(p) for p in edit.get_scalar_parameter_names(mat)}
-        expected_parameters = {"ForegroundStrength", "StartingGroundCoverage"}
+        expected_parameters = {"ForegroundStrength", "StartingGroundCoverage", "VistaPhotometricStrength"}
         if midfield is not None:
             expected_parameters.add("MidfieldStrength")
         if (revision == FOREGROUND_VERSION and

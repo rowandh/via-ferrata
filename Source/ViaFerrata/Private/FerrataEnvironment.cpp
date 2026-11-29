@@ -1,6 +1,7 @@
 #include "FerrataEnvironment.h"
 #include "ClimbSimulation.h"
 #include "FerrataCamalenoDressing.h"
+#include "FerrataCamalenoRoad.h"
 #include "FerrataCoordinates.h"
 #include "FerrataHardwarePlacement.h"
 #include "FerrataPandillo.h"
@@ -55,6 +56,9 @@ namespace
     constexpr double StartingLedgeHalfWidth = 220.0;
     constexpr double StartingLedgeHeight = -150.0;
     constexpr int32 StartingGroundSide = 81;
+    constexpr float ClearCloudBaseKm = 1.1f;
+    const FName CloudCoverageParameter(TEXT("Cloud_GlobalCoverage"));
+    const FName CloudDensityParameter(TEXT("Cloud_GlobalDensity"));
 
     FVector2D ImageryUV(double Longitude, double Latitude, const FVector4& Bounds)
     {
@@ -957,7 +961,7 @@ AFerrataEnvironment::AFerrataEnvironment()
     SkyLight->SetIntensity(1.0f);
     Clouds = CreateDefaultSubobject<UVolumetricCloudComponent>(TEXT("PicosClouds"));
     Clouds->SetupAttachment(RootComponent);
-    Clouds->SetLayerBottomAltitude(1.1f);
+    Clouds->SetLayerBottomAltitude(ClearCloudBaseKm);
     Clouds->SetLayerHeight(1.6f);
     Clouds->SetViewSampleCountScale(1.0f);
     Clouds->SetShadowViewSampleCountScale(0.5f);
@@ -1066,8 +1070,14 @@ void AFerrataEnvironment::UpdateBridgeLoad(int32 ActiveSpan, double Station, dou
 void AFerrataEnvironment::BeginPlay()
 {
     Super::BeginPlay();
-    Clouds->SetMaterial(LoadObject<UMaterialInterface>(nullptr,
-        TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")));
+    if (UMaterialInterface* CloudMaterial = LoadObject<UMaterialInterface>(nullptr,
+        TEXT("/Game/Materials/MI_PicosClouds.MI_PicosClouds")))
+    {
+        WeatherCloudMaterial = UMaterialInstanceDynamic::Create(CloudMaterial, this);
+        ClearCloudCoverage = WeatherCloudMaterial->K2_GetScalarParameterValue(CloudCoverageParameter);
+        ClearCloudDensity = WeatherCloudMaterial->K2_GetScalarParameterValue(CloudDensityParameter);
+        Clouds->SetMaterial(WeatherCloudMaterial);
+    }
     if (bTerrainPreviewOnly)
     {
         BuildGeography();
@@ -1590,6 +1600,15 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
     UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
     if (!ScannedCliff || bUpperSection) return;
 
+    if (const FProcMeshSection* TerrainSection = Surface->GetProcMeshSection(0))
+        if (UMaterialInterface* RoadMaterial = LoadObject<UMaterialInterface>(nullptr,
+            TEXT("/Game/Materials/M_CamalenoRoad.M_CamalenoRoad")))
+        {
+            UProceduralMeshComponent* Road = NewSurface(TEXT("CamalenoRoadSurface"), RoadMaterial);
+            const int32 Triangles = FerrataCamalenoRoad::Build(*Road, *TerrainSection, Width, Height);
+            UE_LOG(LogTemp, Display, TEXT("VIA FERRATA: Camaleno PNOA road surface built with %d triangles"), Triangles);
+        }
+
     UMaterialInterface* GroundMaterial = Foreground ? Foreground : LoadObject<UMaterialInterface>(nullptr,
         TEXT("/Game/Materials/M_CamalenoStartingGround.M_CamalenoStartingGround"));
     if (!GroundMaterial) return;
@@ -1947,9 +1966,17 @@ void AFerrataEnvironment::BuildSocuevaAlternateCable()
 
 void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
 {
+    const float PreviousStorm = Storm;
     Storm = FMath::Clamp(StormAmount, 0.0f, 1.0f);
     if (ScannedCliff) ScannedCliff->SetWetness(Storm);
     Wind = FMath::Clamp(WindStrength, -1.0f, 1.0f);
+    if (WeatherCloudMaterial && Storm != PreviousStorm)
+    {
+        const float RainClouds = FMath::SmoothStep(0.08f, 0.68f, Storm);
+        WeatherCloudMaterial->SetScalarParameterValue(CloudCoverageParameter, ClearCloudCoverage + 0.39f * RainClouds);
+        WeatherCloudMaterial->SetScalarParameterValue(CloudDensityParameter, ClearCloudDensity * (1.0f + 1.4f * RainClouds));
+        Clouds->SetLayerBottomAltitude(FMath::Lerp(ClearCloudBaseKm, 0.58f, RainClouds));
+    }
     const bool bCamaleno = SceneCourseIndex == FerrataCourses::Camaleno;
     Sun->SetIntensity(FMath::Lerp(bCamaleno ? 65000.0f : 60000.0f, 13000.0f, Storm));
     const FLinearColor ClearLight = bCamaleno ? FLinearColor(1.0f,0.92f,0.78f) : FLinearColor(0.96f,0.98f,1.0f);
@@ -2059,13 +2086,20 @@ void AFerrataEnvironment::Tick(float DeltaSeconds)
     {
         const APlayerCameraManager* Camera = UGameplayStatics::GetPlayerCameraManager(this, 0);
         const FVector Origin = Camera ? GetActorTransform().InverseTransformPosition(Camera->GetCameraLocation()) : FVector::ZeroVector;
-        const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector,FVector(Wind*0.18,0,1).GetSafeNormal());
+        const FVector RainAxis = FVector(Wind * 0.18, 0, 1).GetSafeNormal();
+        const FQuat Tilt = FQuat::FindBetweenNormals(FVector::UpVector, RainAxis);
+        constexpr double StreakLengthCm = 16.0;
+        const FVector HalfStreak = RainAxis * (StreakLengthCm * 0.5);
+        const FVector StreakScale(0.0016, 0.0016, StreakLengthCm / 100.0);
         for (int32 I = 0; I < RainOffsets.Num(); ++I)
         {
             const FVector Seed = RainOffsets[I];
             const double Height = 520-FMath::Fmod(Seed.Z+Elapsed*1100.0,700.0);
             const FVector Position = Origin+FVector(Seed.X+Wind*Height*0.18,Seed.Y,Height);
-            Rain->UpdateInstanceTransform(I,FTransform(Tilt,Position,FVector(0.0016,0.0016,0.24)),false,I==RainOffsets.Num()-1);
+            const double Distance = FMath::PointDistToSegment(Origin, Position - HalfStreak, Position + HalfStreak);
+            // Keep blurred streaks from filling the image as they pass the eye.
+            const double NearScale = FMath::Lerp(0.02, 1.0, FMath::SmoothStep(55.0, 155.0, Distance));
+            Rain->UpdateInstanceTransform(I, FTransform(Tilt, Position, NearScale * StreakScale), false, I == RainOffsets.Num()-1);
         }
     }
     for (int32 I = 0; I < RockPositions.Num(); ++I)
