@@ -312,7 +312,9 @@ void AFerrataPlaytest::BeginPlay()
         return;
     }
     Scenario = Scenario.ToLower();
-    bCanopyBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyBenchmark"));
+    bRidgeBenchmarkRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFRidgeBenchmark"));
+    bCanopyBenchmarkRequested = bRidgeBenchmarkRequested
+        || (Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFCanopyBenchmark")));
     bCanopyInspectRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(),TEXT("VFCanopyInspect"));
     bSceneryCompareRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFSceneryCompare"));
     bExposureReviewRequested = Scenario == TEXT("ascent") && FParse::Param(FCommandLine::Get(), TEXT("VFExposureReview"));
@@ -488,11 +490,14 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
     Screenshots.Add(File);
     FScreenshotRequest::RequestScreenshot(File, true, false);
     Record(FString(TEXT("screenshot_requested: ")) + Shot);
-    if (Pawn && bSceneryCompareRequested
-        && (Shot.StartsWith(TEXT("04_gear_")) || Shot.StartsWith(TEXT("04_valley_"))))
+    const bool bFixedRidge = bRidgeBenchmarkRequested && VisualReviewCamera && Shot == TEXT("04_ridge_fixed_view");
+    const bool bSceneryComparison = bSceneryCompareRequested
+        && (Shot.StartsWith(TEXT("04_gear_")) || Shot.StartsWith(TEXT("04_valley_")));
+    if (Pawn && (bFixedRidge || bSceneryComparison))
     {
-        const FVector Eye = Pawn->Camera->GetComponentLocation();
-        const FRotator Aim = Pawn->Camera->GetComponentRotation();
+        const UCameraComponent* Camera = bFixedRidge ? VisualReviewCamera->GetCameraComponent() : Pawn->Camera.Get();
+        const FVector Eye = Camera->GetComponentLocation();
+        const FRotator Aim = Camera->GetComponentRotation();
         const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
         Entry->SetNumberField(TEXT("cameraXcm"), Eye.X);
         Entry->SetNumberField(TEXT("cameraYcm"), Eye.Y);
@@ -500,7 +505,7 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
         Entry->SetNumberField(TEXT("yawDegrees"), Aim.Yaw);
         Entry->SetNumberField(TEXT("pitchDegrees"), Aim.Pitch);
         Entry->SetNumberField(TEXT("rollDegrees"), Aim.Roll);
-        Entry->SetNumberField(TEXT("fieldOfViewDegrees"), Pawn->Camera->FieldOfView);
+        Entry->SetNumberField(TEXT("fieldOfViewDegrees"), Camera->FieldOfView);
         Entry->SetBoolField(TEXT("playerVistaActive"), Pawn->bViewVista);
         if (Shot.StartsWith(TEXT("04_valley_")) && Pawn->Environment)
         {
@@ -513,6 +518,26 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
             if (Terrain && Terrain->GetMaterial(0)
                 && Terrain->GetMaterial(0)->GetScalarParameterValue(FMaterialParameterInfo(TEXT("CamalenoSlopeRelief")), SlopeRelief))
                 Entry->SetNumberField(TEXT("slopeReliefStrength"), SlopeRelief);
+        }
+        if (bFixedRidge && Pawn->Environment)
+        {
+            auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+            if (Terrain)
+            {
+                const FProcMeshSection* Detail = Terrain->GetProcMeshSection(1);
+                Entry->SetNumberField(TEXT("ridgeTriangles"), Detail ? Detail->ProcIndexBuffer.Num() / 3 : 0);
+                TArray<TSharedPtr<FJsonValue>> Samples;
+                const FCollisionQueryParams Query(SCENE_QUERY_STAT(FerrataRidgeReview), true);
+                for (const FVector2D Point : {FVector2D(-1500, -2500), FVector2D(-5200, -4400),
+                        FVector2D(-9000, -14000), FVector2D(-80000, -420000), FVector2D(-20000, -490000)})
+                {
+                    FHitResult Hit;
+                    if (Terrain->LineTraceComponent(Hit, FVector(Point.X, Point.Y, 300000), FVector(Point.X, Point.Y, -100000), Query))
+                        Samples.Add(MakeShared<FJsonValueNumber>(Hit.ImpactPoint.Z));
+                    else Samples.Add(MakeShared<FJsonValueNull>());
+                }
+                Entry->SetArrayField(TEXT("terrainProbeHeightsCm"), Samples);
+            }
         }
     }
     NextActionAt = Now + 1.1;
@@ -582,13 +607,13 @@ void AFerrataPlaytest::Tick(float DeltaSeconds)
         // This branch precedes all scenario actions. The review camera remains
         // fixed; neither input nor another screenshot is issued during sampling.
         if (!IsValid(VisualReviewCamera))
-        { Finish(false,TEXT("Canopy benchmark lost its fixed meadow review camera.")); return; }
+        { Finish(false,TEXT("Scenery benchmark lost its fixed review camera.")); return; }
         const APlayerController* ReviewController = Pawn ? Cast<APlayerController>(Pawn->GetController()) : nullptr;
         if (!ReviewController || ReviewController->GetViewTarget() != VisualReviewCamera.Get()
             || (CanopyBenchmarkStage >= 2 && (!VisualReviewCamera->GetActorLocation().Equals(CanopyCameraLocation,0.001)
                 || !VisualReviewCamera->GetActorRotation().Equals(CanopyCameraRotation,0.001)
                 || !FMath::IsNearlyEqual(VisualReviewCamera->GetCameraComponent()->FieldOfView,CanopyCameraFov,0.001f))))
-        { Finish(false,TEXT("Canopy benchmark view changed during its fixed-camera window.")); return; }
+        { Finish(false,TEXT("Scenery benchmark view changed during its fixed-camera window.")); return; }
         if (CanopyBenchmarkStage == 1)
         {
             if (!FScreenshotRequest::IsScreenshotRequested() && !Screenshots.IsEmpty()
@@ -4186,18 +4211,21 @@ void AFerrataPlaytest::DriveClimb()
             APlayerController* Controller = Cast<APlayerController>(Pawn->GetController());
             const UCameraComponent* PlayerCamera = Pawn->FindComponentByClass<UCameraComponent>();
             if (!Controller || !PlayerCamera)
-            { Finish(false, TEXT("Meadow visual review requires the current player camera.")); return; }
+            { Finish(false, TEXT("Scenery review requires the current player camera.")); return; }
             FActorSpawnParameters Params;
             Params.Owner = this;
             Params.ObjectFlags |= RF_Transient;
             Params.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
-            VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(PlayerCamera->GetComponentLocation(), FRotator(-30,-110,0), Params);
+            const FRotator ReviewAim = bRidgeBenchmarkRequested ? Pawn->VistaView() : FRotator(-30, -110, 0);
+            VisualReviewCamera = GetWorld()->SpawnActor<ACameraActor>(PlayerCamera->GetComponentLocation(), ReviewAim, Params);
             if (!VisualReviewCamera)
-            { Finish(false, TEXT("Could not create the temporary meadow visual-review camera.")); return; }
+            { Finish(false, TEXT("Could not create the temporary scenery review camera.")); return; }
             UCameraComponent* ReviewCamera = VisualReviewCamera->GetCameraComponent();
             ReviewCamera->SetFieldOfView(PlayerCamera->FieldOfView);
             ReviewCamera->SetAspectRatio(PlayerCamera->AspectRatio);
             ReviewCamera->bConstrainAspectRatio = PlayerCamera->bConstrainAspectRatio;
+            ReviewCamera->bOverrideAspectRatioAxisConstraint = PlayerCamera->bOverrideAspectRatioAxisConstraint;
+            ReviewCamera->AspectRatioAxisConstraint = PlayerCamera->AspectRatioAxisConstraint;
             ReviewCamera->PostProcessSettings = PlayerCamera->PostProcessSettings;
             ReviewCamera->PostProcessBlendWeight = PlayerCamera->PostProcessBlendWeight;
             Controller->SetViewTarget(VisualReviewCamera);
@@ -4207,14 +4235,21 @@ void AFerrataPlaytest::DriveClimb()
             Entry->SetNumberField(TEXT("cameraXcm"), Location.X);
             Entry->SetNumberField(TEXT("cameraYcm"), Location.Y);
             Entry->SetNumberField(TEXT("cameraZcm"), Location.Z);
-            Entry->SetNumberField(TEXT("yawDegrees"), -110);
-            Entry->SetNumberField(TEXT("pitchDegrees"), -30);
+            Entry->SetNumberField(TEXT("yawDegrees"), ReviewAim.Yaw);
+            Entry->SetNumberField(TEXT("pitchDegrees"), ReviewAim.Pitch);
             Entry->SetNumberField(TEXT("fieldOfViewDegrees"), PlayerCamera->FieldOfView);
-            NextActionAt = Now + 0.65;
+            NextActionAt = Now + (bRidgeBenchmarkRequested ? 2.5 : 0.65);
             VistaCaptureStep = 3;
         }
         else if (VistaCaptureStep == 3)
         {
+            if (bRidgeBenchmarkRequested)
+            {
+                Capture(TEXT("04_ridge_fixed_view"));
+                CanopyBenchmarkStage = 1;
+                VistaCaptureStep = 4;
+                return;
+            }
             if (CaptureSceneryComparison(RoadDetailStep, TEXT("04_meadow_aerial_road"),
                     TEXT("Road comparison requires the generated road surface."), [this](bool bCandidate) {
                     auto* Road = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoRoadSurface"));
@@ -4538,8 +4573,9 @@ void AFerrataPlaytest::WriteResultAndExit()
         Canopy->SetBoolField(TEXT("completed"),CanopyBenchmarkStage == 4);
         Canopy->SetNumberField(TEXT("warmupAfterScreenshotSeconds"),CanopyWarmupSeconds);
         Canopy->SetNumberField(TEXT("requestedSamplingSeconds"),CanopySamplingSeconds);
-        Canopy->SetStringField(TEXT("method"),TEXT("Opt-in -VFCanopyBenchmark: raw wall-clock actor-tick intervals in the fixed midpoint meadow review camera, beginning after the lookdown screenshot is written and a two-second warm-up. No scripted inputs, screenshots or scene changes during the eight-second sample. These are not GPU timings."));
-        Canopy->SetStringField(TEXT("limitation"),TEXT("Normal simulation, foliage animation, streaming, exposure, frame caps and system activity continue. No outliers removed. Compare the same camera, resolution and rendering settings with only the intended canopy variant changed."));
+        Canopy->SetStringField(TEXT("view"), bRidgeBenchmarkRequested ? TEXT("ridge") : TEXT("meadow"));
+        Canopy->SetStringField(TEXT("method"), TEXT("Raw wall-clock actor-tick intervals in the fixed midpoint review camera. Sampling starts after the screenshot is written and a two-second warm-up. No scripted inputs, screenshots or scene changes during the eight-second sample."));
+        Canopy->SetStringField(TEXT("limitation"), TEXT("Normal simulation, foliage animation, streaming, exposure, frame caps and system activity continue. No outliers removed. Compare the same camera, resolution and settings with only the intended scenery changed."));
         Canopy->SetNumberField(TEXT("cameraXcm"),CanopyCameraLocation.X);
         Canopy->SetNumberField(TEXT("cameraYcm"),CanopyCameraLocation.Y);
         Canopy->SetNumberField(TEXT("cameraZcm"),CanopyCameraLocation.Z);

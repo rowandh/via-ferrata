@@ -34,6 +34,7 @@ private:
     TArray<FString> Screenshots;
     TArray<double> FrameIntervalsMs;
     bool bCanopyBenchmarkRequested = false;
+    bool bRidgeBenchmarkRequested = false;
     bool bCanopyInspectRequested = false;
     bool bSceneryCompareRequested = false;
     bool bExposureReviewRequested = false;

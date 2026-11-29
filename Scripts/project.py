@@ -133,6 +133,29 @@ def test():
             "runtime grid differs from prepared source grid")
     require({key: value for key, value in terrain.items() if key != "heights_m"} == provenance["grid"],
             "runtime metadata differs from provenance")
+    ridge = json.loads((ROOT / "Content/Geography/camaleno_ridge.json").read_text())
+    require(ridge["schema_version"] == 1 and ridge["base_terrain_sha1"] == hashlib.sha1(terrain_bytes).hexdigest(),
+            "ridge grid was prepared against different base terrain")
+    first_column, last_column = ridge["first_column"], ridge["last_column"]
+    first_row, last_row = ridge["first_row"], ridge["last_row"]
+    subdivisions = ridge["subdivisions"]
+    require(all(type(value) is int for value in (first_column, last_column, first_row, last_row, subdivisions))
+            and 0 < first_column < last_column < width - 1
+            and 0 < first_row < last_row < height - 1 and subdivisions in (3, 6)
+            and latitudes[last_row] > nn,
+            "ridge cannot be stitched safely outside the near terrain")
+    target_spacing = 30.0 / subdivisions
+    ridge_x = longitudes[first_column:last_column + 1]
+    ridge_y = latitudes[first_row:last_row + 1]
+    ridge_dimensions = []
+    for axis, samples in (("longitude", ridge_x), ("latitude", ridge_y)):
+        meters_per_degree = terrain["meters_per_degree"][axis]
+        cell_lengths = [abs(end - start) * meters_per_degree for start, end in zip(samples, samples[1:])]
+        ridge_dimensions.append(1 + sum(max(1, math.floor(length / target_spacing + 0.5)) for length in cell_lengths))
+    ridge_heights = ridge["heights_m"]
+    require(len(ridge_heights) == math.prod(ridge_dimensions)
+            and all(type(value) in (int, float) and math.isfinite(value) and 0 < value < 3000 for value in ridge_heights),
+            "ridge height samples are missing or do not match the stitched grid")
     for source in provenance["source_files"] + imagery["images"]:
         data = (ROOT / source["path"]).read_bytes()
         require(len(data) == source["bytes"] and hashlib.sha256(data).hexdigest() == source["sha256"],

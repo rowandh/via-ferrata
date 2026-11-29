@@ -4,6 +4,7 @@
 #include "FerrataCamalenoCliffToe.h"
 #include "FerrataCamalenoDressing.h"
 #include "FerrataCamalenoFieldBoundary.h"
+#include "FerrataCamalenoRidge.h"
 #include "FerrataCamalenoRoad.h"
 #include "FerrataCamalenoValleyCanopy.h"
 #include "FerrataCoordinates.h"
@@ -165,7 +166,8 @@ namespace
             }
         }
 
-        void Finish(UProceduralMeshComponent* Mesh, bool bCollision)
+        void Finish(UProceduralMeshComponent* Mesh, bool bCollision, int32 SectionIndex = 0,
+                    const TArray<int32>* SectionTriangles = nullptr)
         {
             for (const FVector& Vertex : Vertices)
                 if (!ensureMsgf(!Vertex.ContainsNaN(), TEXT("Non-finite vertex in %s"), *Mesh->GetName())) return;
@@ -177,7 +179,8 @@ namespace
                 Tangents=MoveTemp(PreservedTangents);
             }
             else BuildBasis(Normals,Tangents);
-            Mesh->CreateMeshSection_LinearColor(0, Vertices, Triangles, Normals, UV, LocalUV, NearUV, {}, Colors, Tangents, bCollision);
+            Mesh->CreateMeshSection_LinearColor(SectionIndex, Vertices, SectionTriangles ? *SectionTriangles : Triangles,
+                Normals, UV, LocalUV, NearUV, {}, Colors, Tangents, bCollision);
         }
 
         void CutRectangle(const vf::CutRectangle& Rect)
@@ -1340,9 +1343,14 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
     const FString Directory = bTerrainPreviewOnly ? FPaths::ProjectSavedDir() : FPaths::ProjectContentDir();
     const FString Path = Directory / TEXT("Geography") / GeographyFilename;
     if (GeographyFilename != FPaths::GetCleanFilename(GeographyFilename)) return;
+    const bool bCamaleno = GeographyFilename == TEXT("camaleno_terrain.json");
+    const bool bUpperSection = bCamaleno && FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
+    const bool bRefineRidge = bCamaleno && ScannedCliff && !bTerrainPreviewOnly && !bUpperSection
+        && GeographyToSection.Equals(FTransform::Identity)
+        && !FParse::Param(FCommandLine::Get(), TEXT("VFBaselineRidge"));
     FString TerrainSha1;
     bool bLoaded = false;
-    if (SceneCourseIndex == FerrataCourses::Penarruscos)
+    if (SceneCourseIndex == FerrataCourses::Penarruscos || bRefineRidge)
     {
         TArray<uint8> Bytes;
         bLoaded = FFileHelper::LoadFileToArray(Bytes, *Path) && !Bytes.IsEmpty();
@@ -1413,7 +1421,6 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
     }
     const double Lat = Origin->GetNumberField(TEXT("latitude"));
     const double Lon = Origin->GetNumberField(TEXT("longitude"));
-    const bool bCamaleno = GeographyFilename == TEXT("camaleno_terrain.json");
     const FVector4 Region(West, South, East, North);
     FVector4 Detail;
     if (!bCamaleno && (!TerrainMaterial || !ReadDetailImageryBounds(*Data, Region, Detail)))
@@ -1582,7 +1589,6 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
         return;
     }
     UMaterialInterface* Material = nullptr;
-    const bool bUpperSection = FParse::Param(FCommandLine::Get(), TEXT("VFUpperSection"));
     UMaterialInterface* Foreground = ScannedCliff && !bUpperSection
         ? LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_CamalenoForeground.M_CamalenoForeground"))
         : nullptr;
@@ -1606,8 +1612,35 @@ void AFerrataEnvironment::BuildGeography(FGrassInstances* DressingGrass)
     if (bUpperSection && !bJoinedTransition)
         if (UMaterialInstanceDynamic* Trial = Cast<UMaterialInstanceDynamic>(Surface->GetMaterial(0)))
             Trial->SetScalarParameterValue(TEXT("SectionRockStrength"), 1.f);
-    // Finish derives normals AND UV-aligned tangents from the transformed geometry.
-    Terrain.Finish(Surface, true);
+    FerrataCamalenoRidge::FMesh Ridge;
+    if (bRefineRidge && FerrataCamalenoRidge::Build(TerrainSha1, Width, Height, BaseHeight,
+            Terrain.Vertices, Terrain.UV, Terrain.LocalUV, Terrain.NearUV, Terrain.Triangles, Ridge))
+    {
+        // Keep the complete coarse grid for shading, road fitting and the other local terrain queries.
+        Terrain.Finish(Surface, true, 0, &Ridge.OutsideTriangles);
+        const auto& CoarseVertices = Surface->GetProcMeshSection(0)->ProcVertexBuffer;
+        FSurface DetailSurface;
+        DetailSurface.Vertices = MoveTemp(Ridge.Vertices);
+        DetailSurface.Triangles = MoveTemp(Ridge.Triangles);
+        DetailSurface.UV = MoveTemp(Ridge.UV);
+        DetailSurface.LocalUV = MoveTemp(Ridge.LocalUV);
+        DetailSurface.NearUV = MoveTemp(Ridge.NearUV);
+        DetailSurface.BuildBasis(DetailSurface.PreservedNormals, DetailSurface.PreservedTangents);
+        for (const FIntPoint& Pair : Ridge.BoundaryPairs)
+        {
+            DetailSurface.PreservedNormals[Pair.X] = CoarseVertices[Pair.Y].Normal;
+            DetailSurface.PreservedTangents[Pair.X] = CoarseVertices[Pair.Y].Tangent;
+        }
+        Surface->SetMaterial(1, Surface->GetMaterial(0));
+        DetailSurface.Finish(Surface, true, 1);
+        UE_LOG(LogTemp, Display, TEXT("Camaleno ridge: %d IGN triangles, %d matched edge vertices"),
+            DetailSurface.Triangles.Num() / 3, Ridge.BoundaryPairs.Num());
+    }
+    else
+    {
+        Terrain.Finish(Surface, true);
+        if (bRefineRidge) UE_LOG(LogTemp, Warning, TEXT("Camaleno ridge data unavailable; using the original terrain"));
+    }
     UE_LOG(LogTemp, Display, TEXT("Real Camaleno terrain: %dx%d vertices, route datum %.2f m"), Width, Height, BaseHeight);
     if (!ScannedCliff || bUpperSection) return;
 

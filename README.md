@@ -23,6 +23,9 @@ terrain. A separate 600 m aerial tile adds detail to the hillside across the val
 On the western slope, 200 fitted crowns follow IGN vegetation heights and the
 2023 aerial imagery. Steep exposed limestone catches scene lighting, and haze
 separates the far ridges. [Canopy sources and placement](research/camaleno-valley-canopy.md)
+Beyond the woodland, a 3.18 × 2.94 km ridge patch uses IGN ground elevations
+to resolve the rock faces and peaks. The patch meets the regional terrain at
+the existing grid edges. [Ridge source and mesh](research/camaleno-ridge.md)
 The foreground road follows the aerial survey's lane edges and markings, with
 weathered asphalt, exposed aggregate, and worn paint.
 Low scrub and seven broadleaf trees fitted to the PNOA aerial grow between the
@@ -35,6 +38,8 @@ remain limiting in long look-downs.
 
 ## Screenshots
 
+![Camaleño's limestone ridge and wooded valley from the middle of the climb](docs/screenshots/camaleno-ridge.jpg)
+
 | On the route | Views from the climb |
 | --- | --- |
 | ![First-person view of a gloved climber transferring the right carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the right clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
@@ -42,9 +47,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review29/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review30/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review29`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review30`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone

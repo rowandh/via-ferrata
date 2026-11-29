@@ -17,7 +17,7 @@ not a surveyed reconstruction. No official endorsement is implied.
 Subsequent distributors must retain the attribution and liability notice and comply
 with Article 6 of the source license, including its obligations for subsequent users.
 
-IGN MDT05 NEAR TERRAIN
+IGN MDT05 TERRAIN
 
 Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es
 
@@ -36,6 +36,10 @@ Copernicus reference (572.917 m), so the starting ground remains aligned with
 the unchanged cliff and player positions. Source elevations are not changed by
 this reference update. The blend and route placement are presentation
 approximations, not surveying.
+
+The distant Camaleño ridge uses a second MDT05 tile from the same official WCS.
+It is reprojected to a finer terrain mesh with a 125 m blend toward the original
+Copernicus terrain and uses the same source attribution and license.
 
 Pandillo’s terrain was reprojected and resampled onto a 5 m grid centred on an
 approximate mapped route vertex at 638.155 m. The game adds an authored cliff
