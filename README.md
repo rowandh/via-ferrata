@@ -28,21 +28,24 @@ remain limiting in long look-downs.
 
 | On the route | Views from the climb |
 | --- | --- |
-| ![First-person view of a gloved climber transferring a carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring a clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
+| ![First-person view of a gloved climber transferring the right carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the right clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
 | ![A narrow suspended bridge and its safety cables above the pool at Sorrosal](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review20/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review21/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review20`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review21`.
 
-Review 20 adds weighted wire contact, lanyard clearance around the metal,
-and new finger and thumb poses. The right glove can still intersect the wire
-or lanyard during a transfer. Camaleño has new close ground detail and sharper
-hillside imagery. Peñarruscos completes the six-course circuit
-with 230 moves past 72 individually fitted staples, the Espatarrado traverse
-and the Deva valley. Press V to look out and F to inspect the active clip.
+Review 21 turns the right clip so the hand can grip its other face. The thumbs
+follow the gates. When a gate latches, the hand lets the clip settle on the
+wire. The Camaleño replays measured clear space between the glove and wire
+during the held transfers. Brief overlaps can still occur as the hand reaches
+or withdraws, and where the fingers wrap the metal. Camaleño also has new
+close ground detail and sharper hillside imagery. Peñarruscos completes the
+six-course circuit with 230 moves past 72 individually fitted staples, the
+Espatarrado traverse and the Deva valley. Press V to look out and F to inspect
+the active clip.
 [Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 ## Setup on macOS
@@ -118,7 +121,7 @@ encounters. [Route research](research/route-layout.md)
 links the first-hand and official references for the direction, traverse and rock holds.
 Q and E queue clip operations. One hand transfers its clip at a time, keeping
 the other hand on the route. Detaching takes about 0.6 seconds. Reattaching
-takes about 0.8 seconds so the hand can lift the clip to the cable. The HUD
+takes about 0.75 seconds so the hand can lift the clip to the cable. The HUD
 shows the current attachment and marks pending motion. Detachment registers
 when the wire clears the gate. Attachment registers when the gate closes around
 the wire. The glove follows the clip spine and its thumb follows the gate sleeve.
