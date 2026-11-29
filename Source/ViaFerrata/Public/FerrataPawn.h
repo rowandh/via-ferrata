@@ -144,7 +144,6 @@ private:
         bool bCommitted = false;
         float Time = 0;
         float ApproachSeconds = 0.18f;
-        double ApproachRetreat = 0;
         TOptional<double> PickupStation;
         double PickupSlide = 0;
         FVector HandStart = FVector::ZeroVector;

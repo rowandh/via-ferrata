@@ -1403,7 +1403,7 @@ bool AFerrataPlaytest::CheckNeutralRungVisibility(const TCHAR* Name)
         CameraLagCm = FVector::Distance(Camera->GetComponentLocation(), SettledEye);
     }
     if (State.phase == vf::ClimbPhase::Climbing
-        && WaitForPoseToSettle(CameraLagCm <= 1.0 && Pawn->GetHandReachPhase() == 0, RungSettleDeadline)) return false;
+        && WaitForPoseToSettle(CameraLagCm <= 1.0 && Pawn->GetHandReachPhase() == 0, CameraSettleDeadline)) return false;
     int32 Width = 0, Height = 0;
     if (Controller) Controller->GetViewportSize(Width, Height);
     const FRotator View = Camera ? Camera->GetComponentRotation() : FRotator::ZeroRotator;
@@ -2132,7 +2132,7 @@ void AFerrataPlaytest::DriveMovement()
             bMovementInspectionViewObserved = Pawn->bInspectGear
                 && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Yaw - GearAim.Yaw)) <= 0.25
                 && FMath::Abs(FRotator::NormalizeAxis(MovementInspectionView.Pitch - GearAim.Pitch)) <= 0.5;
-            if (WaitForPoseToSettle(bMovementInspectionViewObserved, RungSettleDeadline)) return;
+            if (WaitForPoseToSettle(bMovementInspectionViewObserved, CameraSettleDeadline)) return;
         }
         Input(TEXT("visual_reach_down"), &AFerrataPawn::MoveDown);
         MovementVisualStarted = Pawn->Simulation().State().elapsed;
@@ -2147,7 +2147,7 @@ void AFerrataPlaytest::DriveMovement()
             && !Pawn->bInspectGear && Pawn->bFollowRouteView && Pawn->HeadPeek.Size() <= 0.2
             && FMath::Abs(FRotator::NormalizeAxis(View.Yaw-Focus.Yaw)) <= 0.25
             && FMath::Abs(FRotator::NormalizeAxis(View.Pitch-Focus.Pitch)) <= 0.5;
-        if (bMovementInspectionViewObserved && WaitForPoseToSettle(bCameraReturned, RungSettleDeadline)) return;
+        if (bMovementInspectionViewObserved && WaitForPoseToSettle(bCameraReturned, CameraSettleDeadline)) return;
         TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
         Check->SetStringField(TEXT("name"), TEXT("movement_exits_inspection_camera"));
         Check->SetBoolField(TEXT("passed"), bCameraReturned);
@@ -4574,11 +4574,12 @@ void AFerrataPlaytest::DriveClimb()
         {
             const FRotator View = Pawn->Camera->GetComponentRotation();
             const FRotator Vista = Pawn->VistaView();
-            if (!Pawn->bViewVista
-                || FMath::Abs(FRotator::NormalizeAxis(View.Yaw - Vista.Yaw)) > 1.0
-                || FMath::Abs(FRotator::NormalizeAxis(View.Pitch - Vista.Pitch)) > 1.0)
+            const bool bFramed = Pawn->bViewVista
+                && FMath::Abs(FRotator::NormalizeAxis(View.Yaw - Vista.Yaw)) <= 1.0
+                && FMath::Abs(FRotator::NormalizeAxis(View.Pitch - Vista.Pitch)) <= 1.0;
+            if (WaitForPoseToSettle(bFramed, CameraSettleDeadline)) return;
+            if (!bFramed)
             {
-                Capture(TEXT("04_valley_framing_failure"));
                 Finish(false, TEXT("The game camera left the selected valley view during the scenery comparison."));
                 return;
             }

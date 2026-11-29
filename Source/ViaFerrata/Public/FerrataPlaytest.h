@@ -72,7 +72,7 @@ private:
     double Now = 0;
     double NextActionAt = 8;
     double HandSettleDeadline = 0;
-    double RungSettleDeadline = 0;
+    double CameraSettleDeadline = 0;
     double FinishedAt = 0;
     int32 Stage = 0;
     int32 ScenarioStep = 0;

@@ -490,16 +490,10 @@ void MakeCarabiner(UProceduralMeshComponent* Mesh)
 }
 
 FTransform CarryToGate(const FTransform& From, const FTransform& To, const FVector& WirePoint, const FVector& Axis,
-                       double T, bool bFromHand, double RetreatWeight)
+                       double T, bool bFromHand)
 {
-    // An immediate reclip first clears the old wire before turning toward the new seat.
-    const FVector Retreat = From.TransformVectorNoScale(FVector(0, -7.0 * RetreatWeight, 0));
-    const double RetreatFraction = 0.2 * RetreatWeight;
-    if (T < RetreatFraction)
-        return FTransform(From.GetRotation(), From.GetLocation() + Retreat * FMath::SmoothStep(0.0, RetreatFraction, T));
-    T = (T - RetreatFraction) / (1.0 - RetreatFraction);
     // Turn the closed clip outside its full radius before presenting the open gate.
-    const FVector A = From.GetLocation() + Retreat - WirePoint, B = To.GetLocation() - WirePoint;
+    const FVector A = From.GetLocation() - WirePoint, B = To.GetLocation() - WirePoint;
     const FVector RadialA = FVector::VectorPlaneProject(A, Axis), RadialB = FVector::VectorPlaneProject(B, Axis);
     const double RadiusA = RadialA.Size(), RadiusB = RadialB.Size();
     const FVector OutB = RadialB.GetSafeNormal();
@@ -1931,7 +1925,6 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         {
             const double Travel = FVector::Distance(Pose.GetLocation(), Action.Passage.Sample(1.0).Clip.GetLocation());
             Action.ApproachSeconds = static_cast<float>(FMath::Clamp(0.24 + Travel / 210.0, 0.26, 0.64));
-            Action.ApproachRetreat = 1.0 - FMath::SmoothStep(0.075f, 0.165f, HeldClips[Hand]->ElapsedSeconds);
         }
         Action.PickedUpPose = Pose;
         Action.Phase = EClipPhase::Carry;
@@ -2039,7 +2032,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
     if (Action.bAttaching && Action.Time < ApproachSeconds)
     {
         Pose = CarryToGate(Action.PickedUpPose, Passage.Sample(1.0).Clip, WirePoint, Axis, Action.Time / ApproachSeconds,
-            HeldClips[Hand].IsSet(), Action.ApproachRetreat);
+            HeldClips[Hand].IsSet());
     }
     else
     {

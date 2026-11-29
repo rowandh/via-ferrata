@@ -53,9 +53,9 @@ remain limiting in long look-downs.
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review39/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review40/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review39`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review40`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
