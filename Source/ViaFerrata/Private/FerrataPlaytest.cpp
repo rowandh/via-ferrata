@@ -1751,6 +1751,16 @@ void AFerrataPlaytest::DriveMovement()
             return;
         }
     }
+    if (MovementStep == 34 && !bLatePickupCaptured && Pawn->GetClipVisualPhase(1) == 1
+        && Pawn->ClipGripBlend[1] >= 0.93f && Pawn->ClipGripBlend[1] < 1.f)
+    {
+        bLatePickupCaptured = true;
+        const double ResumeAt = NextActionAt;
+        Capture(TEXT("04_clip_right_late_pickup"));
+        Actions.Last()->AsObject()->SetNumberField(TEXT("clipGripBlend"), Pawn->ClipGripBlend[1]);
+        NextActionAt = ResumeAt;
+        return;
+    }
     if (bMovementProbeActive || bClipProbeActive || HasPendingClipTransfers() || Now < NextActionAt) return;
     if (MovementStep == 0)
     {

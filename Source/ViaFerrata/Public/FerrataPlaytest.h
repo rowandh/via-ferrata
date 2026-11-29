@@ -140,6 +140,7 @@ private:
     bool bNeutralDownCaptured[2] = {false, false};
     bool bNeutralUpCaptured[2] = {false, false};
     bool bClosedGripCaptured[2] = {false, false};
+    bool bLatePickupCaptured = false;
     double MovementVisualStarted = 0;
     bool bMovementInspectionViewObserved = false;
     FRotator MovementInspectionView = FRotator::ZeroRotator;
