@@ -2089,6 +2089,12 @@ void AFerrataEnvironment::SetWeather(float StormAmount, float WindStrength)
     {
         // Build aerial perspective through the distant ridges while keeping the wall clear.
         Fog->SetSecondFogDensity(FMath::Lerp(0.00235f, 0.00365f, Storm));
+        if (USkyAtmosphereComponent* Atmosphere = FindComponentByClass<USkyAtmosphereComponent>())
+        {
+            // Let the low clouds and valley mist provide distance cues in rain.
+            const float WetBlend = FMath::SmoothStep(0.02f, 0.68f, Storm);
+            Atmosphere->SetAerialPespectiveViewDistanceScale(FMath::Lerp(2.6f, 1.0f, WetBlend));
+        }
     }
     Rain->SetVisibility(Storm > 0.08f);
     for (UMaterialInstanceDynamic* Material : WetMaterials) Material->SetScalarParameterValue(TEXT("Wetness"), Storm);

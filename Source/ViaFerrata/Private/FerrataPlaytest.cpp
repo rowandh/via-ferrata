@@ -18,6 +18,7 @@
 #include "Components/StaticMeshComponent.h"
 #include "Components/InstancedStaticMeshComponent.h"
 #include "Components/ExponentialHeightFogComponent.h"
+#include "Components/SkyAtmosphereComponent.h"
 #include "Components/SpotLightComponent.h"
 #include "Camera/CameraComponent.h"
 #include "Camera/CameraActor.h"
@@ -495,6 +496,24 @@ void AFerrataPlaytest::Capture(const TCHAR* Name)
     FScreenshotRequest::RequestScreenshot(File, true, false);
     Record(FString(TEXT("screenshot_requested: ")) + Shot);
     const bool bRidgeShot = Shot == TEXT("04_ridge_fixed_view");
+    if (Pawn && Pawn->Environment && (bRidgeShot || Shot == TEXT("04_wet_valley_panorama")))
+    {
+        if (const auto* Atmosphere = Pawn->Environment->FindComponentByClass<USkyAtmosphereComponent>())
+            Actions.Last()->AsObject()->SetNumberField(TEXT("aerialPerspectiveScale"), Atmosphere->AerialPespectiveViewDistanceScale);
+    }
+    if (Pawn && Pawn->ScannedCliff && (Shot == TEXT("04_left_traverse_rock_grips") || Shot == TEXT("04_wet_rock_warning")))
+    {
+        const auto* Rock = FindObjectFast<UStaticMeshComponent>(Pawn->ScannedCliff, TEXT("ScannedLimestone"));
+        if (const auto* Material = Rock ? Rock->GetMaterial(0) : nullptr)
+        {
+            const auto Entry = Actions.Last()->AsObject();
+            float Value;
+            if (Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("CliffReliefStrength")), Value))
+                Entry->SetNumberField(TEXT("cliffReliefStrength"), Value);
+            if (Material->GetScalarParameterValue(FMaterialParameterInfo(TEXT("Wetness")), Value))
+                Entry->SetNumberField(TEXT("wallWetness"), Value);
+        }
+    }
     const bool bFixedVista = bRidgeBenchmarkRequested && VisualReviewCamera
         && (bRidgeShot || (bPastureCompareRequested && Shot.StartsWith(TEXT("04_pasture_"))));
     const bool bSceneryComparison = bSceneryCompareRequested

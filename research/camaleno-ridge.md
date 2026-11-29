@@ -20,4 +20,10 @@ no falls. All three near collision probes returned identical heights. The
 95th-percentile frame interval over the fixed eight-second window rose from
 30.56 ms to 31.30 ms on the review Mac. The ridge capture is in the [README gallery](../README.md#screenshots).
 
+Camaleño uses an aerial perspective distance scale of 2.6 in clear weather,
+blending to 1.0 in rain. In a matched clear-day view, the limestone region at a
+median distance of 4.49 km gained 11 levels of blue minus red on the 8-bit
+display. The nearby pasture and open sky each changed by one level. The fixed
+view measured 31.62 and 31.86 ms at the 95th percentile across the two settings.
+
 Save the verified WCS download as `Assets/Geography/DEM/camaleno-distant-ridge-mdt05.tif` and regenerate with `.venv-geography/bin/python Scripts/prepare_camaleno_ridge.py`. The generator checks both source and base terrain hashes before exporting. The production output SHA-256 is `8b00246160c9b41bfb1dc9bb7fef3cbeeffa44981a1c970c9e0ab4519e169039`. The existing credit `Obra derivada de MDT05-cob1 2008-2015 CC-BY 4.0 scne.es` covers this tile. [SCNE attribution table](https://www.scne.es/tablaProductos.php)
