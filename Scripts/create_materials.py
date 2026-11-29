@@ -205,7 +205,7 @@ return normalize(float3(0.15 * slope, 0.17 * slope, 1.0));
 
 
 def rope_material():
-    mat = material("M_Rope")
+    mat = material("M_FerrataWebbing")
     if not mat:
         return
     uv = node(mat, unreal.MaterialExpressionTextureCoordinate, -900, 0)
@@ -214,13 +214,13 @@ def rope_material():
     connect(scalar(mat, 36.0, -900, 180), scale, "B")
     wave = node(mat, unreal.MaterialExpressionSine, -520, 0)
     connect(scale, wave, "")
-    strand = node(mat, unreal.MaterialExpressionComponentMask, -350, 0, r=True, g=False, b=False, a=False)
+    strand = node(mat, unreal.MaterialExpressionComponentMask, -350, 0, r=False, g=True, b=False, a=False)
     connect(wave, strand, "")
     absolute = node(mat, unreal.MaterialExpressionAbs, -180, 0)
     connect(strand, absolute, "")
     mix = node(mat, unreal.MaterialExpressionLinearInterpolate, 20, 0)
-    connect(color(mat, (0.65, 0.055, 0.012), -180, 150), mix, "A")
-    connect(color(mat, (0.90, 0.34, 0.035), -180, 300), mix, "B")
+    connect(color(mat, (0.018, 0.023, 0.027), -180, 150), mix, "A")
+    connect(color(mat, (0.072, 0.082, 0.087), -180, 300), mix, "B")
     connect(absolute, mix, "Alpha")
     output(mix, unreal.MaterialProperty.MP_BASE_COLOR)
     output(scalar(mat, 0.8, 20, 400), unreal.MaterialProperty.MP_ROUGHNESS)
@@ -351,8 +351,8 @@ def build_materials():
     solid_material("M_Rust", (0.30, 0.085, 0.025), 0.88, 0.15)
     solid_material("M_Glove", (0.025, 0.030, 0.033), 0.8)
     solid_material("M_ClimbingGlove", (0.10, 0.14, 0.12), 0.72)
-    solid_material("M_CarabinerLeft", (0.55, 0.16, 0.025), 0.25, 0.85)
-    solid_material("M_CarabinerRight", (0.035, 0.18, 0.24), 0.25, 0.85)
+    solid_material("M_FerrataLeftClip", (0.38, 0.57, 0.022), 0.28, 0.72)
+    solid_material("M_FerrataRightClip", (0.48, 0.59, 0.032), 0.29, 0.72)
     solid_material("M_Vegetation", (0.2, 0.3, 0.1), 0.92, vertex_color=True)
     rope_material()
     harness_fabric_material()

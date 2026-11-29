@@ -88,7 +88,8 @@ def prepare():
     unreal.EditorAssetLibrary.save_directory("/Game", only_if_is_dirty=True, recursive=True)
     required = [*maps, "/Game/Materials/M_Limestone", "/Game/Materials/M_Terrain", "/Game/Materials/M_CamalenoForeground",
                 "/Game/Materials/M_Steel", "/Game/Materials/M_StapleSteel", "/Game/Materials/M_WireRope",
-                "/Game/Materials/M_Rope", "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography",
+                "/Game/Materials/M_FerrataWebbing", "/Game/Materials/M_FerrataLeftClip", "/Game/Materials/M_FerrataRightClip",
+                "/Game/Materials/M_Glove", "/Game/Pandillo/Materials/M_PandilloGeography",
                 "/Game/Sorrosal/Materials/M_SorrosalGeography", "/Game/Sorrosal/Materials/M_SorrosalFlysch",
                 "/Game/Sorrosal/Materials/M_SorrosalFall", "/Game/Sorrosal/Materials/M_SorrosalWaterSurface",
                 "/Game/Sorrosal/Materials/M_SorrosalSpray", "/Game/Valdeon/Materials/M_ValdeonGeography",

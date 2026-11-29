@@ -1,6 +1,7 @@
 #include "FerrataSorrosal.h"
 
 #include "FerrataCoordinates.h"
+#include "FerrataEnvironment.h"
 #include "FerrataSorrosalLayout.h"
 #include "ProceduralMeshComponent.h"
 
@@ -324,29 +325,24 @@ namespace
         }
     }
 
-    void BuildBridgeBank(FMesh& Rock, bool bFar)
+    struct FBridgeBank
+    {
+        FVector Foot, Handlines[2], Lifeline;
+    };
+
+    FBridgeBank BuildBridgeBank(FMesh& Rock, bool bFar)
     {
         // A thick stack of beds continues below each ledge. Wrap the exposed end
         // into the slot wall so the receiver for the foot cable reads as solid rock.
         using namespace Site;
         const FloorCurve Curve = bFar ? ExitCenter : WindowCenter;
-        constexpr int32 Rows = 20, Columns = 26;
+        constexpr int32 Rows = BridgeBankRows, Columns = BridgeBankColumns;
         const int32 Base = Rock.Vertices.Num();
         for (int32 Row = 0; Row <= Rows; ++Row)
         {
-            const double Away = static_cast<double>(Row) / Rows;
-            const double T = bFar ? Away * 0.29 : 1 - Away * 0.22;
-            const FVector Center = ToUnrealVector(Curve(T));
-            const FVector Along = (ToUnrealVector(Curve(T + 0.001)) - ToUnrealVector(Curve(T - 0.001))).GetSafeNormal2D();
-            const FVector Side(Along.Y, -Along.X, 0);
             for (int32 Col = 0; Col <= Columns; ++Col)
             {
-                const double Across = 2.0 * Col / Columns - 1.0;
-                const double Width = Mix(93.0, 149.0, Ease(0, 0.86, Away))
-                    + 14 * Site::Noise(Away * 4.7, Across * 1.55);
-                const double Surface = Site::Noise(Away * 7.5, Across * 4.25);
-                const FVector P = Center + Side * (Across * Width)
-                    + FVector::UpVector * (-7.0 + 4.0 * Surface + 11.0 * FMath::Square(Across));
+                const FVector P = ToUnrealVector(BridgeBankSurface(bFar, Row, Col));
                 Rock.Vertex(P, RockColor(P, 0.32), FVector2D(P.X / 150, P.Y / 150));
                 if (Row == 0 || Col == 0) continue;
                 const int32 K = Base + Row * (Columns + 1) + Col;
@@ -384,9 +380,39 @@ namespace
             }
             Swap(Rim, Below);
         }
+        // Seat every anchor on a vertex of the same stone surface that supports the climber.
+        const auto Seat = [&](int32 Row, int32 Column)
+        {
+            return Rock.Vertices[Base + Row * (Columns + 1) + Column];
+        };
+        return {Seat(2, 13), {Seat(6, 7), Seat(6, 19)}, Seat(BridgeLifelineRow, BridgeLifelineColumn)};
     }
 
-    void BuildBridge(FMesh& Steel, FMesh& Foot)
+    void AddBridgeTerminal(FMesh& Steel, const FVector& CableEnd, const FVector& Seat, double Radius)
+    {
+        const FLinearColor Zinc(0.45f, 0.47f, 0.48f), Clamp(0.31f, 0.34f, 0.35f);
+        const FVector Up = FVector::UpVector;
+        const FVector Eye = Seat + Up * Site::BridgeEyeHeight;
+        const FVector TowardSpan = (CableEnd - Eye).GetSafeNormal();
+        const FVector Along = TowardSpan.GetSafeNormal2D();
+        constexpr double EyeRadius = 2.7;
+        const FVector Thimble = Eye + TowardSpan * EyeRadius;
+        AddTube(Steel, CableEnd, Thimble, Radius, Zinc, 10);
+        AddTube(Steel, Thimble, Thimble + TowardSpan * 5.2, Radius + 0.58, Clamp, 8);
+        AddTube(Steel, Seat - Up * 12.0, Seat + Up * 1.27, 1.10, Zinc, 10);
+        AddTube(Steel, Seat - Up * 0.65, Seat + Up * 0.72, 2.42, Clamp, 8);
+        for (int32 I = 0; I < 18; ++I)
+        {
+            const auto Loop = [&](int32 Step)
+            {
+                const double Turn = UE_DOUBLE_TWO_PI * Step / 18.0;
+                return Eye + (Along * FMath::Cos(Turn) + Up * FMath::Sin(Turn)) * EyeRadius;
+            };
+            AddTube(Steel, Loop(I), Loop(I + 1), 0.88, Zinc, 8);
+        }
+    }
+
+    void BuildBridge(FMesh& Steel, FMesh& Foot, const FBridgeBank (&Banks)[2])
     {
         constexpr int32 Segments = 88;
         const FLinearColor OldSteel(0.41f, 0.44f, 0.45f), Hardware(0.33f, 0.35f, 0.37f);
@@ -403,16 +429,37 @@ namespace
                 AddTube(Steel, Start + Rail, End + Rail, 0.62, OldSteel, 10);
             }
         }
-        for (const double T : {0., 1.})
+        for (int32 End = 0; End < 2; ++End)
         {
-            const double IntoBank = T == 0 ? -1.0 : 1.0;
-            const FVector At = ToUnrealVector(Site::BridgeDeck(T));
-            AddTube(Steel, At, At + Along * (IntoBank * 38.0), 1.65, Hardware, 12);
-            for (const double Y : {-Site::BridgeRailOffset, Site::BridgeRailOffset})
+            const double IntoBank = End == 0 ? -1.0 : 1.0;
+            const FVector At = ToUnrealVector(Site::BridgeDeck(End));
+            const FVector Up = FVector::UpVector;
+            const FBridgeBank& Bank = Banks[End];
+            const FVector Safety = At + Side * Site::BridgeWireOffset + Up * Site::BridgeWireHeight;
+            AddBridgeTerminal(Steel, At, Bank.Foot, Site::BridgeFootRadius);
+            for (int32 RailIndex = 0; RailIndex < 2; ++RailIndex)
             {
-                const FVector Rail = At + Side * Y + FVector::UpVector * Site::BridgeRailHeight;
-                AddTube(Steel, Rail, Rail + Along * (IntoBank * 71.0), 1.18, Hardware, 12);
+                const double Across = RailIndex == 0 ? -Site::BridgeRailOffset : Site::BridgeRailOffset;
+                const FVector Rail = At + Side * Across + Up * Site::BridgeRailHeight;
+                const FVector Sole = ToUnrealVector(Site::BridgeBankSurface(End != 0, 2, RailIndex == 0 ? 7 : 20));
+                const FVector Cap = (RailIndex == 0 ? Rail : Safety) + Up * 1.8;
+                // Carry the vertical load where the handlines turn down to their rock eyes.
+                AddTube(Steel, Sole - Up * 9, Cap, 2.2, Hardware, 12);
+                AddRail(Steel, Sole - Along * 5.3, Sole + Along * 5.3, Side, 4.2, 0.7, Hardware);
+                for (double AlongBolt : {-3.6, 3.6})
+                    for (double SideBolt : {-2.9, 2.9})
+                    {
+                        const FVector Bolt = Sole + Along * AlongBolt + Side * SideBolt;
+                        AddTube(Steel, Bolt - Up, Bolt + Up * 1.5, 0.67, OldSteel, 6);
+                    }
+                const double AtHandline = (Rail.Z - Sole.Z) / (Cap.Z - Sole.Z);
+                const FVector Collar = FMath::Lerp(Sole, Cap, AtHandline);
+                AddTube(Steel, Collar, Rail, 1.55, Hardware, 10);
+                AddTube(Steel, Rail - Along * 2.1, Rail + Along * 2.1, 1.17, Hardware, 10);
+                AddBridgeTerminal(Steel, Rail, Bank.Handlines[RailIndex], 0.62);
             }
+            AddBridgeTerminal(Steel, Safety, Bank.Lifeline, FFerrataCableSpan::OuterRadiusCm);
+            AddTube(Steel, Safety - Along * 1.7, Safety + Along * 1.7, 1.22, Hardware, 10);
             const FVector FootPlate = At + Along * (IntoBank * 11) - FVector::UpVector * 1.7;
             AddRail(Foot, FootPlate - Along * 19, FootPlate + Along * 19, Side, 24.0, 1.4, Hardware);
         }
@@ -494,9 +541,8 @@ void FerrataSorrosal::BuildStructures(UProceduralMeshComponent& Rock, UProcedura
     BuildLedge(BoreAndBanks, Fixtures, Site::WindowCenter, 0.002, 0.982, 106, 0.59);
     BuildLedge(BoreAndBanks, Fixtures, Site::ExitCenter, 0.012, 1.07, 69, 0.26);
     BuildGorge(BoreAndBanks);
-    BuildBridgeBank(BoreAndBanks, false);
-    BuildBridgeBank(BoreAndBanks, true);
-    BuildBridge(Fixtures, Foot);
+    const FBridgeBank Banks[] = {BuildBridgeBank(BoreAndBanks, false), BuildBridgeBank(BoreAndBanks, true)};
+    BuildBridge(Fixtures, Foot, Banks);
     BoreAndBanks.Finish(Rock, 0, true);
     Fixtures.Finish(Steel, 0, true);
     Foot.Finish(Bridge, 0, true);

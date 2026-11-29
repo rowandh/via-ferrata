@@ -5,12 +5,19 @@
 
 struct FFerrataCableSpan;
 
+struct FFerrataRopeObstacle
+{
+    FVector Start, End;
+    double Radius;
+};
+
 // Presentation only. Attachment and fall outcomes are owned by ClimbSimulation.
 class FFerrataLanyard
 {
 public:
     static constexpr int32 RopePointCount = 13;
-    static constexpr double FreeLengthCm = 45.0;
+    // Relaxed length of an elastic arm between the webbing exit and the sewn eye.
+    static constexpr double FreeLengthCm = 56.0;
     static constexpr double RopeRadiusCm = 0.65;
     // The end stitches wrap around the lower bar and join the metal at the eye.
     static constexpr double EyeSeamCm = 1.45;
@@ -18,14 +25,18 @@ public:
 
     void Reset();
     FTransform StepHook(float DeltaSeconds, const FVector& Harness, const FVector& HarnessCenter, int32 Side,
-                        const FFerrataCableSpan* Span, bool bFalling, const FFerrataLanyard* Adjacent = nullptr);
+                        const FFerrataCableSpan* Span, bool bFalling, const FFerrataLanyard* Adjacent = nullptr,
+                        const FFerrataCableSpan* PreviousSpan = nullptr, const FFerrataCableSpan* NextSpan = nullptr,
+                        TOptional<double> HandStation = {});
     void AdoptCableSeat(const FTransform& Seated, const FFerrataCableSpan* Span, double Alpha, const FVector& Harness);
     void ReleaseHook(const FTransform& RenderedHook, const FVector& Harness,
                      const FVector& EyeVelocity = FVector::ZeroVector,
                      const FFerrataCableSpan* PreviousSpan = nullptr, const FFerrataCableSpan* NextSpan = nullptr);
+    // Keep world-space obstacle slots in the same order while they move.
     void StepRope(float DeltaSeconds, const FVector& Harness, const FTransform& RenderedHook,
                   bool bLoaded, TArray<FVector>& Points, double GateAngleDegrees = 0.0,
-                  const FFerrataCableSpan* CarrySpan = nullptr);
+                  const FFerrataCableSpan* CarrySpan = nullptr,
+                  TConstArrayView<FFerrataRopeObstacle> Obstacles = {});
 
     double GetCableAlpha() const { return CableAlpha; }
     double GetCableDistance() const { return CableDistance; }
@@ -67,6 +78,7 @@ private:
     FVector LastRopeEye = FVector::ZeroVector;
     FQuat LastRopeOrientation = FQuat::Identity;
     double LastRopeGate = 0.0;
+    TArray<FFerrataRopeObstacle, TInlineAllocator<16>> LastRopeObstacles;
     double RopeLength = 0;
     double RopeTargetLength = 0;
     bool bRopeInitialized = false;

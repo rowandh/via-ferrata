@@ -71,6 +71,8 @@ private:
     double StartedAt = 0;
     double Now = 0;
     double NextActionAt = 8;
+    double HandSettleDeadline = 0;
+    double RungSettleDeadline = 0;
     double FinishedAt = 0;
     int32 Stage = 0;
     int32 ScenarioStep = 0;
@@ -84,10 +86,10 @@ private:
     bool bTraverseDetailCaptured = false;
     bool bPandilloDescentCaptured = false;
     bool bPandilloRightClipCheck = false;
-    bool bPandilloRightClipHangs = false;
+    bool bPandilloRightClipHeld = false;
+    bool bBridgeBankCamera = false;
     int32 PandilloRightClipStep = 0;
     double PandilloRightClipFreedAt = 0.0;
-    double FreeHangDeadline = -1;
     int32 EarlierGateChecks = 0;
     bool bSorrosalCrosswindBraced = false;
     int32 ValdeonWalkStart = INDEX_NONE;
@@ -104,8 +106,8 @@ private:
     bool bPassed = false;
     struct FLanyardSamples
     {
-        int32 Attached = 0, Free = 0, HangingFree = 0, Loaded = 0, Releases = 0;
-        double MaxEndpointError = 0, MaxCableError = 0, MaxFreeDrop = 0;
+        int32 Attached = 0, Detached = 0, Held = 0, Loaded = 0, Releases = 0;
+        double MaxEndpointError = 0, MaxCableError = 0, MaxHeldSlack = 0;
         double MaxRopeLengthError = 0, MaxRopeOverstretch = 0, MaxLoadedChord = 0;
         double MinAnchorGap = TNumericLimits<double>::Max(), MaxReleaseStep = 0;
         double MinSameCableSpacing = TNumericLimits<double>::Max();
@@ -222,10 +224,11 @@ private:
     FKey SendReplayInput(void (AFerrataPawn::*Command)());
     bool RequestClipTransfer(const TCHAR* Name, int32 Side);
     bool HasPendingClipTransfers() const;
-    bool WaitForDetachedClipHang(const TCHAR* FailureMessage);
+    bool CheckHeldClip(int32 Side, const TCHAR* Action);
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);
+    bool CaptureBridgeBank(const TCHAR* Name, const FVector& Bank, const FVector& OppositeBank);
     bool CaptureSceneryComparison(int32& Step, const TCHAR* Original, const TCHAR* Missing,
                                   TFunctionRef<bool(bool)> SetCandidate, bool bForce = false);
     void DriveClimb();
@@ -256,6 +259,7 @@ private:
     void SampleGloveClearance(int32 Phase, const FVector& Knuckle);
     bool CompleteClipProbe();
     bool CheckNeutralRungVisibility(const TCHAR* Name);
+    bool WaitForPoseToSettle(bool bSettled, double& Deadline);
     double WorldGripError(int32 Hand, int32 Point, const FVector& Knuckle) const;
     bool CheckInsectVisual(bool bActive);
     void CaptureRockfallFlight();

@@ -17,6 +17,8 @@ class USkyLightComponent;
 class UVolumetricCloudComponent;
 class UExponentialHeightFogComponent;
 
+enum class EFerrataSurfaceDetail : uint8 { Terrain, Handhold };
+
 struct FFerrataCableSpan
 {
     static constexpr int32 Pieces = 14;
@@ -45,7 +47,8 @@ public:
     void ConfigureFittedCourse(int32 CourseIndex, const FTransform& SectionToGeography);
     bool IsFittedSceneReady() const { return bFittedTerrainBuilt && bFittedRockBuilt; }
     bool SampleClimbingFaceX(double Y, double Z, float& X) const;
-    bool SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance) const;
+    bool SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance,
+        EFerrataSurfaceDetail Detail = EFerrataSurfaceDetail::Terrain) const;
     void UpdateBridgeLoad(int32 ActiveSpan, double Station, double Gust, float DeltaSeconds);
     double GetBridgeDeflection(int32 Span) const { return ValdeonBridges[Span].DeflectionCm; }
     UProceduralMeshComponent* GetBridgeDeck(int32 Span) const { return ValdeonBridges[Span].Deck; }
@@ -110,11 +113,10 @@ private:
     void AddGrassInstances(const FGrassInstances& Instances);
     void UpdateInsects(float DeltaSeconds);
     void UpdateRockfall(float DeltaSeconds);
-    void AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius);
     UProceduralMeshComponent* NewSurface(FName Name, UMaterialInterface* Material);
 
     UPROPERTY() TObjectPtr<AFerrataScannedCliff> ScannedCliff;
-    UPROPERTY() TObjectPtr<UInstancedStaticMeshComponent> Hardware;
+    UPROPERTY() TObjectPtr<UProceduralMeshComponent> CableFittings;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> WireRope;
     UPROPERTY(Transient) TArray<TObjectPtr<UProceduralMeshComponent>> OtherWireSpans;
     UPROPERTY() TObjectPtr<UProceduralMeshComponent> Staples;

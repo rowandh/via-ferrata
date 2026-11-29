@@ -176,6 +176,14 @@ namespace ValdeonBridgeMesh
         }, 0.68, 16, 7, WornZinc);
     }
 
+    void AddSupportedEye(FMesh& Mesh, const FVector& CableEnd, const FVector& Receiver,
+        const FVector& Inward, double Radius)
+    {
+        AddEye(Mesh, CableEnd, Inward, Radius);
+        AddPipe(Mesh, {CableEnd - Inward * (Radius * 1.85)}, {Receiver}, 1.34, Zinc, 8);
+        AddPipe(Mesh, {CableEnd - Inward * 0.65}, {CableEnd + Inward * 1.65}, 1.23, DarkZinc, 8);
+    }
+
     FVector TreadForward(int32 Index, double T)
     {
         const auto& Span = Site::Bridge(Index);
@@ -343,35 +351,40 @@ namespace ValdeonBridgeMesh
             const FVector Inward = Forward * (T == 0 ? 1 : -1);
             const FVector Deck = ToUnrealVector(Site::BridgeDeck(Index, T));
             const FVector Safety = ToUnrealVector(Site::BridgeSafety(Index, T));
+            const double SillDepth = Site::Bridge(Index).tread_thickness + 0.73;
+            const FVector Sill = Deck - Inward * 7.0 - Up * SillDepth;
+            AddBox(Mesh, Sill, Forward, Across, 4.0, CoveredWidth + 4.1, 2.7, DarkZinc);
             for (const int32 Side : {-1, 1})
             {
                 const FVector Foot = Deck + Across * (CoveredWidth * Side) - Inward * 7.0;
                 const double Height = bTimber ? 174.0 : (Side > 0 ? 154.0 : 114.0);
                 const FVector Top = Foot + Up * Height;
                 AddBeam(Mesh, Foot - Up * 18.0, Top, Across, bTimber ? 4.5 : 3.9, 4.2, Zinc);
-                AddBox(Mesh, Foot - Up * 2.4, Forward, Across, 12, 10.2, 1.15, DarkZinc);
-                for (const double SideOfPlate : {-1.0, 1.0})
-                {
-                    const FVector Bolt = Foot + Forward * (SideOfPlate * 8.0) - Up * 1.0;
-                    AddPipe(Mesh, {Bolt}, {Bolt + Up * 0.8}, 1.15, WornZinc);
-                }
+                AddBox(Mesh, Foot - Up * 2.8, Forward, Across, 12, 10.2, 1.15, DarkZinc);
+                for (const double Front : {-5.0, 5.0})
+                    for (const double SideOfPlate : {-7.2, 7.2})
+                    {
+                        const FVector Bolt = Foot + Forward * Front + Across * SideOfPlate - Up * 1.65;
+                        AddPipe(Mesh, {Bolt - Up * 12.0}, {Bolt}, 0.53, Zinc, 8);
+                        AddBox(Mesh, Bolt + Up * 0.38, Forward, Across, 0.85, 0.85, 0.42, WornZinc);
+                    }
                 if (bTimber)
                     AddBox(Mesh, Top - Up * 1.45, Forward, Across, 4.35, 4.9, 3.55, Zinc);
                 if (!bTimber && Side > 0)
                     AddBeam(Mesh, Top, Safety - Inward * 7.0, Forward, 3.15, 2.9, WornZinc);
 
                 const FVector Rail = RailPoint(Index, T, Side).Position;
-                AddEye(Mesh, Rail, Inward, 2.6);
-                AddPipe(Mesh, {Rail - Inward * 7.5}, {Rail - Inward * 4.45}, 1.30, DarkZinc);
-                const FLinePoint Base = SupportPoint(Index, T, Side);
-                AddEye(Mesh, Base.Position, Inward, 2.3);
-                AddBeam(Mesh, Base.Position - Inward * 5.3 - Up * 2,
-                    Foot - Up * 9.0, Up, 2.6, 2.4, DarkZinc);
+                const FVector RailReceiver = Foot + Up * (Rail.Z - Deck.Z);
+                AddSupportedEye(Mesh, Rail, RailReceiver, Inward, 2.6);
+                const FVector Base = SupportPoint(Index, T, Side).Position;
+                AddSupportedEye(Mesh, Base, Sill + Across * (SupportOffset(Index) * Side), Inward, 2.3);
             }
             if (bTimber)
-                AddPeakedHeader(Mesh, Safety - Inward * 7.0 + Up * 3.0, Across, Forward, CoveredWidth, 27.0);
-            AddEye(Mesh, Safety, Inward, 3.0);
-            AddPipe(Mesh, {Safety - Inward * 9.5}, {Safety - Inward * 4.4}, 1.62, WornZinc);
+            {
+                AddPeakedHeader(Mesh, Safety - Inward * 7.0 + Up * 7.0, Across, Forward, CoveredWidth, 31.0);
+                AddPipe(Mesh, {Safety - Inward * 7.0}, {Safety - Inward * 7.0 + Up * 4.0}, 1.62, WornZinc, 8);
+            }
+            AddSupportedEye(Mesh, Safety, Safety - Inward * 7.0, Inward, 3.0);
         }
     }
 

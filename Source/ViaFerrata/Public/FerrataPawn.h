@@ -45,6 +45,7 @@ public:
     FVector GetHandPoseTarget(int32 Index) const { return HandPoseTargets[FMath::Clamp(Index, 0, 1)]; }
     int32 GetClipVisualPhase(int32 Index) const { return ClipVisualPhase[FMath::Clamp(Index, 0, 1)]; }
     bool IsClipTransferPending(int32 Side) const;
+    bool IsClipInHand(int32 Side) const;
     int32 GetClipTransferSpan(int32 Side) const;
     uint32 GetGearPoseVersion() const { return GearPoseVersion; }
     float GetClipGateAngle(int32 Index) const { return ClipGateAngles[FMath::Clamp(Index, 0, 1)]; }
@@ -71,6 +72,7 @@ public:
     UFUNCTION(BlueprintCallable, Category="Climbing") void ReleaseHold();
     UFUNCTION(BlueprintCallable, Category="Climbing") void Confirm();
     UFUNCTION(BlueprintCallable, Category="Climbing") void Back();
+    UFUNCTION(BlueprintCallable, Category="Climbing") void QuitFromMenu();
     UFUNCTION(BlueprintCallable, Category="Climbing") void InspectGear();
     UFUNCTION(BlueprintCallable, Category="Climbing") void ViewVista();
     UFUNCTION(BlueprintImplementableEvent, Category="Climbing") void OnClipChanged(int32 ClipIndex, bool bAttached);
@@ -117,6 +119,7 @@ private:
     int32 AmbientLastLogState = INDEX_NONE;
     UPROPERTY() TObjectPtr<UMaterialInterface> RopeMaterial;
     FFerrataLanyard Lanyards[2];
+    TArray<FVector> RenderedTetherPoints[2];
     float LookYaw = 6;
     float LookPitch = -8;
     float RouteFov = 78;
@@ -140,17 +143,28 @@ private:
         bool bAttaching = false;
         bool bCommitted = false;
         float Time = 0;
+        float ApproachSeconds = 0.18f;
+        double ApproachRetreat = 0;
+        TOptional<double> PickupStation;
+        double PickupSlide = 0;
         FVector HandStart = FVector::ZeroVector;
         FTransform ReleasePose = FTransform::Identity;
-        FVector EyeVelocity = FVector::ZeroVector;
         FTransform PickedUpPose = FTransform::Identity;
         FFerrataClipPassage Passage;
         FFerrataLanyard ReservedSeat;
     };
     FClipTransfer ClipTransfer;
+    struct FHeldClip
+    {
+        FTransform InitialBodyPose;
+        float ElapsedSeconds = 0.f;
+        float InitialGateDegrees = 0.f;
+    };
+    TOptional<FHeldClip> HeldClips[2];
     TArray<int32, TInlineAllocator<4>> QueuedClips;
     float ClipGateAngles[2] = {0,0};
     float ClipGripBlend[2] = {0,0};
+    float ClipWireGrip[2] = {0,0};
     int32 ClipVisualPhase[2] = {0,0}; // 0 idle, 1 reach, 2 carry, 3 return; last rendered pose.
     uint32 GearPoseVersion = 0;
     struct FHandReach
@@ -198,6 +212,8 @@ private:
     void Clip(int Index);
     void StartQueuedClip();
     void AbortClipTransfer();
+    void HoldDetachedClip(int32 Hand, const FTransform& Pose, float GateAngle);
+    FTransform PoseHeldClip(int32 Hand, float Dt);
     FTransform PoseClip(int32 Hand, float Dt, const FVector& HarnessCenter, bool bHanging, FVector& HandTarget);
     void StartClimb();
     bool BuildCourse();
@@ -208,7 +224,7 @@ private:
     void LookStickHorizontal(float Value);
     void LookStickVertical(float Value);
     void SetLookPreset(float Yaw, float Pitch);
-    FRotator RouteView(float* RequiredFov = nullptr) const;
+    FRotator RouteView(float* RequiredFov = nullptr, const FVector& EyeOffset = FVector::ZeroVector) const;
     FVector GearFocus(int32 LooseSide) const;
     FVector GearHeadPeek(const FVector& Eye, const FVector& Focus) const;
     FVector LooseGearHeadPeek(const FVector& Eye, const FVector& Focus, int32 Side) const;

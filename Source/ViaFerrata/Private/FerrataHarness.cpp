@@ -143,6 +143,7 @@ void AddBelt(FHarnessSurface& Fabric, FHarnessSurface& Buckle)
     constexpr double Padding = 0.58;
     constexpr double WebDepth = PadDepth + Padding;
     constexpr double WebWidth = PadWidth + Padding;
+    constexpr double BeltCenterX = -15.0 - UFerrataHarness::OutletForwardCm;
     TArray<FProfileRing> Pad, OutsideWeb;
     for (int32 I = 0; I < Segments; ++I)
     {
@@ -152,14 +153,14 @@ void AddBelt(FHarnessSurface& Fabric, FHarnessSurface& Buckle)
         const double Front = FMath::Max(0.0, Cos);
         const double Height = 1.5 + 0.95 * Front;
         const double HalfHeight = FMath::Lerp(3.15, 2.42, Front * Front);
-        Pad.Add({FVector(-15.0 + PadDepth * Cos, PadWidth * Sin, Height), HalfHeight, Padding});
-        OutsideWeb.Add({FVector(-15.0 + WebDepth * Cos, WebWidth * Sin, Height), HalfHeight * 0.66, 0.17});
+        Pad.Add({FVector(BeltCenterX + PadDepth * Cos, PadWidth * Sin, Height), HalfHeight, Padding});
+        OutsideWeb.Add({FVector(BeltCenterX + WebDepth * Cos, WebWidth * Sin, Height), HalfHeight * 0.66, 0.17});
     }
     AddSweep(Fabric, Pad, FVector::UpVector, FLinearColor(0.021, 0.027, 0.032, 1), true);
     AddSweep(Fabric, OutsideWeb, FVector::UpVector, FLinearColor(0.045, 0.052, 0.056, 1), true);
 
     const auto Adjuster = [](double Y, double Z) {
-        return FVector(-15.0 + WebDepth * FMath::Sqrt(1 - FMath::Square(Y / WebWidth)) + 0.26, Y, Z);
+        return FVector(BeltCenterX + WebDepth * FMath::Sqrt(1 - FMath::Square(Y / WebWidth)) + 0.26, Y, Z);
     };
     AddCord(Buckle, {Adjuster(8.1, 1.0), Adjuster(8.48, 0.67), Adjuster(11.5, 0.67),
         Adjuster(11.89, 1.0), Adjuster(11.89, 3.49), Adjuster(11.5, 3.82), Adjuster(8.48, 3.82),
@@ -170,47 +171,43 @@ void AddBelt(FHarnessSurface& Fabric, FHarnessSurface& Buckle)
 
 void AddAbsorber(FHarnessSurface& Fabric, FHarnessSurface& Buckle, double HalfPinSpacing)
 {
-    const FLinearColor Pouch(0.038, 0.061, 0.068, 1);
-    const FLinearColor Trim(0.018, 0.026, 0.032, 1);
-    const FLinearColor Webbing(0.30, 0.12, 0.045, 1);
+    const FLinearColor Pouch(0.215, 0.315, 0.018, 1);
+    const FLinearColor Trim(0.058, 0.069, 0.025, 1);
+    const FLinearColor Webbing(0.034, 0.044, 0.048, 1);
 
-    // The attachment loop disappears behind the pouch and wraps the front of the waist belt.
+    // A textile tie-in wraps the belay loop, before the pouch and the swivel.
     AddSweep(Fabric, {
-        {FVector(0.36, 0, 3.9), 1.42, 0.17}, {FVector(2.31, 0, 3.75), 1.42, 0.20},
-        {FVector(2.92, 0, 2.75), 1.36, 0.21}, {FVector(2.84, 0, 1.43), 1.26, 0.21},
-        {FVector(2.26, 0, -0.08), 1.21, 0.21}, {FVector(1.68, 0, -0.74), 1.18, 0.18},
-        {FVector(0.68, 0, -0.91), 1.18, 0.18}, {FVector(0.10, 0, -0.31), 1.24, 0.18},
-        {FVector(0.08, 0, 2.49), 1.42, 0.17}, {FVector(-0.14, 0, 3.64), 1.42, 0.17}},
-        FVector::RightVector, Webbing, true);
+        {FVector(-8.77, 0, 3.73), 0.90, 0.15}, {FVector(-7.80, 0, 4.00), 1.04, 0.19},
+        {FVector(-6.33, 0, 3.24), 1.02, 0.18}, {FVector(-6.26, 0, 1.73), 1.03, 0.18},
+        {FVector(-7.48, 0, 1.66), 1.02, 0.18}, {FVector(-8.74, 0, 2.24), 0.91, 0.17}},
+        FVector::RightVector, Pouch, true);
     AddSweep(Fabric, {
-        {FVector(3.60, -5.72, 3.05), 1.18, 0.80}, {FVector(3.73, -5.36, 3.05), 2.25, 1.36},
-        {FVector(3.65, -4.18, 3.05), 3.31, 1.75}, {FVector(3.38, -2.50, 3.05), 3.57, 1.91},
-        {FVector(3.21, 1.39, 3.05), 3.74, 1.73}, {FVector(3.18, 4.67, 3.05), 3.51, 1.34},
-        {FVector(3.11, 5.44, 3.05), 2.82, 0.91}, {FVector(3.10, 5.72, 3.05), 1.81, 0.53}},
-        FVector::UpVector, Pouch);
-    // The zip and top seam break up the broad panels without changing the outline.
-    AddCord(Fabric, {FVector(4.91, -3.85, 3.96), FVector(5.30, -2.49, 3.96),
-        FVector(5.02, 1.33, 3.96), FVector(4.59, 4.41, 3.96), FVector(4.20, 5.12, 3.96)},
-        FVector::UpVector, 0.13, Trim);
-    AddCord(Buckle, {FVector(5.14, -2.62, 3.86), FVector(5.36, -3.11, 3.97),
-        FVector(5.22, -3.43, 3.98)}, FVector::UpVector, 0.10, FLinearColor::White);
+        {FVector(-7.48, 0, 2.50), 1.16, 0.74}, {FVector(-6.82, 0, 2.26), 2.23, 1.20},
+        {FVector(-5.69, 0, 1.80), 2.66, 1.46}, {FVector(-3.85, 0, 1.06), 2.72, 1.43},
+        {FVector(-2.49, 0, 0.51), 2.28, 1.15}, {FVector(-1.58, 0, 0.32), 1.26, 0.65}},
+        FVector::RightVector, Pouch);
+    AddCord(Fabric, {FVector(-7.10, -0.80, 3.32), FVector(-6.02, -0.86, 3.29),
+        FVector(-4.34, -0.90, 2.66), FVector(-2.81, -0.87, 1.78)}, FVector::RightVector, 0.12, Trim);
+    AddCord(Buckle, {FVector(-5.65, -0.87, 3.28), FVector(-5.14, -1.01, 3.22),
+        FVector(-4.81, -0.96, 3.10)}, FVector::RightVector, 0.14, FLinearColor::White);
 
-    // Draw both sewn outlets to the centers of the two simulated lanyard ends.
+    // A narrow rest loop and a three-piece central swivel sit ahead of the bag.
+    AddSweep(Fabric, {{FVector(-4.96, 1.69, 0.60), 0.39, 0.13}, {FVector(-3.73, 1.95, -0.31), 0.39, 0.13},
+        {FVector(-3.68, 1.86, -2.09), 0.40, 0.13}, {FVector(-4.60, 1.70, -2.59), 0.42, 0.13},
+        {FVector(-5.53, 1.57, -1.21), 0.39, 0.13}}, FVector::RightVector, Webbing, true);
+    AddSweep(Fabric, {{FVector(-0.38, 0, -0.80), 0.94, 0.94}, {FVector(-0.38, 0, -0.66), 1.22, 1.20},
+        {FVector(-0.38, 0, 0.64), 1.22, 1.20}, {FVector(-0.38, 0, 0.76), 1.02, 1.02}},
+        FVector::RightVector, Pouch, false, 1.0);
+    AddCord(Buckle, {FVector(-1.54, 0, 0.30), FVector(-0.90, 0, 0.30)}, FVector::UpVector, 0.44, FLinearColor::White);
+
     for (const double Sign : {-1.0, 1.0})
     {
         const FVector Pin(0, Sign * HalfPinSpacing, 0);
-        const FVector Before(1.64, Sign * (HalfPinSpacing - 1.21), 0.12);
-        const FVector Along = (Pin - Before).GetSafeNormal();
+        const FVector Eye(-0.30, Sign * 1.30, 0);
+        const FVector Outer(-0.18, Sign * (HalfPinSpacing - 0.70), 0.01);
+        AddCord(Buckle, {FVector(-0.39, Sign * 0.84, 0), Eye, Outer}, FVector::UpVector, 0.42, FLinearColor::White);
         AddSweep(Fabric, {
-            {FVector(3.69, Sign * 1.05, 0.23), 0.82, 0.22},
-            {FVector(4.26, Sign * (HalfPinSpacing * 0.37), 0.74), 0.84, 0.23},
-            {FVector(3.91, Sign * (HalfPinSpacing * 0.59), 0.57), 0.83, 0.25},
-            {Before, 0.75, 0.24}, {Pin, 0.76, 0.29}}, FVector::ForwardVector, Webbing);
-        // The soft binding encloses the end ring even as the lanyard angle changes.
-        AddSweep(Fabric, {
-            {Pin - Along * 0.84, 0.56, 0.50}, {Pin - Along * 0.46, 0.83, 0.79},
-            {Pin, 0.90, 0.86}, {Pin + Along * 0.48, 0.79, 0.76},
-            {Pin + Along * 0.73, 0.55, 0.52}}, FVector::UpVector, Trim, false, 0.92);
+            {Eye, 0.53, 0.31}, {Outer, 0.69, 0.32}, {Pin, 0.68, 0.28}}, FVector::ForwardVector, Webbing);
     }
 }
 }

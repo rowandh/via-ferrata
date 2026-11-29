@@ -20,6 +20,10 @@ inline constexpr double BridgeFootRadius = 1.05;
 inline constexpr double BridgeRailOffset = 30;
 inline constexpr double BridgeRailHeight = 111;
 inline constexpr double BridgeWireOffset = 50;
+inline constexpr double BridgeWireHeight = 142;
+inline constexpr int BridgeBankRows = 20, BridgeBankColumns = 26;
+inline constexpr int BridgeLifelineRow = 4, BridgeLifelineColumn = 24;
+inline constexpr double BridgeEyeHeight = 3.1;
 inline constexpr Vec3 BridgeNear{5393, 4133, 2418};
 inline constexpr Vec3 BridgeFar{5638, 4504, 2428};
 inline constexpr double BridgeLength = 444.58;
@@ -221,6 +225,20 @@ inline Vec3 ExitCenter(double t) {
     return p;
 }
 
+inline Vec3 BridgeBankSurface(bool far, int row, int column) {
+    const auto curve = far ? ExitCenter : WindowCenter;
+    const double away = static_cast<double>(row) / BridgeBankRows;
+    const double across = 2.0 * column / BridgeBankColumns - 1.0;
+    const double t = far ? away * 0.29 : 1.0 - away * 0.22;
+    const Vec3 center = curve(t), before = curve(t - 0.001), after = curve(t + 0.001);
+    const double dx = after.x - before.x, dy = after.y - before.y;
+    const double length = std::hypot(dx, dy);
+    const double width = Mix(93.0, 149.0, Ease(0, 0.86, away)) + 14.0 * Noise(away * 4.7, across * 1.55);
+    const double offset = across * width / length;
+    const double height = -7.0 + 4.0 * Noise(away * 7.5, across * 4.25) + 11.0 * across * across;
+    return {center.x + dy * offset, center.y - dx * offset, center.z + height};
+}
+
 inline Vec3 WalkingFloor(int row) {
     if (row < TunnelFirst) return LandingCenter((row - LadderLast) / static_cast<double>(LandingSegments));
     if (row < TunnelLast) return TunnelCenter((row - TunnelFirst) / static_cast<double>(TunnelSegments));
@@ -340,9 +358,10 @@ inline std::array<Anchor, AnchorRows.size()> FitAnchors() {
             anchors[i] = {{std::min(face - 30, grip.x + 27), y, z}, {face + 7, y, z}};
         } else if (IsBridge(row)) {
             const double t = (row - BridgeFirst) / static_cast<double>(BridgeSegments);
-            Vec3 cable = BridgeDeck(t, BridgeWireOffset), mount = BridgeDeck(t, BridgeWireOffset + 41.0);
-            cable.z += 142.0;
-            mount.z += 135.0;
+            Vec3 cable = BridgeDeck(t, BridgeWireOffset);
+            Vec3 mount = BridgeBankSurface(row == BridgeLast, BridgeLifelineRow, BridgeLifelineColumn);
+            cable.z += BridgeWireHeight;
+            mount.z += BridgeEyeHeight;
             anchors[i] = {cable, mount};
         } else if (IsTunnel(row)) {
             const double t = (row - TunnelFirst) / static_cast<double>(TunnelSegments);

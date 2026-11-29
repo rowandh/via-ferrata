@@ -231,6 +231,7 @@ def build(engine):
 def prepare(engine):
     verify_assets()
     prepare_grass_source()
+    prepare_rock_contacts()
     status = ROOT / "Saved/bootstrap-result.json"
     status.unlink(missing_ok=True)
     logs = ROOT / "Saved/Logs"
@@ -262,6 +263,18 @@ def prepare_grass_source():
     temporary = destination.with_suffix(".fbx.part")
     temporary.write_bytes(contents)
     temporary.replace(destination)
+
+
+def prepare_rock_contacts():
+    source = ROOT / "Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw.fbx"
+    if not source.is_file():
+        return
+    generator = ROOT / "Scripts/prepare_rock_contact.py"
+    destination = ROOT / "Content/Geography/camaleno_hand_rock.bin"
+    if destination.is_file() and destination.stat().st_mtime >= max(source.stat().st_mtime, generator.stat().st_mtime):
+        return
+    geography_python = ROOT / ".venv-geography/bin/python"
+    run([geography_python if geography_python.is_file() else sys.executable, generator], use_xcode=False)
 
 
 def require_map(name="Camaleno"):
@@ -337,15 +350,19 @@ def play(engine, scenario=None):
         full_route = scenario in {"valdeon-section", "socueva-unlock", "socueva-section", "socueva-wet"}
         timeout = 4500 if scenario == "campaign" else 1800 if scenario == "penarruscos-unlock" else 1350 if full_route else 600
         run(command, timeout=timeout)
+        runtime_log = (logs / ("Playtest-" + scenario + ".log")).read_text(errors="replace")
+        errors = r"LogOutputDevice: Error:|Fatal error:|Assertion failed:|Failed to compile Material for platform|will use default material"
+        if re.search(errors, runtime_log, re.IGNORECASE):
+            raise RuntimeError("Unreal reported a runtime error or material fallback. Inspect Saved/Logs/Playtest-" + scenario + ".log")
+        if (scenario == "quit" and not result.is_file() and "quit_from_pause_pressed" in runtime_log
+                and (directory / "04_pause_quit.png").is_file()):
+            print("The configured Quit input closed the paused game. The pause screen capture is in", directory)
+            return
         if not result.is_file():
             raise RuntimeError(f"No native playtest report: {result}")
         report = json.loads(result.read_bytes())
         if not report.get("passed"):
             raise RuntimeError(f"Native playtest failed: {report.get('summary', 'no summary')}. See {result}")
-        runtime_log = (logs / ("Playtest-" + scenario + ".log")).read_text(errors="replace")
-        errors = r"LogOutputDevice: Error:|Fatal error:|Assertion failed:|Failed to compile Material for platform|will use default material"
-        if re.search(errors, runtime_log, re.IGNORECASE):
-            raise RuntimeError("Gameplay completed, but Unreal reported a runtime error or material fallback. Inspect Saved/Logs/Playtest-" + scenario + ".log")
         captures = list(directory.glob("*.png"))
         if not captures:
             raise RuntimeError("Gameplay report passed but no rendered screenshot was captured.")
@@ -362,7 +379,7 @@ def main():
     parser.add_argument("--archive-dir", type=Path, default=ROOT / "Builds/Mac",
                         help="Output folder for package; use a new folder to preserve an open review build")
     parser.add_argument("--scenario", choices=["ascent", "protected", "fatal", "misstep", "loose", "wind", "rockfall",
-                                               "insects", "movement", "wet", "hardware", "clip-weight", "transfer", "tremor", "pandillo",
+                                               "insects", "movement", "wet", "hardware", "clip-weight", "transfer", "quit", "tremor", "pandillo",
                                                "sorrosal", "sorrosal-section", "valdeon", "valdeon-preview", "campaign",
                                                "valdeon-falls", "valdeon-section", "socueva-unlock", "socueva-preview",
                                                "socueva-wet", "socueva-section", "penarruscos-unlock", "penarruscos-preview",

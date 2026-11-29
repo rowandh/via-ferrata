@@ -9,6 +9,7 @@ class VIAFERRATA_API UFerrataHarness : public UProceduralMeshComponent
     GENERATED_BODY()
 
 public:
+    static constexpr double OutletForwardCm = 8.0;
     explicit UFerrataHarness(const FObjectInitializer& ObjectInitializer);
     void UpdatePose(const FVector& LeftPin, const FVector& RightPin, bool bClimberVisible);
 

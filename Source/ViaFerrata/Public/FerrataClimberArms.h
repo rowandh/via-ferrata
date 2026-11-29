@@ -6,6 +6,7 @@
 
 class UProceduralMeshComponent;
 class AFerrataEnvironment;
+struct FFerrataRopeObstacle;
 
 struct FFerrataThumbGate
 {
@@ -26,6 +27,8 @@ struct FFerrataHandObstacle
 
 struct FFerrataHandTransition
 {
+    static constexpr double SeatedReachBlendEnd = 0.983;
+
     int32 Side = INDEX_NONE;
     double DeltaSeconds = 0;
     bool bPickingUpFreeClip = false;
@@ -68,7 +71,10 @@ public:
     void SetClimberVisible(bool bVisible);
     UProceduralMeshComponent* GetClothesMesh() const { return Clothes.Get(); }
     bool ReadArmJoints(FVector (&Joints)[2][3]) const;
-    static FVector ClipGripKnuckleOffset(int32 Side);
+    bool ReadSleeveSeparation(double (&Gaps)[2]) const;
+    static constexpr int32 RopeObstaclesPerGlove = 19;
+    bool ReadRopeObstacles(FFerrataRopeObstacle (&Obstacles)[2 * RopeObstaclesPerGlove], const double (&ThumbClearance)[2]) const;
+    static FVector ClipGripKnuckleOffset(int32 Side, float WireGrip = 0);
     // Grip arguments are world-space rock, staple or carabiner targets before hand offset.
     // Grip yaw follows the staple's world angle about the upright axis in degrees.
     void UpdatePose(const FVector& Eye, const FVector& LeftGrip, const FVector& RightGrip,
@@ -78,7 +84,7 @@ public:
                     const FFerrataThumbGate& LeftGate, const FFerrataThumbGate& RightGate,
                     float LeftRockBlend, float RightRockBlend, float LeftGripYaw, float RightGripYaw,
                     const FVector& HarnessCenter, const FQuat& BodyFacing,
-                    const FFerrataHandTransition& Transition);
+                    const FFerrataHandTransition& Transition, float LeftWireGrip = 0, float RightWireGrip = 0);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
     bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, TArray<FVector>* WorldVertices = nullptr);
@@ -120,7 +126,8 @@ private:
     void CacheLegProbes();
     FLegPose ResolveLegPose(const FVector& Waist, bool bHanging);
     void PoseClothes(const FVector& HarnessCenter, bool bHanging);
-    void PoseSleeveConnection(int32 Side, const FVector& Socket, const FVector& Waist);
+    void ReadSleeveRim(int32 Side, TArray<FVector>& WorldRim) const;
+    void PoseSleeveConnection(int32 Side, const FVector& Socket);
 
     struct FPadVertex { int32 RenderIndex; FVector ReferencePosition; TArray<FSkinInfluence> Influences; };
     TArray<FPadVertex> ThumbPads[2];
@@ -137,12 +144,24 @@ private:
     TArray<FTransform> PoseComponent;
     TArray<int32> Parents;
     int32 ArmBones[2][3] = {{INDEX_NONE, INDEX_NONE, INDEX_NONE}, {INDEX_NONE, INDEX_NONE, INDEX_NONE}};
+    int32 FingerBones[2][5][4]{};
+    struct FRockClearance
+    {
+        FVector Grip = FVector::ZeroVector;
+        FVector Normal = FVector::ForwardVector;
+        FQuat Rotation = FQuat::Identity;
+        float Yaw = 0;
+        double DepthShift = 0;
+        bool bValid = false;
+    };
+    FRockClearance RockClearances[2];
     bool bReady = false;
     void RebuildPose();
     void SetComponentBone(int32 Index, const FTransform& Transform);
     void AimBone(int32 Index, int32 Child, const FVector& Direction);
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
-                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw, bool bPickingUpFreeClip);
+                 const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw,
+                 bool bPickingUpFreeClip, bool bReachingForSeatedClip, float WireGrip);
     void CacheHandSurfaces();
     bool SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose, TArray<FVector>* WorldVertices = nullptr);
     FVector ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
@@ -150,5 +169,5 @@ private:
     FVector SkinPadVertex(int32 Side, int32 Index) const;
     void ApplyThumbAngles(const int32 (&Joints)[4], const FVector& CurlAxis, const FVector& SurfaceNormal, const FVector4& Angles);
     void PoseClipThumb(int32 Side, const int32 (&Joints)[4], double Blend, const FVector& CurlAxis,
-                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate, double HeldBlend);
+                       const FVector& SurfaceNormal, const FFerrataThumbGate& Gate, double HeldBlend, double WireGrip);
 };

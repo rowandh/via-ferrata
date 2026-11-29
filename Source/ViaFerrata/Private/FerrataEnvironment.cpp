@@ -17,6 +17,7 @@
 #include "FerrataPenarruscosVillage.h"
 #include "FerrataProgress.h"
 #include "FerrataSorrosal.h"
+#include "FerrataSorrosalLayout.h"
 #include "FerrataSorrosalTerrain.h"
 #include "FerrataSorrosalWater.h"
 #include "FerrataSocueva.h"
@@ -740,6 +741,93 @@ namespace
         return Midpoint.IsNearlyZero() ? Outgoing : Midpoint;
     }
 
+    constexpr FLinearColor FittingZinc(0.43f, 0.45f, 0.47f, 0.47f);
+    constexpr FLinearColor FittingClamp(0.35f, 0.37f, 0.38f, 0.53f);
+
+    void AddFittingTube(FSurface& Surface, TFunctionRef<FVector(double)> Sample, const FVector& Across,
+        double Radius, int32 Segments, int32 Sides, const FLinearColor& Finish)
+    {
+        const int32 Base = Surface.Vertices.Num();
+        for (int32 I = 0; I <= Segments; ++I)
+        {
+            const double T = static_cast<double>(I) / Segments;
+            const FVector Center = Sample(T);
+            const FVector Axis = (Sample(T + 0.001) - Sample(T - 0.001)).GetSafeNormal();
+            const FVector Up = FVector::CrossProduct(Axis, Across);
+            for (int32 Side = 0; Side < Sides; ++Side)
+            {
+                const double Turn = UE_DOUBLE_TWO_PI * Side / Sides;
+                const FVector Radial = Across * FMath::Cos(Turn) + Up * FMath::Sin(Turn);
+                Surface.Vertices.Add(Center + Radial * Radius);
+                Surface.UV.Emplace(T, static_cast<double>(Side) / Sides);
+                Surface.Colors.Add(Finish);
+                Surface.PreservedNormals.Add(Radial);
+                Surface.PreservedTangents.Emplace(Axis, false);
+                if (I == 0) continue;
+                const int32 A = Base + (I - 1) * Sides + Side;
+                const int32 B = Base + (I - 1) * Sides + (Side + 1) % Sides;
+                Surface.Quad(A, B, B + Sides, A + Sides);
+            }
+        }
+    }
+
+    void AddFittingBar(FSurface& Surface, const FVector& A, const FVector& B, double Radius,
+        const FLinearColor& Finish, int32 Sides = 10)
+    {
+        if (A.Equals(B)) return;
+        const FVector Axis = (B - A).GetSafeNormal();
+        FVector Across, Up;
+        Axis.FindBestAxisVectors(Across, Up);
+        const int32 Base = Surface.Vertices.Num();
+        AddFittingTube(Surface, [&](double T) { return FMath::Lerp(A, B, T); }, Across, Radius, 1, Sides, Finish);
+        for (int32 End = 0; End < 2; ++End)
+        {
+            const int32 Ring = Base + End * Sides;
+            const FVector Normal = End == 0 ? -Axis : Axis;
+            const int32 Center = Surface.Vertices.Add(End == 0 ? A : B);
+            Surface.UV.Emplace(0.5, 0.5);
+            Surface.Colors.Add(Finish);
+            Surface.PreservedNormals.Add(Normal);
+            Surface.PreservedTangents.Emplace(Across, false);
+            for (int32 I = 0; I < Sides; ++I)
+            {
+                const FVector P = Surface.Vertices[Ring + I];
+                Surface.Vertices.Add(P);
+                Surface.UV.Emplace(0.5, 0.5);
+                Surface.Colors.Add(Finish);
+                Surface.PreservedNormals.Add(Normal);
+                Surface.PreservedTangents.Emplace(Across, false);
+                const int32 First = Center + 1 + I, Next = Center + 1 + (I + 1) % Sides;
+                if (End == 0) Surface.Triangles.Append({Center, First, Next});
+                else Surface.Triangles.Append({Center, Next, First});
+            }
+        }
+    }
+
+    void AddRockFitting(FSurface& Surface, const FVector& Cable, const FVector& Embed, const FVector& WireAxis)
+    {
+        const FVector IntoRock = (Embed - Cable).GetSafeNormal();
+        if (IntoRock.IsNearlyZero()) return;
+        FVector Across = FVector::CrossProduct(IntoRock, WireAxis).GetSafeNormal();
+        if (Across.IsNearlyZero()) Across = FVector::CrossProduct(IntoRock, FVector::RightVector).GetSafeNormal();
+        if (Across.IsNearlyZero()) Across = FVector::UpVector;
+
+        // The cable sits in the front of the eye. A compact clamp makes the joint a transfer stop.
+        constexpr double EyeDepth = 2.8;
+        const FVector EyeCenter = Cable + IntoRock * EyeDepth;
+        AddFittingTube(Surface, [&](double T)
+        {
+            const double Turn = UE_DOUBLE_TWO_PI * T;
+            return EyeCenter + IntoRock * (EyeDepth * FMath::Cos(Turn)) + Across * (3.55 * FMath::Sin(Turn));
+        }, FVector::CrossProduct(IntoRock, Across), 0.96, 24, 10, FittingZinc);
+        AddFittingBar(Surface, Cable - WireAxis * 1.55, Cable + WireAxis * 1.55, 1.14, FittingClamp);
+
+        const bool bCrestPost = IntoRock.Z < -0.70;
+        const FVector Neck = EyeCenter + IntoRock * (EyeDepth - 0.35);
+        AddFittingBar(Surface, Neck, Embed + IntoRock * (bCrestPost ? 30.0 : 7.0),
+            bCrestPost ? 1.45 : 0.99, FittingZinc);
+    }
+
     double SampleRopeRings(const FFerrataCableSpan& Span, double StartDistance, const FVector& StartAxis,
         const FVector& EndAxis, FRopeFrame& Frame, TArray<FRopeRing>& Rings, bool bIndividualWires)
     {
@@ -911,7 +999,7 @@ AFerrataEnvironment::AFerrataEnvironment()
 {
     PrimaryActorTick.bCanEverTick = true;
     SetRootComponent(CreateDefaultSubobject<USceneComponent>(TEXT("EnvironmentRoot")));
-    Hardware = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("GalvanizedRouteHardware"));
+    CableFittings = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("RouteCableFittings"));
     WireRope = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("TwistedSteelCable"));
     Staples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("GalvanizedStaples"));
     LooseStaples = CreateDefaultSubobject<UProceduralMeshComponent>(TEXT("LooseStaples"));
@@ -920,13 +1008,10 @@ AFerrataEnvironment::AFerrataEnvironment()
     InsectWings = CreateDefaultSubobject<UInstancedStaticMeshComponent>(TEXT("InsectWings"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Cylinder(TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
     static ConstructorHelpers::FObjectFinder<UStaticMesh> Sphere(TEXT("/Engine/BasicShapes/Sphere.Sphere"));
-    for (UInstancedStaticMeshComponent* Mesh : {Hardware.Get(), Rain.Get()})
-    {
-        Mesh->SetupAttachment(RootComponent);
-        Mesh->SetStaticMesh(Cylinder.Object);
-        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
-    }
-    for (UProceduralMeshComponent* Mesh : {WireRope.Get(), Staples.Get(), LooseStaples.Get()})
+    Rain->SetupAttachment(RootComponent);
+    Rain->SetStaticMesh(Cylinder.Object);
+    Rain->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    for (UProceduralMeshComponent* Mesh : {CableFittings.Get(), WireRope.Get(), Staples.Get(), LooseStaples.Get()})
     {
         Mesh->SetupAttachment(RootComponent);
         Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
@@ -1043,13 +1128,16 @@ bool AFerrataEnvironment::SampleClimbingFaceX(double Y, double Z, float& X) cons
     return ScannedCliff && ScannedCliff->SampleRockX(Y, Z, X);
 }
 
-bool AFerrataEnvironment::SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance) const
+bool AFerrataEnvironment::SampleClimbingSurface(const FVector& Point, const FVector& Forward, double& Distance,
+    EFerrataSurfaceDetail Detail) const
 {
     if (SceneCourseIndex == FerrataCourses::Valdeon) return FerrataValdeon::SampleFace(Point, Forward, Distance);
     if (SceneCourseIndex == FerrataCourses::Socueva) return FerrataSocueva::SampleFace(Point, Forward, Distance);
     if (SceneCourseIndex == FerrataCourses::Penarruscos) return FerrataPenarruscos::SampleFace(Point, Forward, Distance);
     float FaceX = 0;
-    if (!SampleClimbingFaceX(Point.Y, Point.Z, FaceX)) return false;
+    const bool bDetailed = Detail == EFerrataSurfaceDetail::Handhold && SceneCourseIndex == FerrataCourses::Camaleno
+        && ScannedCliff && ScannedCliff->SampleHandRockX(Point.Y, Point.Z, FaceX);
+    if (!bDetailed && !SampleClimbingFaceX(Point.Y, Point.Z, FaceX)) return false;
     Distance = FaceX - Point.X;
     return true;
 }
@@ -1115,11 +1203,12 @@ void AFerrataEnvironment::BeginPlay()
         TerrainMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Terrain.M_Terrain"));
     if (!SteelMaterial) SteelMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Steel.M_Steel"));
     if (!RustMaterial) RustMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Rust.M_Rust"));
-    Hardware->SetMaterial(0, SteelMaterial);
     UMaterialInterface* CableMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_WireRope.M_WireRope"));
     WireRope->SetMaterial(0, CableMaterial ? CableMaterial : SteelMaterial.Get());
     UMaterialInterface* StapleMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_StapleSteel.M_StapleSteel"));
     Staples->SetMaterial(0, StapleMaterial ? StapleMaterial : SteelMaterial.Get());
+    CableFittings->SetMaterial(0, Staples->GetMaterial(0));
+    CableFittings->SetMaterial(1, Staples->GetMaterial(0));
     LooseStaples->SetMaterial(0, RustMaterial);
     if (UMaterialInterface* InsectMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Materials/M_Glove.M_Glove")))
     {
@@ -1913,14 +2002,6 @@ void AFerrataEnvironment::AddGrassInstances(const FGrassInstances& Instances)
     }
 }
 
-void AFerrataEnvironment::AddTube(UInstancedStaticMeshComponent* Mesh, FVector A, FVector B, float Radius)
-{
-    const FVector Direction = B - A;
-    if (Direction.SizeSquared() < 0.001) return;
-    const FQuat Rotation = FQuat::FindBetweenNormals(FVector::UpVector, Direction.GetSafeNormal());
-    Mesh->AddInstance(FTransform(Rotation, (A + B) * 0.5, FVector(Radius / 50, Radius / 50, Direction.Size() / 100)));
-}
-
 void AFerrataEnvironment::BuildRoute(const TArray<FVector>& Holds, const TArray<int32>& Kinds, const TArray<int32>& Anchors)
 {
     BuildPlacedRoute(Holds, Kinds, Anchors, nullptr);
@@ -1930,7 +2011,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
                                            const TArray<int32>& Anchors, const FFerrataHardwarePlacement* Placement,
                                            const TArray<double>& SpanSagCm)
 {
-    Hardware->ClearInstances();
+    CableFittings->ClearAllMeshSections();
     WireRope->ClearAllMeshSections();
     for (UProceduralMeshComponent* SpanMesh : OtherWireSpans) SpanMesh->DestroyComponent();
     OtherWireSpans.Reset();
@@ -1969,6 +2050,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
 
     FVector Previous;
     TOptional<FVector> PreviousMount;
+    TArray<int32> PlacedAnchorRows;
     bool bHasPrevious = false;
     const double CableRadiusCm = SceneCourseIndex == FerrataCourses::Pandillo ? 0.50 : FFerrataCableSpan::OuterRadiusCm;
     for (int32 Index : Anchors)
@@ -1988,12 +2070,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
             && (Index == vf::valdeon::BridgeFirst(0) || Index == vf::valdeon::BridgeLast(0)
                 || Index == vf::valdeon::BridgeFirst(1) || Index == vf::valdeon::BridgeLast(1));
         TOptional<FVector> Mount;
-        if (!bBridgePortal)
-        {
-            Mount = Embed;
-            AddTube(Hardware, CablePoint, Embed, FFerrataCableSpan::PostRadiusCm);
-            AddTube(Hardware, Embed + FVector(-3,0,-5), Embed + FVector(-3,0,5), 4.0f);
-        }
+        if (!bBridgePortal) Mount = Embed;
         if (bHasPrevious)
         {
             const int32 SpanIndex = CableSpans.Num();
@@ -2002,8 +2079,16 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         }
         Previous = CablePoint;
         PreviousMount = Mount;
+        PlacedAnchorRows.Add(Index);
         bHasPrevious = true;
     }
+    const auto IsSorrosalBridgeAnchor = [&](int32 Anchor)
+    {
+        return SceneCourseIndex == FerrataCourses::Sorrosal && vf::sorrosal::IsBridge(PlacedAnchorRows[Anchor]);
+    };
+    FSurface Fittings;
+    if (CableSpans.IsEmpty() && PreviousMount.IsSet() && !IsSorrosalBridgeAnchor(0))
+        AddRockFitting(Fittings, Previous, PreviousMount.GetValue(), FVector::UpVector);
     FRopeFrame RopeFrame;
     double CableLength = 0;
     for (int32 I = 0; I < CableSpans.Num(); ++I)
@@ -2012,6 +2097,10 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         FVector StartAxis = Span.Tangent(0.0), EndAxis = Span.Tangent(1.0);
         if (I > 0) StartAxis = RopeJointAxis(CableSpans[I - 1].Tangent(1.0), StartAxis);
         if (I + 1 < CableSpans.Num()) EndAxis = RopeJointAxis(EndAxis, CableSpans[I + 1].Tangent(0.0));
+        if (I == 0 && Span.StartMount.IsSet() && !IsSorrosalBridgeAnchor(I))
+            AddRockFitting(Fittings, Span.Start, Span.StartMount.GetValue(), StartAxis);
+        if (Span.EndMount.IsSet() && !IsSorrosalBridgeAnchor(I + 1))
+            AddRockFitting(Fittings, Span.End, Span.EndMount.GetValue(), EndAxis);
         FSurface CableSurface;
         const bool bIndividualWires = SceneCourseIndex < FerrataCourses::Valdeon
             || (SceneCourseIndex == FerrataCourses::Penarruscos && I < 3);
@@ -2033,6 +2122,7 @@ void AFerrataEnvironment::BuildPlacedRoute(const TArray<FVector>& Holds, const T
         }
         CableSurface.Finish(SpanMesh, false);
     }
+    if (!Fittings.Triangles.IsEmpty()) Fittings.Finish(CableFittings, false);
     if (SceneCourseIndex == FerrataCourses::Socueva) BuildSocuevaAlternateCable();
 }
 
@@ -2043,25 +2133,26 @@ void AFerrataEnvironment::BuildSocuevaAlternateCable()
     for (std::size_t Index = 0; Index < Anchors.size(); ++Index)
     {
         const FVector Cable = ToUnrealVector(Anchors[Index].cable);
-        const FVector Mount = ToUnrealVector(Anchors[Index].mount);
         if (Index > 0) Spans.Add({ToUnrealVector(Anchors[Index - 1].cable), Cable});
-        AddTube(Hardware, Cable, Mount, 1.5f);
     }
 
     // The left branch shares the fork landscape. Only the direct line enters the playable cable list.
     FRopeFrame Frame;
-    FSurface Branch;
+    FSurface Branch, Fittings;
     double Length = 0.0;
     for (int32 Index = 0; Index < Spans.Num(); ++Index)
     {
         const auto& Span = Spans[Index];
         const FVector Start = Index == 0 ? Span.Tangent(0) : RopeJointAxis(Spans[Index - 1].Tangent(1), Span.Tangent(0));
         const FVector End = Index + 1 == Spans.Num() ? Span.Tangent(1) : RopeJointAxis(Span.Tangent(1), Spans[Index + 1].Tangent(0));
+        if (Index == 0) AddRockFitting(Fittings, Span.Start, ToUnrealVector(Anchors[0].mount), Start);
+        AddRockFitting(Fittings, Span.End, ToUnrealVector(Anchors[Index + 1].mount), End);
         Length += AddWireRope(Branch, Span, Length, Start, End, Frame, false);
     }
     UProceduralMeshComponent* Mesh = NewSurface(TEXT("SocuevaK4Cable"), WireRope->GetMaterial(0));
     Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
     Branch.Finish(Mesh, false);
+    if (!Fittings.Triangles.IsEmpty()) Fittings.Finish(CableFittings, false, 1);
     OtherWireSpans.Add(Mesh);
 }
 

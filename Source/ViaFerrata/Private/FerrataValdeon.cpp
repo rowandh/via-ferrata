@@ -258,6 +258,70 @@ namespace ValdeonMesh
         }
     }
 
+    void BuildBridgeAprons(FRockMesh& Rock)
+    {
+        constexpr int32 Columns = 9;
+        constexpr double Stations[] = {0.0, 0.10, 0.22, 0.42, 0.67, 1.0};
+        constexpr double Layers[] = {16, 34, 64, 105, 168, 254, 380};
+        const FVector Up = FVector::UpVector;
+        for (int32 Index = 0; Index < 2; ++Index)
+        {
+            const FVector Across = ToUnrealVector(Site::BridgeAcross(Index));
+            const FVector Forward = ToUnrealVector(Site::BridgeForward(Index));
+            for (int32 End = 0; End < 2; ++End)
+            {
+                const FVector Deck = ToUnrealVector(Site::BridgeDeck(Index, End));
+                const FVector IntoBank = End == 0 ? -Forward : Forward;
+                const double Width = Index == 0 ? 84.0 : 69.0;
+                const double Length = End == 0 ? 115.0 : 158.0;
+                const double Rise = End == 0 ? 12.0 : Index == 0 ? 49.0 : 20.0;
+                const int32 Top = Rock.Positions.Num();
+                for (int32 Row = 0; Row < UE_ARRAY_COUNT(Stations); ++Row)
+                {
+                    const double T = Stations[Row];
+                    for (int32 Col = 0; Col < Columns; ++Col)
+                    {
+                        const double Side = 2.0 * Col / (Columns - 1) - 1.0;
+                        const double Grain = Site::LimestoneNoise(T * 4.1, Side * 2.9 + End + Index * 3.7);
+                        const double Flare = Site::Smooth(T) * (22 + 10 * Grain);
+                        const double Setback = 1.0 + T * (Length + 4.5 * FMath::Square(Side) * Grain);
+                        const double Height = -3.6 + Rise * Site::Smooth(T) + Grain * (0.6 + 4.0 * T);
+                        const FVector P = Deck + IntoBank * Setback + Across * (Side * (Width + Flare)) + Up * Height;
+                        const int32 I = Rock.Vertex(P, FVector::DotProduct(P, Across), 0.16);
+                        if (Row > 0 && Col > 0) Rock.Quad(I - Columns - 1, I - Columns, I, I - 1, Up);
+                    }
+                }
+
+                TArray<int32> Rim;
+                for (int32 Col = 0; Col < Columns; ++Col) Rim.Add(Top + Col);
+                for (int32 Row = 1; Row < UE_ARRAY_COUNT(Stations); ++Row) Rim.Add(Top + Row * Columns + Columns - 1);
+                for (int32 Col = Columns - 2; Col >= 0; --Col) Rim.Add(Top + (UE_ARRAY_COUNT(Stations) - 1) * Columns + Col);
+                for (int32 Row = UE_ARRAY_COUNT(Stations) - 2; Row > 0; --Row) Rim.Add(Top + Row * Columns);
+                const TArray<int32> Surface = Rim;
+                const FVector Center = Deck + IntoBank * (Length * 0.42);
+                for (double Drop : Layers)
+                {
+                    const int32 RowStart = Rock.Positions.Num();
+                    for (int32 I = 0; I < Surface.Num(); ++I)
+                    {
+                        const FVector P = Rock.Positions[Surface[I]];
+                        const FVector Out = (P - Center).GetSafeNormal2D();
+                        const double Grain = Site::LimestoneNoise(P.X / 95.0 + P.Y / 117.0, Drop / 65.0);
+                        Rock.Vertex(P + Out * (0.11 * Drop + 6.3 * Grain) - Up * (Drop + 3.4 * Grain),
+                            FVector::DotProduct(P, Across), 0.17);
+                    }
+                    for (int32 I = 0; I < Rim.Num(); ++I)
+                    {
+                        const int32 Next = (I + 1) % Rim.Num();
+                        Rock.Quad(Rim[I], Rim[Next], RowStart + Next, RowStart + I,
+                            (Rock.Positions[Surface[I]] - Center).GetSafeNormal2D());
+                    }
+                    for (int32 I = 0; I < Rim.Num(); ++I) Rim[I] = RowStart + I;
+                }
+            }
+        }
+    }
+
     void BuildRestShelves(FRockMesh& Rock)
     {
         const auto& Face = Site::Faces()[Site::OverhangWall];
@@ -331,6 +395,7 @@ void FerrataValdeon::BuildRock(UProceduralMeshComponent& Mesh)
     ValdeonMesh::FRockMesh Rock;
     for (int32 Index = 0; Index < static_cast<int32>(vf::valdeon::Faces().size()); ++Index) ValdeonMesh::BuildWall(Rock, Index);
     ValdeonMesh::BuildLedges(Rock);
+    ValdeonMesh::BuildBridgeAprons(Rock);
     ValdeonMesh::BuildRestShelves(Rock);
     Rock.Finish(Mesh);
     // The crest looks back across the upper wall. Cover the rear of that lip

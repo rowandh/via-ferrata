@@ -167,6 +167,7 @@ void AFerrataHUD::Region(const UFerrataProgress& Progress)
     Wrapped(TEXT("Move one clip at a time. Keep the other on the cable."), 1054, 539, 420, 25, White);
     Label(TEXT("An unprotected fall is fatal."), 1054, 632, 19, Muted);
     Label(TEXT("[ ENTER ]  CHOOSE YOUR COURSE"), 87, 713, 25, Amber);
+    Label(TEXT("[ F10 ]  QUIT GAME"), 87, 755, 20, White);
     Label(TEXT("Inspired by real routes. Fictional hazards. Not climbing instruction."), 87, 825, 15, Muted);
 }
 
@@ -223,6 +224,7 @@ void AFerrataHUD::Courses(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
     if (!Pawn.MenuMessage.IsEmpty()) Wrapped(Pawn.MenuMessage, 918, 741, 600, 17, Amber);
     Label(bCanEnter ? TEXT("[ W / S ]  SELECT     [ ENTER ]  CLIMB     [ ESC ]  REGION")
                    : TEXT("[ W / S ]  SELECT     [ ESC ]  REGION"), 87, 825, 18, White);
+    Label(TEXT("[ F10 ]  QUIT GAME"), 918, 825, 18, White);
 }
 
 void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
@@ -252,8 +254,9 @@ void AFerrataHUD::Climbing(const AFerrataPawn& Pawn)
         Label(FString::Printf(TEXT("%s   %s"), Clip == 0 ? TEXT("Q") : TEXT("E"),
             bAttached ? TEXT("CLIPPED") : TEXT("DETACHED")), X + 11, 800, 18, Color);
         FString Detail = bAttached ? FString::Printf(TEXT("Cable %02d"), State.clips[Clip] + 1) : TEXT("Detached");
+        if (Pawn.IsClipInHand(Clip)) Detail = TEXT("Held in hand");
         if (Pawn.IsClipTransferPending(Clip))
-            Detail = Pawn.GetClipTransferSpan(Clip) >= 0 ? TEXT("Moving clip") : TEXT("Queued");
+            Detail = TEXT("Moving clip");
         Label(Detail, X + 11, 829, 15, White);
     }
     const bool bWet = State.condition == vf::AttemptCondition::Wet;
@@ -433,7 +436,7 @@ void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
         const int32 Next = Pawn.GetActiveCourse() + 1;
         if (Progress.GetStatus(Next) == EFerrataCourseStatus::Available)
             Label(FString::Printf(TEXT("%s AVAILABLE"), FerrataCourses::Get(Next).Title), 70, 777, 15, Cyan);
-        Label(TEXT("[ ENTER ] RETRY   ·   [ ESC ] COURSES"), 70, 801, 17, Muted);
+        Label(TEXT("[ ENTER ] RETRY   [ ESC ] COURSES   [ F10 ] QUIT"), 70, 801, 17, Muted);
         return;
     }
     DrawRect(FLinearColor(0.005f, 0.012f, 0.018f, 0.79f), 0, 0, Canvas->SizeX, Canvas->SizeY);
@@ -459,6 +462,7 @@ void AFerrataHUD::Overlay(const AFerrataPawn& Pawn, const UFerrataProgress& Prog
         Wrapped(TEXT("Both clips were detached when you fell. Keep one attachment while moving the other past an anchor."), 442, 511, 714, 21, White);
         Label(TEXT("[ ENTER ]  RETRY     [ ESC ]  COURSES"), 800, 636, 24, Accent, true);
     }
+    Label(TEXT("[ F10 ]  QUIT GAME"), 800, 674, 19, White, true);
 }
 
 void AFerrataHUD::DrawHUD()

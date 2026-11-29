@@ -47,15 +47,15 @@ remain limiting in long look-downs.
 
 | On the route | Views from the climb |
 | --- | --- |
-| ![First-person view of a gloved climber transferring the left carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the left clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
+| ![First-person view with the left carabiner clipped to the cable and the right glove holding the detached carabiner](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · The right clip stays in the glove through the transfer. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
 | ![A gloved hand grips a single steel staple beside the safety cable on a rough cliff](docs/screenshots/pandillo-traverse.jpg)<br>**Pandillo** · Working left across the rocky shelf. | ![Weathered stone in the foreground and wooded slopes across the Pandillo valley](docs/screenshots/pandillo-valley.jpg)<br>**Pandillo** · Looking out from the crest. |
-| ![A narrow suspended bridge and its safety cables above the pool at Sorrosal](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
+| ![First-person view across Sorrosal's suspended foot cable toward its bolted bank supports](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review38/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review39/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review38`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review39`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
@@ -75,8 +75,8 @@ from their positions in the scene. The Sorrosal tunnel muffles the outside
 water and brings up the trickle flowing inside. [Audio credits](research/audio-credits.md)
 Peñarruscos completes the six-course circuit with 230 moves past
 72 individually fitted staples, the Espatarrado traverse and the Deva valley.
-Press V to look out and F to inspect the clips. When a single clip hangs free,
-the gear view leans around the sleeve to frame the clip and its lanyard.
+Press V to look out and F to inspect the clips. When a clip is detached,
+the gear view frames the glove holding it and the slack in its webbing.
 [Peñarruscos sources](research/penarruscos-playable.md) · [Hardware references](research/camaleno-hardware.md)
 
 ## Setup on macOS
@@ -112,6 +112,8 @@ materials and editable
 and saves `/Game/Maps/Camaleno`, `/Game/Maps/Pandillo`, `/Game/Maps/Sorrosal`,
 `/Game/Maps/Valdeon`, `/Game/Maps/Socueva` and `/Game/Maps/Penarruscos`.
 Preparation imports from local files. The packaged game runs all six maps without Python.
+When the original Quarry Cliff FBX is present, `prepare` uses NumPy to sample the
+scan around Camaleño’s handholds. It uses `.venv-geography/bin/python` if installed.
 Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 
 ## Controls
@@ -128,6 +130,7 @@ Open `ViaFerrata.uproject` after preparation to edit the project in Unreal.
 | X | Deliberately release the hold; fatal if both clips are detached |
 | F / V | Follow the clips / look toward the valley. Climbing or manual look ends the gear view. |
 | Escape | Pause; from pause/results return to courses |
+| F10 / right face button | Quit from pause, results, or either selection screen |
 
 Use the gamepad D-pad to climb, shoulders to clip, bottom face button to brace,
 left face button to recover, and top face button to inspect the gear. The right
@@ -158,12 +161,18 @@ shows the current attachment and marks pending motion. Detachment registers
 when the wire clears the gate. Attachment registers when the gate closes around
 the wire. The glove follows the clip spine and its thumb follows the gate sleeve.
 
-The two clips bear on the wire and slide under gravity and lanyard tension.
-Friction slows them, and the anchor posts or the other clip stop them. Each
-transfer threads the gate around a fixed point on the wire. A detached clip
-carries its release velocity into a swing below the harness and can deflect off nearby
-hardware. The lanyard bends around the clip, wire and posts. It pulls taut in
-a fall arrest.
+The carabiners are modeled on Edelrid’s OneTouch II, with a lime basket, slotted
+gate, separate squeeze lever and captive webbing eye. The clips bear on the wire
+and slide under gravity and lanyard tension.
+Friction slows them until they reach an anchor fitting or the other clip.
+Each transfer threads the gate around a fixed point on the wire. The glove
+keeps hold of a detached clip until it latches again. Elastic webbing runs from
+each clip to the swivel and energy-absorber pouch at the harness. It hangs slack
+when unloaded and pulls taut in a fall arrest. [Kit references](research/via-ferrata-kit.md)
+
+The wall cables pass through forged eyes and clamps. Bridge foot cables,
+handlines and lifelines terminate in rock or supported portal fittings.
+[Cable and bridge references](research/cable-fittings.md)
 
 ## Checks and native play-testing
 
@@ -173,6 +182,7 @@ python3 Scripts/project.py test
 
 # After build and prepare, actual rendered Unreal playbacks:
 python3 Scripts/project.py playtest --scenario transfer
+python3 Scripts/project.py playtest --scenario quit
 python3 Scripts/project.py playtest --scenario movement
 python3 Scripts/project.py playtest --scenario clip-weight
 python3 Scripts/project.py playtest --scenario ascent
@@ -210,8 +220,8 @@ python3 Scripts/project.py package
 
 When launching the game executable directly, add `-VFTransferFrames` to
 `-VFAutoPlay=transfer` to capture both clip transfers from the player's gear view.
-Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check the right clip hanging
-free while the left clip stays on the incoming wire.
+Add `-VFPandilloRightClip` to `-VFAutoPlay=pandillo` to check that the right glove
+keeps hold of its clip while the left clip stays on the incoming wire.
 Add `-VFRecordAmbience` to `-VFAutoPlay=ascent` or
 `-VFAutoPlay=sorrosal-section` to save four-second recordings of the game's
 audio mix at fixed positions on the climb. For a background recording run,
@@ -242,7 +252,7 @@ record state/action logs, `result.json`, and real PNG captures under
 The movement scenario samples skinned hand bones against the actual staple bars
 through split stances, reversal, rapid steps, clipping during a reach, recovery
 and restart. It also checks both gloves against the moving gates. Rendered rope
-checks cover the two endpoints, cable seating, free hang, and tension after an
+checks cover the two endpoints, cable seating, a held clip, and tension after an
 arrest. The fatal scenario stands and climbs with both hooks free before a later
 missing-staple fall. A separate rain scenario tests a rested and a fatigued reach.
 A playback pass checks its scenario, not input-device ergonomics, frame pacing, visual quality

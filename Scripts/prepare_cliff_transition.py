@@ -9,7 +9,6 @@ import json
 import struct
 import zlib
 import numpy as np
-from prepare_vegetation import axis_index, triangle_height
 
 ROOT = Path(__file__).resolve().parents[1]
 RAW = ROOT / 'Assets/Source/quarry_cliff/raw/Quarry_Cliff_ubhvccfda_Raw.fbx'
@@ -88,6 +87,8 @@ def unit(v):
 
 
 def terrain_sampler():
+    from prepare_vegetation import axis_index, triangle_height
+
     data = json.loads((ROOT / 'Content/Geography/camaleno_terrain.json').read_text())
     grid = np.asarray(data['heights_m']).reshape(data['height'], data['width'])
     origin, metres = data['origin'], data['meters_per_degree']

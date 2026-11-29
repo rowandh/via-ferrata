@@ -11,6 +11,16 @@ constexpr double AlignEnd = 0.16;
 constexpr double StraightStart = 0.55;
 constexpr double MinCrossingAlignment = 0.93;
 
+// The crown over the cable and the gripping spine retain their original stations.
+// The upper shoulder flares away from the cable seat before tapering to the grip.
+constexpr int32 FirstShoulderPoint = 11;
+const FVector UpperShoulder[] = {
+    FVector(0, -1.71, 5.22), FVector(0, -2.14, 4.96), FVector(0, -2.56, 4.63),
+    FVector(0, -2.91, 4.22), FVector(0, -3.19, 3.73), FVector(0, -3.36, 3.14),
+    FVector(0, -3.40, 2.47), FVector(0, -3.34, 1.60), FVector(0, -3.21, 0.65),
+    FVector(0, -3.10, -0.28)
+};
+
 // Guide the wire below the nose before drawing it through the opening.
 const FVector CrossingGuide[] = {FVector(0, 0, 4.65), FVector(0, 0.75, 4.05), FVector(0, 1.0, 3.75),
     FVector(0, 1.45, 2.85), FVector(0, 1.85, 2.5), FVector(0, 2.18, 2.0)};
@@ -88,6 +98,8 @@ FVector FerrataCarabiner::BodyPoint(int32 Index)
                 static_cast<double>(I) / (BodyPointCount - 1)));
             Points[I] = FVector(0, FMath::Cos(Angle) * BodyHalfWidth, FMath::Sin(Angle) * BodyHalfHeight);
         }
+        for (int32 I = 0; I < UE_ARRAY_COUNT(UpperShoulder); ++I)
+            Points[FirstShoulderPoint + I] = UpperShoulder[I];
         return Points;
     }();
     return Outline[Index];
