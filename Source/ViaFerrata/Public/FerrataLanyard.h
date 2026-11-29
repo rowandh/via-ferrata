@@ -35,7 +35,8 @@ public:
     double GetRopeTargetLength() const { return RopeTargetLength; }
 
 private:
-    void SetSeatedPose(const FFerrataCableSpan& Span, double Load, double Time, bool bFalling, bool bKeepOrientation);
+    void SetSeatedPose(const FFerrataCableSpan& Span, double Load, double Time, double FaceSign,
+                       bool bFalling, bool bKeepOrientation);
     void StepFree(double Dt, const FVector& Pin, const FVector& PinVelocity, double SideSign);
     void ResolveReleasedWireContact(const FTransform& Before);
 

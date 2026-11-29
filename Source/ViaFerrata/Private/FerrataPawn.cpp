@@ -1328,7 +1328,7 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReturnSeconds, Action.Time);
         ClipVisualPhase[Hand] = Action.Time < ReturnSeconds ? 3 : 0;
         ClipGripBlend[Hand] = 1.f - Blend;
-        HandTarget = FMath::Lerp(Action.bAttaching ? Spine(Pose) : Action.ReleaseContact, HandContacts[Hand], Blend);
+        HandTarget = FMath::Lerp(Action.ReleaseContact, HandContacts[Hand], Blend);
         if (Action.Time >= ReturnSeconds) ClipTransfer = {};
         return Pose;
     }
@@ -1377,18 +1377,15 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
                 Clearance = FMath::Min(Clearance, FerrataCarabiner::MeasureWireGap(GatePose,
                     Span->Sample(static_cast<double>(Piece) / Pieces), Span->Sample(static_cast<double>(Piece + 1) / Pieces), Span->RadiusCm));
             }
-            if (Clearance >= 0)
-            {
-                Action.bCommitted = Climb.CommitClip(Hand, Destination);
-                if (Action.bCommitted && Action.bAttaching)
-                    Lanyards[Hand].AdoptCableSeat(Passage.Sample(0).Clip, Span, CableAlpha, Pin);
-            }
+            if (Clearance >= 0) Action.bCommitted = Climb.CommitClip(Hand, Destination);
         }
     }
     const FVector HookEye = FFerrataLanyard::HookEye();
     if (Dt > SMALL_NUMBER)
         Action.EyeVelocity = (Pose.TransformPosition(HookEye) - GetClipWorldPose(Hand).TransformPosition(HookEye)) / Dt;
-    if (Action.Time >= CarrySeconds || (bAtClearLimit && !Action.bCommitted))
+    const bool bLatched = Action.bAttaching && Action.bCommitted;
+    // Once the gate has closed, leave the clip to settle under its own weight.
+    if (bLatched || Action.Time >= CarrySeconds || (bAtClearLimit && !Action.bCommitted))
     {
         if (!Action.bCommitted)
         {

@@ -22,21 +22,17 @@ struct FClipFingerPose
     double CurlPlaneDegrees;
 };
 
-// Fit the skinned digits to the carabiner spine in its own frame. The asymmetric
-// grip has to leave the gate and the opening available for the wire.
-constexpr FClipFingerPose ClipFingerPoses[2][4] = {
-    {{{81.5, 116, 32}, -15, 4}, {{28.5, 63.5, 75.5}, -9, 18},
-     {{101.5, 100, 94.5}, -8, 11.5}, {{108, 120, 100}, -3.5, -18}},
-    {{{39, 62, 76}, 1.5, 4.5}, {{19, 85, 95}, 13, 3},
-     {{43.5, 20, 41}, -17, -18.5}, {{95, 87, 69}, 17, 19}}
+// Fit the skinned digits to the spine, leaving the opening available for the wire.
+// The right glove mirrors this wrap across the plane of its carabiner.
+constexpr FClipFingerPose ClipFingerPoses[4] = {
+    {{81.5, 116, 32}, -15, 4}, {{28.5, 63.5, 75.5}, -9, 18},
+    {{101.5, 100, 94.5}, -8, 11.5}, {{108, 120, 100}, -3.5, -18}
 };
 
 // CMC opposition, CMC abduction, MCP flexion and IP flexion, respectively.
 // Relax around the spine between transfers and press the sleeve as it opens.
-const FVector4 ClipThumbPoses[2][2] = {
-    {FVector4(26, -37.5, 28, 9), FVector4(40, -40.5, 43.5, 10)},
-    {FVector4(55, 35, 34, 38), FVector4(55, 38.5, 35.5, 42)}
-};
+const FVector4 RelaxedClipThumb(26, -37.5, 28, 9);
+const FVector4 PressingClipThumb(40, -40.5, 43.5, 10);
 
 FVector RestLegPoint(FVector Point, bool bHanging)
 {
@@ -750,7 +746,9 @@ void UFerrataClimberArms::PoseClipThumb(int32 Side, double Blend, const FVector&
         return (SkinPadVertex(Side,ContactTriangle.X)+SkinPadVertex(Side,ContactTriangle.Y)+SkinPadVertex(Side,ContactTriangle.Z))/3;
     };
     const double Press = FMath::Clamp(Gate.OpenDegrees / FerrataCarabiner::ThreadingGateDegrees, 0.0, 1.0);
-    const FVector4 Angles = FMath::Lerp(ClipThumbPoses[Side][0], ClipThumbPoses[Side][1], Press);
+    FVector4 Angles = FMath::Lerp(RelaxedClipThumb, PressingClipThumb, Press);
+    // The second cross product in the CMC frame reverses the sign of mirrored abduction.
+    if (Side == 1) Angles.Y = -Angles.Y;
     for (int32 Parameter = 0; Parameter < 4; ++Parameter)
     {
         ThumbFitAngles[Side][Parameter] = Angles[Parameter];
@@ -796,6 +794,7 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
 {
     const int32 Upper = ArmBones[Side][0], Elbow = ArmBones[Side][1], Wrist = ArmBones[Side][2];
     const double Sign = Side == 0 ? -1.0 : 1.0;
+    const double GripMirror = -Sign;
     const FTransform WorldToComponent = GetComponentTransform().Inverse();
     const FString Prefix = Side == 0 ? TEXT("L_") : TEXT("R_");
     const auto BoneIndex = [this, &Prefix](const FString& Name) { return GetBoneIndex(FName(*(Prefix + Name))); };
@@ -816,14 +815,10 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
     const FQuat Approach(FVector::ForwardVector, FMath::DegreesToRadians(FMath::Clamp(-ReachAcross * 0.48, -18.0, 18.0) * Release));
     const FVector ApproachUp = StapleRotation.RotateVector(Approach.RotateVector(FVector::UpVector));
     const FVector ApproachAcross = StapleRotation.RotateVector(Approach.RotateVector(FVector(0, -Sign, 0)));
-    const FVector AnchorFingerDirection = FMath::Lerp(ApproachUp, LocalClip.RotateVector(FVector(0, -Sign, 0)), ClipBlend).GetSafeNormal();
-    const FVector AnchorNormal = FMath::Lerp(StapleNormal, LocalClip.RotateVector(FVector::ForwardVector), ClipBlend).GetSafeNormal();
-    // Rotate the clipping palm around the fixed middle knuckle. Both clips have
-    // their gate on the same local side: mirroring this roll put the right thumb
-    // across its own palm, while the left needed extension to reach the gate.
-    // The right thumb needs another 7.5 degrees to approach the closed sleeve
-    // without saturating its opposition and distal-flex limits during attach.
-    const double PalmRollDegrees = Side == 0 ? 35.0 : 42.5;
+    const FVector AnchorFingerDirection = FMath::Lerp(ApproachUp, LocalClip.RotateVector(FVector::RightVector), ClipBlend).GetSafeNormal();
+    const FVector AnchorNormal = FMath::Lerp(StapleNormal, LocalClip.RotateVector(FVector::ForwardVector * GripMirror), ClipBlend).GetSafeNormal();
+    // Both palms wrap toward the same spine and gate from opposite faces of the clip.
+    const double PalmRollDegrees = 35.0 * GripMirror;
     const FQuat PalmRoll(LocalClip.RotateVector(FVector::UpVector),FMath::DegreesToRadians(PalmRollDegrees*ClipBlend));
     const FQuat RockTilt(StapleNormal, FMath::DegreesToRadians(Sign * 8.0 * RockGrip));
     const FVector FingerDirection = PalmRoll.RotateVector(RockTilt.RotateVector(AnchorFingerDirection));
@@ -932,11 +927,12 @@ void UFerrataClimberArms::PoseArm(int32 Side, const FVector& Grip, float Transfe
         }
         if (ClipBlend > 0)
         {
-            const FClipFingerPose& Pose = ClipFingerPoses[Side][Finger];
-            const FVector FlexionAxis = CurlAxis.RotateAngleAxis(Pose.CurlPlaneDegrees * ClipBlend, FingerDirection);
+            const FClipFingerPose& Pose = ClipFingerPoses[Finger];
+            const double MirroredClipBlend = GripMirror * ClipBlend;
+            const FVector FlexionAxis = CurlAxis.RotateAngleAxis(Pose.CurlPlaneDegrees * MirroredClipBlend, FingerDirection);
             for (int32 J = 0; J < 3; ++J)
                 RotateJoint(J, FlexionAxis, FMath::Lerp(Angles[J], Pose.CurlDegrees[J], ClipBlend));
-            RotateJoint(0, SurfaceNormal, Pose.SplayDegrees * ClipBlend);
+            RotateJoint(0, SurfaceNormal, Pose.SplayDegrees * MirroredClipBlend);
         }
         if (Release > 0)
         {

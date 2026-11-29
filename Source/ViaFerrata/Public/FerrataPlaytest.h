@@ -138,6 +138,8 @@ private:
     double ClipMaxGateSeparation = 0, ClipFinalGateSeparation = 0;
     int32 ClipGateGeometrySamples = 0;
     double ClipMaxThumbGap = 0, ClipMaxThumbPenetration = 0, ClipMaxThumbTipBend = 0;
+    double ClipMaxCarryWireDepth = 0, ClipMaxOpenWireDepth = 0;
+    int32 ClipOpenWireSamples = 0;
     TArray<FVector> ClipPreviousThumbLocal;
     double ClipPreviousThumbElapsed = 0, ClipMaxThumbLocalStep = 0, ClipMaxThumbLocalSpeed = 0;
     int32 ClipThumbContinuitySamples = 0;

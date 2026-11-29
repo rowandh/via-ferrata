@@ -312,8 +312,8 @@ void FFerrataLanyard::ReleaseHook(const FTransform& RenderedHook, const FVector&
     CableSpeed = 0.0;
 }
 
-void FFerrataLanyard::SetSeatedPose(const FFerrataCableSpan& Span, double Load, double Time, bool bFalling,
-                                  bool bKeepOrientation)
+void FFerrataLanyard::SetSeatedPose(const FFerrataCableSpan& Span, double Load, double Time, double FaceSign,
+                                  bool bFalling, bool bKeepOrientation)
 {
     CablePivot = Span.Sample(CableAlpha);
     const FVector Axis = Span.Tangent(CableAlpha).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
@@ -344,10 +344,10 @@ void FFerrataLanyard::SetSeatedPose(const FFerrataCableSpan& Span, double Load, 
     }
     const FVector Up = Axis * Along + Radial * Across;
     FVector Normal = (Axis - Up * Along).GetSafeNormal();
-    const FVector NormalReference = bHookInitialized ? Hook.GetUnitAxis(EAxis::X) : BodyForward;
+    const FVector NormalReference = bHookInitialized ? Hook.GetUnitAxis(EAxis::X) * FaceSign : BodyForward;
     if (FVector::DotProduct(Normal, NormalReference) < 0)
         Normal = -Normal;
-    const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, Normal).ToQuat();
+    const FQuat Rotation = FRotationMatrix::MakeFromZX(Up, Normal * FaceSign).ToQuat();
     LocalCablePoint = FerrataCarabiner::SeatPoint(Across, Span.RadiusCm);
     Hook = FTransform(Rotation, CablePivot - Rotation.RotateVector(LocalCablePoint));
 }
@@ -501,6 +501,9 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
     const int32 Steps = FMath::Max(1, FMath::CeilToInt32(Time / MaxSubstep));
     const double Dt = Time / Steps;
     const double SideSign = Side == 0 ? -1.0 : 1.0;
+    // The right hand takes the opposite face of the basket. Turn its metal
+    // about the long axis so the wire bearing and lanyard eye stay in place.
+    const double FaceSign = -SideSign;
     // The pins are on either side of the harness and rotate with the torso.
     const FVector HipRight = (Harness - HarnessCenter) * SideSign;
     BodyForward = FVector::CrossProduct(HipRight, FVector::UpVector).GetSafeNormal(SMALL_NUMBER, BodyForward);
@@ -519,7 +522,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
             FreeReach = FreeLengthCm;
             FreeAge = 0.18;
             AngularVelocity = FVector::ZeroVector;
-            const FQuat Rotation = FreeOrientation(Harness, FreeEye, BodyForward);
+            const FQuat Rotation = FreeOrientation(Harness, FreeEye, BodyForward * FaceSign);
             Hook = FTransform(Rotation, FreeEye - Rotation.RotateVector(HookEye()));
             bFreeInitialized = true;
         }
@@ -557,7 +560,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
         CableSpeed = 0.0;
         AngularVelocity = AttachedEyeVelocity = FVector::ZeroVector;
         SwingLift = (FVector::UpVector + BodyForward * 0.18).GetSafeNormal();
-        SetSeatedPose(*Span, 0.0, 0.0, bFalling, false);
+        SetSeatedPose(*Span, 0.0, 0.0, FaceSign, bFalling, false);
     }
     const FVector InitialEye = Hook.TransformPosition(HookEye());
     for (int32 Step = 1; Step <= Steps; ++Step)
@@ -591,7 +594,7 @@ FTransform FFerrataLanyard::StepHook(float DeltaSeconds, const FVector& Harness,
             DownwardAcceleration + Reaction + 0.64 * Pull, 7.7, 13.0, Dt);
         SwingLift = Swing.RotateVector(SwingLift).GetSafeNormal(SMALL_NUMBER, FVector::UpVector);
         const double Load = FMath::SmoothStep(AttachedRestLength, AttachedRestLength + 20.0, ToPin.Size());
-        SetSeatedPose(*Span, Load, Dt, bFalling, true);
+        SetSeatedPose(*Span, Load, Dt, FaceSign, bFalling, true);
     }
     if (Time > SMALL_NUMBER) AttachedEyeVelocity = (Hook.TransformPosition(HookEye()) - InitialEye) / Time;
     LastHarness = Harness;

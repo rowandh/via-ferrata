@@ -1073,6 +1073,8 @@ void AFerrataPlaytest::BeginClipProbe(const TCHAR* Name, int32 Index)
     ClipMaxGateSeparation = ClipFinalGateSeparation = 0;
     ClipGateGeometrySamples = 0;
     ClipMaxThumbGap = ClipMaxThumbPenetration = ClipMaxThumbTipBend = 0;
+    ClipMaxCarryWireDepth = ClipMaxOpenWireDepth = 0;
+    ClipOpenWireSamples = 0;
     ClipPreviousThumbLocal.Reset();
     ClipPreviousThumbElapsed = ClipMaxThumbLocalStep = ClipMaxThumbLocalSpeed = 0;
     ClipThumbContinuitySamples = 0;
@@ -1142,9 +1144,8 @@ void AFerrataPlaytest::SampleClipProbe(float DeltaSeconds)
     SampleGloveClearance(Phase);
     if (Phase == 2)
     {
-        // Mirror the measured middle-knuckle offset for the two imported hands.
-        const FVector Spine = Clip.TransformPosition(FVector(0,-3.1,0));
-        const FVector Expected = Spine + Clip.GetRotation().RotateVector(FVector(-2.8,ClipProbeIndex == 0 ? 0.6 : -0.6,0));
+        const FVector Offset(ClipProbeIndex == 0 ? -2.8 : 2.8, 0.6, 0);
+        const FVector Expected = Clip.TransformPosition(FerrataCarabiner::SpinePoint() + Offset);
         ClipContactError = FMath::Max(ClipContactError, FVector::Distance(Bones[ClipProbeIndex], Expected));
         ClipMaxGateAngle = FMath::Max(ClipMaxGateAngle, static_cast<double>(Pawn->GetClipGateAngle(ClipProbeIndex)));
         ClipMaxGateSeparation = FMath::Max(ClipMaxGateSeparation, GateSeparation);
@@ -1298,6 +1299,15 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase)
         FVector WireContact = FVector::ZeroVector;
         const double WireDepth = GlovePenetration(Skin, Bounds, Wire, &WireContact);
         Glove->SetNumberField(TEXT("wireDepthCm"), WireDepth);
+        if (Side == ClipProbeIndex && Phase == 2)
+        {
+            ClipMaxCarryWireDepth = FMath::Max(ClipMaxCarryWireDepth, WireDepth);
+            if (Pawn->GetClipGateAngle(Side) >= 18.0)
+            {
+                ++ClipOpenWireSamples;
+                ClipMaxOpenWireDepth = FMath::Max(ClipMaxOpenWireDepth, WireDepth);
+            }
+        }
         if (bDetailedClipClearance && WireDepth > 0.0)
         {
             const FVector Local = Pawn->GetClipWorldPose(Side).InverseTransformPosition(WireContact);
@@ -1321,7 +1331,7 @@ bool AFerrataPlaytest::CompleteClipProbe()
         && ClipMaxGateAngle > 10 && ClipCarryTravel > 5 && ClipMaxGateSeparation > 1 && ClipGateGeometrySamples >= 2
         && ClipThumbSurfaceSamples >= 2 && ClipGloveClearanceSamples.Num() >= ClipPhaseSamples[2]
         && ClipMaxThumbGap <= 0.5 && ClipMaxThumbPenetration <= 0.2
-        && ClipMaxThumbTipBend <= 45.0
+        && ClipMaxThumbTipBend <= 45.0 && ClipOpenWireSamples >= 2 && ClipMaxCarryWireDepth <= 0.1
         && ClipPhaseSamples[3] > 0 && ClipFinalGateSeparation <= 0.1
         && bClipProbeStartedAttached != bAttached;
     TSharedRef<FJsonObject> Check = MakeShared<FJsonObject>();
@@ -1347,6 +1357,9 @@ bool AFerrataPlaytest::CompleteClipProbe()
     Check->SetNumberField(TEXT("maxThumbPadSurfaceGapCm"), ClipMaxThumbGap);
     Check->SetNumberField(TEXT("maxSampledThumbPadPenetrationCm"), ClipMaxThumbPenetration);
     Check->SetNumberField(TEXT("maxThumbTipBendFromRestDegrees"), ClipMaxThumbTipBend);
+    Check->SetNumberField(TEXT("openGateWireClearanceSamples"), ClipOpenWireSamples);
+    Check->SetNumberField(TEXT("maxGloveWireDepthDuringCarryCm"), ClipMaxCarryWireDepth);
+    Check->SetNumberField(TEXT("maxOpenGateGloveWireDepthCm"), ClipMaxOpenWireDepth);
     Check->SetNumberField(TEXT("maxClipRelativeThumbVertexStepCm"),ClipMaxThumbLocalStep);
     Check->SetNumberField(TEXT("maxClipRelativeThumbVertexSpeedCmPerSecond"),ClipMaxThumbLocalSpeed);
     Check->SetNumberField(TEXT("thumbContinuityIntervals"),ClipThumbContinuitySamples);
