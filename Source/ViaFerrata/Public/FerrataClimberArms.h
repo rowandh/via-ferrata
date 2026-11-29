@@ -40,6 +40,21 @@ struct FFerrataThumbDiagnostic
     double BaseToTargetCm = 0, ChainLengthCm = 0;
 };
 
+struct FFerrataGloveBindMesh
+{
+    struct FInfluence
+    {
+        int32 Bone;
+        FVector BoneLocalPosition;
+        double Weight;
+    };
+    TArray<TArray<FInfluence>> VertexInfluences;
+    TArray<FIntVector> Triangles;
+    TArray<FIntVector> ThumbPadTriangles;
+    TArray<FName> BoneNames;
+    TArray<int32> BoneParents;
+};
+
 /** Authored skinned gloves: two-bone reach and articulated finger grip, no generated hand geometry. */
 UCLASS(ClassGroup=(Climbing), meta=(BlueprintSpawnableComponent))
 class VIAFERRATA_API UFerrataClimberArms : public UPoseableMeshComponent
@@ -63,7 +78,8 @@ public:
                     const FFerrataHandTransition& Transition);
     // Selective UE CPU skinning of imported pad triangles; no render-thread flush.
     bool GetThumbPadTriangles(int32 Side, TArray<FVector>& WorldTriangles, FFerrataThumbDiagnostic* Diagnostic = nullptr);
-    bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles);
+    bool GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, TArray<FVector>* WorldVertices = nullptr);
+    bool ReadGloveBindMesh(int32 Side, FFerrataGloveBindMesh& Mesh) const;
 private:
     struct FSkinInfluence { int32 Bone; FVector BoneLocalPosition; double Weight; };
     struct FClothesVertex
@@ -125,7 +141,7 @@ private:
     void PoseArm(int32 Side, const FVector& Grip, float Transfer, bool bHanging, float ReachRelease,
                  const FQuat& ClipRotation, const FFerrataThumbGate& Gate, float RockBlend, float GripYaw);
     void CacheHandSurfaces();
-    bool SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose);
+    bool SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose, TArray<FVector>* WorldVertices = nullptr);
     FVector ResolveTransitionClearance(int32 Side, const FVector& Target, const FQuat& ClipRotation,
                                        double Transfer, const FFerrataHandTransition& Transition);
     FVector SkinPadVertex(int32 Side, int32 Index) const;

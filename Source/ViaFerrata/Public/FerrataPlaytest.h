@@ -39,6 +39,8 @@ private:
     bool bExposureReviewRequested = false;
     bool bValleyGlanceCaptured = false;
     int32 CliffToneStep = 0;
+    int32 ToeGroundStep = 0;
+    int32 ToeReliefStep = 0;
     int32 ValleyToneStep = 0;
     int32 RoadDetailStep = 0;
     int32 BankCoverStep = 0;
@@ -66,7 +68,7 @@ private:
     bool bTraverseCaptured = false;
     bool bTraverseDetailCaptured = false;
     bool bPandilloDescentCaptured = false;
-    double PandilloFreeHangDeadline = -1;
+    double FreeHangDeadline = -1;
     int32 EarlierGateChecks = 0;
     bool bSorrosalCrosswindBraced = false;
     int32 ValdeonWalkStart = INDEX_NONE;
@@ -196,6 +198,7 @@ private:
     FKey SendReplayInput(void (AFerrataPawn::*Command)());
     bool RequestClipTransfer(const TCHAR* Name, int32 Side);
     bool HasPendingClipTransfers() const;
+    bool WaitForDetachedClipHang(const TCHAR* FailureMessage);
     void MoveAlongRoute(const TCHAR* Name, int32 RouteDelta = 1);
     void Record(const FString& Action);
     void Capture(const TCHAR* Name);

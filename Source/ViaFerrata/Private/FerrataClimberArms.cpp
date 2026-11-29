@@ -619,12 +619,12 @@ FVector UFerrataClimberArms::SkinPadVertex(int32 Side, int32 Index) const
     return Position;
 }
 
-bool UFerrataClimberArms::GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles)
+bool UFerrataClimberArms::GetGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, TArray<FVector>* WorldVertices)
 {
-    return SkinGloveSurface(Side, WorldTriangles, false);
+    return SkinGloveSurface(Side, WorldTriangles, false, WorldVertices);
 }
 
-bool UFerrataClimberArms::SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose)
+bool UFerrataClimberArms::SkinGloveSurface(int32 Side, TArray<FVector>& WorldTriangles, bool bUseSolverPose, TArray<FVector>* WorldVertices)
 {
     WorldTriangles.Reset();
     if (Side < 0 || Side > 1 || GloveTriangles[Side].IsEmpty()) return false;
@@ -654,6 +654,48 @@ bool UFerrataClimberArms::SkinGloveSurface(int32 Side, TArray<FVector>& WorldTri
     WorldTriangles.Reserve(3 * GloveTriangles[Side].Num());
     for (const FIntVector& Triangle : GloveTriangles[Side])
         for (int32 Index : {Triangle.X, Triangle.Y, Triangle.Z}) WorldTriangles.Add(Skinned[Index]);
+    if (WorldVertices) *WorldVertices = MoveTemp(Skinned);
+    return true;
+}
+
+bool UFerrataClimberArms::ReadGloveBindMesh(int32 Side, FFerrataGloveBindMesh& Mesh) const
+{
+    Mesh = {};
+    if (Side < 0 || Side > 1 || GloveTriangles[Side].IsEmpty()) return false;
+    const FSkeletalMeshRenderData* RenderData = GetSkinnedAsset()->GetResourceForRendering();
+    const FSkinWeightVertexBuffer* Weights = GetSkinWeightBuffer(0);
+    if (!RenderData || RenderData->LODRenderData.IsEmpty() || !Weights) return false;
+    const FSkeletalMeshLODRenderData& LOD = RenderData->LODRenderData[0];
+    const auto& InverseBind = GetSkinnedAsset()->GetRefBasesInvMatrix();
+    Mesh.BoneParents = Parents;
+    Mesh.Triangles = GloveTriangles[Side];
+    for (int32 Index = 0; Index < Parents.Num(); ++Index) Mesh.BoneNames.Add(GetBoneName(Index));
+
+    TMap<int32, int32> GloveIndices;
+    for (int32 RenderIndex : GloveVertices[Side])
+    {
+        int32 SectionIndex, SectionVertex;
+        LOD.GetSectionFromVertexIndex(RenderIndex, SectionIndex, SectionVertex);
+        const FSkelMeshRenderSection& Section = LOD.RenderSections[SectionIndex];
+        const FVector3f ReferencePosition = LOD.StaticVertexBuffers.PositionVertexBuffer.VertexPosition(RenderIndex);
+        GloveIndices.Add(RenderIndex, Mesh.VertexInfluences.Num());
+        auto& Influences = Mesh.VertexInfluences.AddDefaulted_GetRef();
+        for (uint32 Influence = 0; Influence < Weights->GetMaxBoneInfluences(); ++Influence)
+        {
+            const double Weight = Weights->GetBoneWeight(RenderIndex, Influence) / 65535.0;
+            if (Weight <= 0.0) continue;
+            const int32 Bone = Section.BoneMap[Weights->GetBoneIndex(RenderIndex, Influence)];
+            const FVector4f Position = InverseBind[Bone].TransformPosition(ReferencePosition);
+            Influences.Add({Bone, FVector(Position.X, Position.Y, Position.Z), Weight});
+        }
+    }
+    for (const FIntVector& Triangle : ThumbPadTriangles[Side])
+    {
+        const int32* A = GloveIndices.Find(ThumbPads[Side][Triangle.X].RenderIndex);
+        const int32* B = GloveIndices.Find(ThumbPads[Side][Triangle.Y].RenderIndex);
+        const int32* C = GloveIndices.Find(ThumbPads[Side][Triangle.Z].RenderIndex);
+        if (A && B && C) Mesh.ThumbPadTriangles.Emplace(*A, *B, *C);
+    }
     return true;
 }
 

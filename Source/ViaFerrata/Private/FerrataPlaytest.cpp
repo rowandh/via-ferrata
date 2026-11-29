@@ -29,6 +29,7 @@
 #include "ProceduralMeshComponent.h"
 #include "Dom/JsonObject.h"
 #include "Dom/JsonValue.h"
+#include "Distance/DistSegment3Triangle3.h"
 #include "HAL/FileManager.h"
 #include "HAL/PlatformMisc.h"
 #include "HAL/PlatformTime.h"
@@ -103,35 +104,49 @@ TArray<TSharedPtr<FJsonValue>> NearbyClipSpaceTubes(const TArray<FClearanceTube>
 }
 
 double GlovePenetration(const TArray<FVector>& Triangles, const FBox& GloveBounds, const TArray<FClearanceTube>& Tubes,
-                        FVector* DeepestPoint = nullptr)
+                        FVector* DeepestPoint = nullptr, int32* TrianglesOverTwoMillimeters = nullptr)
 {
+    using namespace UE::Geometry;
     double Depth = 0.0;
+    TBitArray<> DeepContacts(false, TrianglesOverTwoMillimeters ? Triangles.Num() / 3 : 0);
     for (const FClearanceTube& Tube : Tubes)
     {
         const FBox Bounds(Tube.Start.ComponentMin(Tube.End) - FVector(Tube.Radius),
                           Tube.Start.ComponentMax(Tube.End) + FVector(Tube.Radius));
         if (!Bounds.Intersect(GloveBounds)) continue;
-        const auto Sample = [&Tube, &Bounds, &Depth, DeepestPoint](const FVector& Point) {
-            if (!Bounds.IsInsideOrOn(Point)) return;
-            const double Candidate = Tube.Radius - FMath::PointDistToSegment(Point, Tube.Start, Tube.End);
-            if (Candidate <= Depth) return;
-            Depth = Candidate;
-            if (DeepestPoint) *DeepestPoint = Point;
-        };
+        const FSegment3d Segment(Tube.Start, Tube.End);
         for (int32 Index = 0; Index < Triangles.Num(); Index += 3)
         {
             const FVector& A = Triangles[Index];
             const FVector& B = Triangles[Index+1];
             const FVector& C = Triangles[Index+2];
-            Sample(A);
-            Sample(B);
-            Sample(C);
-            Sample((A+B)*0.5);
-            Sample((B+C)*0.5);
-            Sample((C+A)*0.5);
-            Sample((A+B+C)/3.0);
+            const FBox TriangleBounds(A.ComponentMin(B).ComponentMin(C), A.ComponentMax(B).ComponentMax(C));
+            if (!Bounds.Intersect(TriangleBounds)
+                || FVector::CrossProduct(B - A, C - A).SizeSquared() <= UE_DOUBLE_SMALL_NUMBER) continue;
+
+            const FTriangle3d Triangle(A, B, C);
+            FVector Closest;
+            double DistanceSquared;
+            if (Segment.Extent <= UE_DOUBLE_SMALL_NUMBER)
+            {
+                FDistPoint3Triangle3d Query(Tube.Start, Triangle);
+                DistanceSquared = Query.GetSquared();
+                Closest = Query.ClosestTrianglePoint;
+            }
+            else
+            {
+                FDistSegment3Triangle3d Query(Segment, Triangle);
+                DistanceSquared = Query.GetSquared();
+                Closest = Query.TriangleClosest;
+            }
+            const double Candidate = Tube.Radius - FMath::Sqrt(FMath::Max(0.0, DistanceSquared));
+            if (TrianglesOverTwoMillimeters && Candidate > 0.2) DeepContacts[Index / 3] = true;
+            if (Candidate <= Depth) continue;
+            Depth = Candidate;
+            if (DeepestPoint) *DeepestPoint = Closest;
         }
     }
+    if (TrianglesOverTwoMillimeters) *TrianglesOverTwoMillimeters = DeepContacts.CountSetBits();
     return Depth;
 }
 
@@ -431,6 +446,20 @@ bool AFerrataPlaytest::HasPendingClipTransfers() const
     return Pawn->IsClipTransferPending(0) || Pawn->IsClipTransferPending(1);
 }
 
+bool AFerrataPlaytest::WaitForDetachedClipHang(const TCHAR* FailureMessage)
+{
+    if (Pawn->Simulation().AttachedCount() != 1 || HasPendingClipTransfers() || LanyardSamples.HangingFree > 0)
+        return false;
+    if (FreeHangDeadline < 0)
+    {
+        FreeHangDeadline = Now + 2.0;
+        Record(TEXT("let_detached_clip_hang"));
+    }
+    else if (Now >= FreeHangDeadline)
+        Finish(false, FailureMessage);
+    return true;
+}
+
 void AFerrataPlaytest::MoveAlongRoute(const TCHAR* Name,int32 RouteDelta)
 {
     const vf::MoveDirection Direction=Pawn->Simulation().NextDirection(RouteDelta);
@@ -446,11 +475,24 @@ void AFerrataPlaytest::MoveAlongRoute(const TCHAR* Name,int32 RouteDelta)
 
 void AFerrataPlaytest::Capture(const TCHAR* Name)
 {
-    const FString File = FPaths::Combine(OutputDirectory, FString(Name) + TEXT(".png"));
+    const FString Shot(Name);
+    const FString File = FPaths::Combine(OutputDirectory, Shot + TEXT(".png"));
     IFileManager::Get().Delete(*File);
     Screenshots.Add(File);
     FScreenshotRequest::RequestScreenshot(File, true, false);
-    Record(FString(TEXT("screenshot_requested: ")) + Name);
+    Record(FString(TEXT("screenshot_requested: ")) + Shot);
+    if (Pawn && bSceneryCompareRequested && Shot.StartsWith(TEXT("04_gear_")))
+    {
+        const FVector Eye = Pawn->Camera->GetComponentLocation();
+        const FRotator Aim = Pawn->Camera->GetComponentRotation();
+        const TSharedPtr<FJsonObject> Entry = Actions.Last()->AsObject();
+        Entry->SetNumberField(TEXT("cameraXcm"), Eye.X);
+        Entry->SetNumberField(TEXT("cameraYcm"), Eye.Y);
+        Entry->SetNumberField(TEXT("cameraZcm"), Eye.Z);
+        Entry->SetNumberField(TEXT("yawDegrees"), Aim.Yaw);
+        Entry->SetNumberField(TEXT("pitchDegrees"), Aim.Pitch);
+        Entry->SetNumberField(TEXT("fieldOfViewDegrees"), Pawn->Camera->FieldOfView);
+    }
     NextActionAt = Now + 1.1;
 }
 
@@ -1304,6 +1346,11 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
     const auto Sample = MakeShared<FJsonObject>();
     Sample->SetNumberField(TEXT("phase"), Phase);
     Sample->SetNumberField(TEXT("secondsSinceCommand"), State.elapsed-ClipProbeStarted);
+    const bool bExportPose = Phase == 2 && bDetailedClipClearance
+        && FParse::Param(FCommandLine::Get(), TEXT("VFGloveSurfaceExport"));
+    const bool bExportBindMesh = bExportPose && ClipPhaseSamples[2] == 1;
+    const bool bExportVertices = bExportBindMesh
+        || (bExportPose && ClipOpenWireSamples == 0 && Pawn->GetClipGateAngle(ClipProbeIndex) >= 18.0);
     if (Phase > 0 && bDetailedClipClearance)
     {
         const FTransform Clip = Pawn->GetClipWorldPose(ClipProbeIndex);
@@ -1336,13 +1383,79 @@ void AFerrataPlaytest::SampleGloveClearance(int32 Phase, const FVector& Knuckle)
     TArray<TSharedPtr<FJsonValue>> Gloves;
     for (int32 Side = 0; Side < 2; ++Side)
     {
-        TArray<FVector> Skin;
-        if (!Pawn->ClimberArms->GetGloveSurface(Side, Skin)) return;
+        TArray<FVector> Skin, NativeVertices;
+        UFerrataClimberArms& Arms = *Pawn->ClimberArms;
+        const bool bExportThisHand = bExportPose && Side == ClipProbeIndex;
+        if (!Arms.GetGloveSurface(Side, Skin, bExportThisHand && bExportVertices ? &NativeVertices : nullptr)) return;
+        if (bExportThisHand)
+        {
+            const FTransform Clip = Pawn->GetClipWorldPose(Side);
+            const auto Row = [](std::initializer_list<double> Values) {
+                TArray<TSharedPtr<FJsonValue>> Result;
+                Result.Reserve(Values.size());
+                for (double Value : Values) Result.Add(MakeShared<FJsonValueNumber>(Value));
+                return MakeShared<FJsonValueArray>(MoveTemp(Result));
+            };
+            TArray<TSharedPtr<FJsonValue>> BonePose;
+            for (const FTransform& Bone : Arms.GetComponentSpaceTransforms())
+            {
+                const FTransform Local = (Bone * Arms.GetComponentTransform()).GetRelativeTransform(Clip);
+                const FVector P = Local.GetLocation(), Scale = Local.GetScale3D();
+                const FQuat Q = Local.GetRotation();
+                BonePose.Add(Row({P.X, P.Y, P.Z, Q.X, Q.Y, Q.Z, Q.W, Scale.X, Scale.Y, Scale.Z}));
+            }
+            Sample->SetArrayField(TEXT("renderedGloveBonePoseInClipSpace"), MoveTemp(BonePose));
+            Sample->SetArrayField(TEXT("ownClipFrameTubesInClipSpace"), NearbyClipSpaceTubes(ClipBodies[Side], Clip));
+            Sample->SetArrayField(TEXT("ownClipGateTubesInClipSpace"), NearbyClipSpaceTubes(ClipGates[Side], Clip));
+            if (bExportVertices)
+            {
+                TArray<TSharedPtr<FJsonValue>> Vertices;
+                Vertices.Reserve(NativeVertices.Num());
+                for (const FVector& Point : NativeVertices)
+                {
+                    const FVector Local = Clip.InverseTransformPosition(Point);
+                    Vertices.Add(Row({Local.X, Local.Y, Local.Z}));
+                }
+                Sample->SetArrayField(TEXT("renderedGloveVerticesInClipSpaceCm"), MoveTemp(Vertices));
+            }
+            if (bExportBindMesh)
+            {
+                FFerrataGloveBindMesh Mesh;
+                if (Arms.ReadGloveBindMesh(Side, Mesh))
+                {
+                    const auto Topology = MakeShared<FJsonObject>();
+                    TArray<TSharedPtr<FJsonValue>> Names, Parents, Triangles, ThumbPad, Vertices;
+                    for (FName Name : Mesh.BoneNames) Names.Add(MakeShared<FJsonValueString>(Name.ToString()));
+                    for (int32 Parent : Mesh.BoneParents) Parents.Add(MakeShared<FJsonValueNumber>(Parent));
+                    for (const FIntVector& T : Mesh.Triangles) Triangles.Add(Row({double(T.X), double(T.Y), double(T.Z)}));
+                    for (const FIntVector& T : Mesh.ThumbPadTriangles) ThumbPad.Add(Row({double(T.X), double(T.Y), double(T.Z)}));
+                    for (const auto& Influences : Mesh.VertexInfluences)
+                    {
+                        TArray<TSharedPtr<FJsonValue>> Weights;
+                        for (const auto& Influence : Influences)
+                        {
+                            const FVector& P = Influence.BoneLocalPosition;
+                            Weights.Add(Row({double(Influence.Bone), Influence.Weight, P.X, P.Y, P.Z}));
+                        }
+                        Vertices.Add(MakeShared<FJsonValueArray>(MoveTemp(Weights)));
+                    }
+                    Topology->SetArrayField(TEXT("boneNames"), MoveTemp(Names));
+                    Topology->SetArrayField(TEXT("boneParents"), MoveTemp(Parents));
+                    Topology->SetArrayField(TEXT("triangles"), MoveTemp(Triangles));
+                    Topology->SetArrayField(TEXT("thumbPadTriangles"), MoveTemp(ThumbPad));
+                    Topology->SetArrayField(TEXT("vertexInfluences"), MoveTemp(Vertices));
+                    Sample->SetObjectField(TEXT("nativeGloveBindMesh"), Topology);
+                }
+            }
+        }
         const FBox Bounds(Skin);
         const auto Glove = MakeShared<FJsonObject>();
         Glove->SetNumberField(TEXT("side"), Side);
         Glove->SetNumberField(TEXT("clipGripBlend"), Pawn->ClipGripBlend[Side]);
-        Glove->SetNumberField(TEXT("ownFrameDepthCm"), GlovePenetration(Skin, Bounds, ClipBodies[Side]));
+        int32 FrameTriangleContacts = 0;
+        Glove->SetNumberField(TEXT("ownFrameDepthCm"),
+            GlovePenetration(Skin, Bounds, ClipBodies[Side], nullptr, &FrameTriangleContacts));
+        Glove->SetNumberField(TEXT("ownFrameTrianglesOver2mm"), FrameTriangleContacts);
         Glove->SetNumberField(TEXT("ownGateDepthCm"), GlovePenetration(Skin, Bounds, ClipGates[Side]));
         Glove->SetNumberField(TEXT("otherClipDepthCm"), FMath::Max(GlovePenetration(Skin, Bounds, ClipBodies[1-Side]),
                                                                  GlovePenetration(Skin, Bounds, ClipGates[1-Side])));
@@ -1418,6 +1531,8 @@ bool AFerrataPlaytest::CompleteClipProbe()
     Check->SetNumberField(TEXT("thumbSurfacePoseSamples"), ClipThumbSurfaceSamples);
     Check->SetNumberField(TEXT("thumbPadTriangleCount"), ClipThumbPatchTriangles);
     Check->SetArrayField(TEXT("thumbPoseDiagnostics"),ClipThumbPoseDiagnostics);
+    Check->SetStringField(TEXT("gloveClearanceMethod"),
+        TEXT("Continuous distances from the skinned render triangles to the modeled tube centerline segments and their radii."));
     Check->SetArrayField(TEXT("gloveClearanceSamples"), ClipGloveClearanceSamples);
     if (ClipWorstThumbPose) Check->SetObjectField(TEXT("thumbWorstGapPose"),ClipWorstThumbPose);
     Check->SetStringField(TEXT("thumbPatchSelection"), TEXT("Imported LOD0: thumb3 weight >= .5, distal segment fraction .25 to 1.25, reference normal facing the palm; no synthetic contact vertices."));
@@ -2274,17 +2389,7 @@ void AFerrataPlaytest::DriveCampaign()
     if (State.phase != vf::ClimbPhase::Climbing || State.falls != 0)
     { Finish(false, TEXT("Unexpected fall or termination while climbing Pandillo.")); return; }
 
-    if (Sim.AttachedCount() == 1 && !HasPendingClipTransfers() && LanyardSamples.HangingFree == 0)
-    {
-        if (PandilloFreeHangDeadline < 0)
-        {
-            PandilloFreeHangDeadline = Now + 2.0;
-            Record(TEXT("let_detached_clip_hang"));
-        }
-        else if (Now >= PandilloFreeHangDeadline)
-            Finish(false, TEXT("The detached Pandillo clip did not settle into a free hang."));
-        return;
-    }
+    if (WaitForDetachedClipHang(TEXT("The detached Pandillo clip did not settle into a free hang."))) return;
 
     if ((State.row == vf::pandillo::LedgeStart - 4 && VistaCaptureStep < 3)
         || (State.row == vf::pandillo::Crest && VistaCaptureStep < 6))
@@ -2400,17 +2505,7 @@ void AFerrataPlaytest::DriveSorrosal()
         return;
     }
 
-    if (Sim.AttachedCount() == 1 && !HasPendingClipTransfers() && LanyardSamples.HangingFree == 0)
-    {
-        if (PandilloFreeHangDeadline < 0)
-        {
-            PandilloFreeHangDeadline = Now + 2.0;
-            Record(TEXT("let_detached_clip_hang"));
-        }
-        else if (Now >= PandilloFreeHangDeadline)
-            Finish(false, TEXT("The detached Sorrosal clip did not settle into a free hang."));
-        return;
-    }
+    if (WaitForDetachedClipHang(TEXT("The detached Sorrosal clip did not settle into a free hang."))) return;
 
     if (State.row == Layout::LadderMiddle && ScenarioStep < 4)
     {
@@ -3728,6 +3823,24 @@ void AFerrataPlaytest::DriveClimb()
         }
         else if (GearCaptureStep == 1)
         {
+            if (bSceneryCompareRequested)
+            {
+                auto* Toe = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("CamalenoCliffToe"));
+                if (CaptureSceneryComparison(ToeGroundStep, TEXT("04_gear_original_ground"),
+                        TEXT("Gear view comparison requires the prepared Camaleño toe finish."), [this, Toe](bool bCandidate) {
+                        if (Toe) Toe->SetVisibility(false);
+                        const auto* Apron = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("StartingGroundSurface"));
+                        const auto* Terrain = FindObjectFast<UProceduralMeshComponent>(Pawn->Environment, TEXT("RealCamalenoGeography"));
+                        return SetSceneryMaterialStrength(Apron, TEXT("CamalenoToeFinish"), bCandidate)
+                            && SetSceneryMaterialStrength(Terrain, TEXT("CamalenoToeFinish"), bCandidate);
+                    })) return;
+                if (CaptureSceneryComparison(ToeReliefStep, TEXT("04_gear_toe_material_only"),
+                        TEXT("Gear view comparison requires the fitted toe relief."), [Toe](bool bCandidate) {
+                        if (!Toe || Toe->GetNumSections() == 0) return false;
+                        Toe->SetVisibility(bCandidate);
+                        return true;
+                    })) return;
+            }
             Capture(TEXT("04_gear_closed"));
             GearCaptureStep = 2;
         }
@@ -3752,7 +3865,8 @@ void AFerrataPlaytest::DriveClimb()
             Input(TEXT("finish_gear_inspection"), &AFerrataPawn::InspectGear);
             GearCaptureStep = 5;
         }
-        else Navigate();
+        else if (!WaitForDetachedClipHang(TEXT("The detached Camaleño clip did not settle into a free hang.")))
+            Navigate();
         return;
     }
     if (Scenario==TEXT("ascent") && ((State.row==8 && NaturalGapCaptures==0) || (State.row==16 && NaturalGapCaptures==1)))
