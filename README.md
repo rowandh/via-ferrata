@@ -18,11 +18,13 @@ Peñarruscos, the K6 overhangs, split-foot traverse and saddle above La Hermida.
 
 The Camaleño scene combines real elevation and PNOA aerial imagery with a
 licensed limestone scan, more than 7,000 trees, over 4,000 grass tufts and rigged
-climbing gloves. Close to the wall, limestone scree and gravel follow the
-terrain. A separate 600 m aerial tile adds detail to the hillside across the valley.
+climbing gloves. Fine fissures catch the light at arm’s length through a
+world-scaled layer from a free rock scan. Limestone scree and gravel follow the
+terrain below. [Cliff sources](research/cliff.json)
+A separate 600 m aerial tile adds detail to the hillside across the valley.
 On the western slope, 200 fitted crowns follow IGN vegetation heights and the
-2023 aerial imagery. Steep exposed limestone catches scene lighting, and haze
-separates the far ridges. [Canopy sources and placement](research/camaleno-valley-canopy.md)
+2023 aerial imagery. In clear weather, cooler limestone ridges sit behind the
+sunlit pasture and woods. [Canopy sources and placement](research/camaleno-valley-canopy.md)
 Beyond the woodland, a 3.18 × 2.94 km ridge patch uses IGN ground elevations
 to resolve the rock faces and peaks. The patch meets the regional terrain at
 the existing grid edges. [Ridge source and mesh](research/camaleno-ridge.md)
@@ -45,14 +47,14 @@ remain limiting in long look-downs.
 
 | On the route | Views from the climb |
 | --- | --- |
-| ![First-person view of a gloved climber transferring the right carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the right clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
+| ![First-person view of a gloved climber transferring the left carabiner beside a steel staple](docs/screenshots/camaleno-clip-transfer.jpg)<br>**Camaleño** · Transferring the left clip at a cable anchor. | ![Limestone peaks and wooded slopes seen from the final ridge at Valdeón](docs/screenshots/valdeon-ridge.jpg)<br>**Valdeón** · The Picos de Europa from the final ridge. |
 | ![A narrow suspended bridge and its safety cables above the pool at Sorrosal](docs/screenshots/sorrosal-suspension-bridge.jpg)<br>**Sorrosal** · Crossing the gorge beside the waterfall. | ![Green fields and the mountain across the Asón valley below Socueva](docs/screenshots/socueva-ason-valley.jpg)<br>**Socueva** · Looking across the Asón valley from the upper slope. |
 
 ## Local macOS review build
 
-Open `Builds/Mac-Review33/ViaFerrata.app` and press Enter twice to start Camaleño.
+Open `Builds/Mac-Review34/ViaFerrata.app` and press Enter twice to start Camaleño.
 This is a self-contained, locally signed Development build. From a prepared
-checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review33`.
+checkout, create the app with `python3 Scripts/project.py package --archive-dir Builds/Mac-Review34`.
 
 At the foot of Camaleño, rock shoulders fitted to the scanned wall meet the
 worn approach. The gear view shows compacted earth and embedded limestone
