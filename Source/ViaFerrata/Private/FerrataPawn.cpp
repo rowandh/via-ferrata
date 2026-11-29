@@ -1324,13 +1324,16 @@ FTransform AFerrataPawn::PoseClip(int32 Hand, float Dt, const FVector& HarnessCe
         const float Blend = FMath::SmoothStep(0.f, ReachSeconds, Action.Time);
         ClipVisualPhase[Hand] = 1;
         ClipGripBlend[Hand] = Blend;
-        // Finish the approach arc as the fingers cup the spine, while the clip is still free to move.
+        // Finish the approach arc as the fingers cup the spine before the hand takes control.
         const double SeatBlend = FMath::SmoothStep(0.92f, 1.f, Blend);
-        // Bring the cupped fingertips around the outside of the free clip's spine.
+        // The hand approaches from outside the spine as it takes the clip's weight.
         const double GuideWeight = Action.bAttaching
             ? FMath::SmoothStep(0.82f, 0.928f, Blend) * (1.0 - FMath::SmoothStep(0.944f, 0.996f, Blend))
-            : 0.0;
-        const FVector PickupClearance = Pose.TransformVectorNoScale(FVector(Hand == 0 ? -2.0 : 2.0, -2.5, -0.7)) * GuideWeight;
+            : FMath::SmoothStep(0.81f, 0.926f, Blend) * (1.0 - FMath::SmoothStep(0.94f, 1.f, Blend));
+        // A clip seated on the wire presents its spine differently from a hanging free clip.
+        const double Side = Hand == 0 ? -1.0 : 1.0;
+        const FVector LocalClearance = Action.bAttaching ? FVector(2.0 * Side, -2.5, -0.7) : FVector(1.8 * Side, -0.9, 0.0);
+        const FVector PickupClearance = Pose.TransformVectorNoScale(LocalClearance) * GuideWeight;
         HandTarget = FollowClipHandArc(Action.HandStart, Spine(Pose), ClipHandArc(Pose, Hand, 14.0) * (1.0 - SeatBlend),
             FMath::Lerp(static_cast<double>(Blend), 1.0, SeatBlend), Blend,
             BodyFacing.GetForwardVector(), Environment, PickupClearance);
